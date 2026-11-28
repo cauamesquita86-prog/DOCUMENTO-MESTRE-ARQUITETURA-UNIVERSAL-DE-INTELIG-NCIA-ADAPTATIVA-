@@ -16,6 +16,7 @@ modelo probabilístico. Ver ROADMAP (Fase 4).
 from __future__ import annotations
 
 import itertools
+import threading
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Iterable
 
@@ -46,11 +47,13 @@ class KnowledgeBase:
     def __init__(self):
         self._facts: dict[int, Fact] = {}
         self._ids = itertools.count(1)
+        self._lock = threading.RLock()
 
     def _add(self, **kw) -> Fact:
-        f = Fact(id=next(self._ids), **kw)
-        self._facts[f.id] = f
-        return f
+        with self._lock:
+            f = Fact(id=next(self._ids), **kw)
+            self._facts[f.id] = f
+            return f
 
     def observe(self, s: str, p: str, o: str, evidence: list[dict[str, Any]], source: str = "",
                 evidence_kind: str = "observational") -> Fact:

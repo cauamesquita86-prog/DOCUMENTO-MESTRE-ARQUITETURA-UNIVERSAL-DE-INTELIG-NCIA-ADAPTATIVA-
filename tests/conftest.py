@@ -21,6 +21,11 @@ FILE_MARKERS = {
     "test_site.py": ["e2e"],
     "test_examples.py": ["integration"],
     "test_audit_2026_11_28.py": ["unit"],
+    "test_detector.py": ["unit"],
+    "test_isolation.py": ["isolation"],
+    "test_concurrency.py": ["concurrency"],
+    "test_persistence.py": ["integration", "recovery"],
+    "test_cli_observability.py": ["ux"],
 }
 NAME_MARKERS = {"regression": ["regression"], "inject": ["security"], "safe": ["security"], "tamper": ["security"],
                 "secret": ["security"], "validation": ["security"], "snapshot": ["security"]}
