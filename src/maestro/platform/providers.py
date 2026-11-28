@@ -105,12 +105,14 @@ def _request(method: str, url: str, headers: dict[str, str], body: dict | None, 
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
-            detail = exc.read(2000).decode("utf-8", "replace")
+            detail = exc.read(4000).decode("utf-8", "replace")
         except Exception:
             pass
+        raw_detail = detail
         detail = _ECHOED_KEY.sub(lambda m: m.group(1) + "***", redact(detail, (secret,)))[:300]
         host = urllib.parse.urlsplit(url).netloc
-        if exc.code in (401, 403):
+        # Gemini responde chave inválida com HTTP 400 + reason API_KEY_INVALID (verificado na API real em 2026-11-28)
+        if exc.code in (401, 403) or (exc.code == 400 and ("API_KEY_INVALID" in raw_detail or "API key not valid" in raw_detail)):
             raise AuthError(f"{host} recusou a credencial (HTTP {exc.code}). {detail}") from None
         if exc.code == 429:
             raise RateLimited(f"{host} limitou as requisições (HTTP 429). {detail}") from None

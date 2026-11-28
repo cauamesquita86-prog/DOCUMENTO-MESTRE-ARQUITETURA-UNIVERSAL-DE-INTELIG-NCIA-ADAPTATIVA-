@@ -13,6 +13,9 @@ def add_arguments(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--simulator", action="store_true", help="habilita o SIMULADOR LOCAL de provedores (sem chaves reais)")
     ap.add_argument("--no-signup", action="store_true", help="desativa novos cadastros")
     ap.add_argument("--secure-cookie", action="store_true")
+    ap.add_argument("--allowed-host", action="append", default=[],
+                    help="nome de host aceito além de localhost (proteção contra DNS rebinding; repita para vários)")
+    ap.add_argument("--open", action="store_true", help="abre o navegador ao iniciar")
     ap.add_argument("--allow-custom-base-url", action="store_true",
                     help="permite endereço de API personalizado (ex.: servidor compatível local); risco de SSRF em servidor público")
 
