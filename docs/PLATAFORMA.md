@@ -1,4 +1,4 @@
-# MAESTRO Platform — orquestração multimodelo (v0.6, MVP)
+# MAESTRO Platform — orquestração multimodelo (v0.7)
 
 Estado: **MVP funcional com provedores SIMULADOS; integração com provedores reais implementada, mas NÃO validada**
 (falta chave de API real neste ambiente). Ver §Validação.
@@ -30,16 +30,16 @@ flowchart LR
 
 | Camada pedida | Implementação | Estado |
 |---|---|---|
-| Core (interpretar, coordenar, consolidar, custos, registro) | `orchestrator.Platform.run` | MVP: o usuário escolhe modo e modelos; sem decomposição automática de objetivos |
+| Core (interpretar, coordenar, consolidar, custos, registro) | `orchestrator.Platform`, `services.Maestro` | implementado, com decomposição por planos |
 | Provider Manager | `providers.py` (3 famílias de protocolo, 5 provedores) | implementado; real **não validado** |
 | Model Registry | `Platform.models` | lista da API do provedor + preço informado pelo usuário + latência/falhas observadas; o resto = desconhecido |
-| Intelligent Router | seleção manual | **não implementado** para provedores reais (o roteador adaptativo existe no núcleo, ver §8) |
+| Intelligent Router | `router.py` + modo `auto` | implementado (ver docs/EQUIPES.md) |
 | Orquestração | modos `single`, `parallel`, `sequential`, `review`, `consolidate`, `team` | implementado |
 | Equipes | `save_team`/`team` (papéis, instruções, fluxo sequencial ou paralelo, consolidador) | implementado |
-| Memória compartilhada | histórico de execuções persistente | parcial: sem memória entre execuções |
+| Memória compartilhada | `memory.py`, projetos | implementado (busca lexical) |
 | Avaliação | comparação determinística (difflib + números) e consolidação por modelo com seções obrigatórias | parcial: sem testes/regras por categoria |
 | Custos | tokens informados pelo provedor × preço cadastrado; orçamento por execução/dia/mês; confirmação quando preço é desconhecido | implementado |
-| Automação/workflows com condições | — | **não implementado** |
+| Automação/workflows com condições | `workflows.py` | implementado (síncrono, sem agendamento) |
 | Planos comerciais/cobrança | — | **não implementado** (de propósito; ver §7) |
 
 ## 3. Modelo de dados (SQLite)
@@ -99,7 +99,17 @@ Profissional (workflows, limites de custo avançados, API), Studio (organizaçõ
 Nada de "ilimitado" antes de medir o custo de infraestrutura por usuário ativo. Cobrança real só depois de:
 auditoria de segurança externa, medição de consumo confiável, termos de uso e política de privacidade.
 
-## 8. Próximas fases
+## 8. Rotas acrescentadas na v0.7
+
+`GET /api/route?strategy=` · `POST /api/ratings` · `POST /api/model-prefs` · `POST /api/credentials/{id}/rotate` ·
+`GET/POST /api/plans`, `POST /api/plans/{id}/execute` · `GET/POST /api/workflows`, `POST /api/workflows/{id}/run|duplicate|delete` ·
+`GET /api/workflow-runs[/{id}]`, `POST /api/workflow-runs/{id}/approve|reject|cancel` · `GET/POST /api/projects`,
+`GET/POST /api/projects/{id}/memories`, `POST /api/projects/{id}/delete`, `POST /api/memories/{id}/delete` ·
+`POST /api/account/password|totp/begin|totp/enable|totp/disable|logout-all|delete`, `GET /api/account/export`.
+`POST /api/run` aceita `mode: "auto"` (`auto: {strategy, weights?, n, then, tag?, min_context?, diverse?}`) e
+`mode: "plan"`, além de `project_id`, `use_memory`, `remember`.
+
+## 9. Próximas fases (anteriores)
 
 1. Validação real com chaves (bloqueio atual).
 2. Seleção automática: alimentar o `AdaptiveRouter` existente com as métricas de `calls` (qualidade avaliada,

@@ -1,0 +1,27 @@
+# Configuração
+
+## Opções de `python -m maestro platform`
+
+| Opção | Padrão | Efeito |
+|---|---|---|
+| `--host` | `127.0.0.1` | só a sua máquina acessa. Outro valor expõe na rede: use HTTPS na frente e `--secure-cookie` |
+| `--port` | `8100` | porta |
+| `--data` | `~/.maestro-platform` | banco e chave mestra |
+| `--simulator` | desligado | provedores SIMULADOS (sem chave; sem IA real), sempre rotulados na tela |
+| `--no-signup` | desligado | impede novos cadastros (útil depois de criar a sua conta) |
+| `--secure-cookie` | desligado | cookie só por HTTPS |
+| `--allow-custom-base-url` | desligado | permite endereço de API personalizado (risco de SSRF se exposto) |
+
+## Variáveis de ambiente
+
+Veja [.env.example](.env.example): `MAESTRO_MASTER_KEY` (opcional; senão usa `master.key`) e
+`MAESTRO_LIVE_<PROVEDOR>_KEY` (só para os testes reais). **Chaves de API não vão em variáveis:** cadastre na interface.
+
+## Na interface
+
+* **Conexões:** chaves por provedor; **Modelos:** preço por milhão de tokens (seu contrato) e especialidades/exclusões
+  usadas pelo roteador; **Consumo:** limites por execução, dia e mês e confirmação para preço desconhecido;
+  **Conta:** senha, 2FA, sair de todos os dispositivos, exportar dados, excluir conta.
+
+Guias: [docs/EQUIPES.md](docs/EQUIPES.md) · [docs/WORKFLOWS.md](docs/WORKFLOWS.md) · [docs/MEMORIA.md](docs/MEMORIA.md) ·
+[docs/CUSTOS.md](docs/CUSTOS.md) · [docs/PLATAFORMA.md](docs/PLATAFORMA.md) (arquitetura e API HTTP).

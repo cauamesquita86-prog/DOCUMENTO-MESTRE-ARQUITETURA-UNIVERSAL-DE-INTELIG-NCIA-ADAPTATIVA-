@@ -3,6 +3,31 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.7.0] — 2026-11-28
+
+### Adicionado
+- Roteamento automático explicável (custo, latência, qualidade por notas, confiabilidade, equilibrado, pesos próprios;
+  especialidades e exclusões; diversidade de provedores); modo **Automático**; notas 👍/👎 nas respostas.
+- **Planos**: decomposição de tarefas com validação (sem ciclos), revisão/edição pelo usuário e execução em níveis paralelos.
+- **Workflows**: etapas de modelo, condições, aprovações humanas, laços limitados; salvar, editar, duplicar, histórico.
+- **Memória** por projeto e usuário: notas, guardar resultado, recuperação seletiva com origem, retenção e exclusão.
+- Conta: troca de senha (encerra sessões), **2FA TOTP** (RFC 6238, sem reuso de código), sair de todos os dispositivos,
+  exportar dados (sem segredos), excluir conta; troca de chave de API sem perder a antiga se a nova falhar.
+- Administração local: `python -m maestro platform-admin reset-password | backup | restore | purge | check`.
+- Retentativa controlada (429/5xx/timeout, até 2, sem custo calculado nas falhas); migração automática do banco.
+- Documentação: INSTALL, PROVIDERS, CONFIGURATION, RELEASE, docs/EQUIPES, WORKFLOWS, MEMORIA, CUSTOS, DEPENDENCIAS.
+
+### Corrigido
+- `credential_id: true` era aceito como a conexão 1 (`int(True) == 1`).
+- Chave de API ecoada pelo provedor em mensagens de erro podia aparecer na tela/log (achado na validação real).
+- Limite de 120 req/min derrubava a própria interface (≈10 leituras por ação): agora 600/min (login segue em 10/min).
+- Sessões sem limpeza e sem teto por conta; chamadas com preço desconhecido entravam como US$ 0 sem aviso.
+- Restauração de backup corrompido derrubava o comando; conexão do banco ficava aberta após comandos administrativos.
+- `.coverage` estava versionado por engano.
+
+### Não validado
+- Provedores reais: a chave da OpenAI cadastrada foi recusada (HTTP 401); nenhum segundo provedor disponível.
+
 ## [0.6.0] — 2026-11-28
 
 ### Adicionado

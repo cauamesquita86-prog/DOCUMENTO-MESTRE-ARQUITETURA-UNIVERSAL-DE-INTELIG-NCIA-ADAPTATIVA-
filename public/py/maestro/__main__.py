@@ -78,6 +78,14 @@ def doctor() -> int:
         except ImportError:
             return "indisponíveis nesta plataforma (Windows): memory_limit_mb/cpu_seconds são ignorados"
     check("limites de recursos", limits)
+
+    def plat():
+        try:
+            import cryptography
+        except ImportError:
+            return 'não instalada (opcional): pip install -e ".[platform]" para usar python -m maestro platform'
+        return f"disponível (cryptography {cryptography.__version__})"
+    check("plataforma multimodelo", plat)
     check("variáveis de segredo presentes", lambda: {k: bool(os.environ.get(k)) for k in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY")})
 
     for status, name, detail in checks:
@@ -192,6 +200,9 @@ def main(argv=None) -> int:
     pl = sub.add_parser("platform", help="plataforma multimodelo (BYOK; requer o extra [platform])")
     from .platform.cli import add_arguments as platform_args
     platform_args(pl)
+    pa = sub.add_parser("platform-admin", help="administração local da plataforma: senha, backup, restauração, verificação")
+    from .platform.cli import add_admin_arguments
+    add_admin_arguments(pa)
     b = sub.add_parser("bench", help="benchmark (argumentos de maestro-bench)", add_help=False)
     b.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
@@ -203,6 +214,9 @@ def main(argv=None) -> int:
         return doctor()
     if a.cmd == "scenario":
         return scenario(a.names, a.json)
+    if a.cmd == "platform-admin":
+        from .platform.cli import admin
+        return admin(a)
     if a.cmd == "platform":
         try:
             from .platform.app import main as platform_main
