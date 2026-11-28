@@ -67,6 +67,10 @@ jobs:
         run: pytest -q --cov=maestro --cov-report=term-missing
       - name: Exemplo do README
         run: python examples/quickstart.py
+      - name: Diagnóstico e demonstração (processos isolados reais)
+        run: |
+          python -m maestro doctor
+          python -m maestro demo --tasks 20
       - name: Benchmark (fumaça, 2 sementes)
         run: python -m maestro.benchmark --seeds 2 --scenarios stationary drift
 

@@ -23,15 +23,24 @@ Separação entre **gabarito** e **verificador** (correção da auditoria v0.1):
 * ``retry_on="failure"`` (refazer com base no gabarito) existe apenas para
   experimentos offline e é marcado como tal.
 
+Concorrência: ``run()`` pode ser chamado por várias threads sobre a mesma
+instância. O estado compartilhado (gasto, reservas de orçamento, decisões,
+eventos, custo observado, circuitos) é protegido por um ``RLock``; os
+especialistas executam **fora** do lock (paralelismo preservado). O
+orçamento é reservado atomicamente antes de cada chamada, de modo que
+threads concorrentes não o ultrapassam pela estimativa. Especialistas
+isolados (``IsolatedSpecialist``) atendem uma chamada por vez cada.
+
 Ainda NÃO implementado: decomposição de objetivos em subtarefas e
-interpretação de linguagem natural (ver ROADMAP.md). O núcleo não é
-thread-safe: use uma instância por fluxo de execução.
+interpretação de linguagem natural (ver ROADMAP.md).
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
+import threading
 import time
 from typing import IO, Any, Callable, Iterable, Sequence
 
@@ -51,8 +60,21 @@ RETRY_POLICIES = ("error", "verifier", "failure")
 LEARN_SOURCES = ("evaluator", "verifier")
 
 
+# Falhas técnicas: contam para o circuit breaker e ensinam qualidade 0 ao roteador.
+TECHNICAL_FAILURES = ("timeout", "error", "crash", "ipc", "startup_timeout", "unavailable")
+
+
 def classify_error(exc: BaseException) -> str:
     """Distingue tipos de falha técnica (nenhum deles é 'resposta errada')."""
+    from .isolation import ProcessCrashed, ProtocolError, StartupTimeout, WorkerUnavailable
+    if isinstance(exc, StartupTimeout):
+        return "startup_timeout"
+    if isinstance(exc, ProcessCrashed):
+        return "crash"
+    if isinstance(exc, ProtocolError):
+        return "ipc"
+    if isinstance(exc, WorkerUnavailable):
+        return "unavailable"
     if isinstance(exc, (SpecialistTimeout, TimeoutError)):
         return "timeout"
     if isinstance(exc, InvalidInput):
@@ -91,6 +113,7 @@ class Coordinator:
             raise ValueError(f"learn_from deve ser um de {LEARN_SOURCES}")
         if (retry_on == "verifier" or learn_from == "verifier") and verifier is None:
             raise ValueError("retry_on/learn_from='verifier' exige um verifier")
+        self._lock = threading.RLock()
         self._specialists: dict[str, Specialist] = {}
         self._breakers: dict[str, CircuitBreaker] = {}
         self.breaker_threshold = breaker_threshold
@@ -116,24 +139,30 @@ class Coordinator:
         self.events: list[dict[str, Any]] = []
         self._observed_cost: dict[str, float] = {}
         self._router_events_seen = 0
+        self._reserved = 0.0
+        self._seq = itertools.count(1)
+        self.counters = {"runs": 0, "attempts": 0, "successes": 0, "technical_failures": 0, "budget_refusals": 0}
 
     # -- registro de especialistas ------------------------------------------
     def register(self, specialist: Specialist) -> None:
-        if specialist.name in self._specialists:
-            raise ValueError(f"especialista duplicado: {specialist.name}")
-        self._specialists[specialist.name] = specialist
-        if self.breaker_threshold is not None:
-            self._breakers[specialist.name] = CircuitBreaker(self.breaker_threshold, self.breaker_reset, self.clock)
+        with self._lock:
+            if specialist.name in self._specialists:
+                raise ValueError(f"especialista duplicado: {specialist.name}")
+            self._specialists[specialist.name] = specialist
+            if self.breaker_threshold is not None:
+                self._breakers[specialist.name] = CircuitBreaker(self.breaker_threshold, self.breaker_reset, self.clock)
 
     def unregister(self, name: str) -> Specialist:
-        self._breakers.pop(name, None)
-        return self._specialists.pop(name)
+        with self._lock:
+            self._breakers.pop(name, None)
+            return self._specialists.pop(name)
 
     def replace(self, specialist: Specialist) -> None:
         """Atualiza/substitui um especialista sem reiniciar o núcleo."""
-        self._specialists[specialist.name] = specialist
-        if self.breaker_threshold is not None:
-            self._breakers[specialist.name] = CircuitBreaker(self.breaker_threshold, self.breaker_reset, self.clock)
+        with self._lock:
+            self._specialists[specialist.name] = specialist
+            if self.breaker_threshold is not None:
+                self._breakers[specialist.name] = CircuitBreaker(self.breaker_threshold, self.breaker_reset, self.clock)
 
     @property
     def specialists(self) -> dict[str, Specialist]:
@@ -158,7 +187,9 @@ class Coordinator:
         max_cost = task.metadata.get("max_cost")
         max_lat = task.metadata.get("max_latency")
         out = []
-        for s in self._specialists.values():
+        with self._lock:
+            specs = list(self._specialists.values())
+        for s in specs:
             if not s.can_handle(task.category) or not s.available():
                 continue
             if max_cost is not None and self._cost_estimate(s) > max_cost:
@@ -206,7 +237,19 @@ class Coordinator:
             self._event({"type": "evaluator_error", "task_id": task.id, "error": redact(f"{type(exc).__name__}: {exc}")})
             return None
 
+    def status(self) -> dict[str, Any]:
+        """Estado observável do núcleo (para diagnóstico e ``python -m maestro status``)."""
+        with self._lock:
+            return {
+                "router": self.router.name, "spent": self.spent, "reserved": self._reserved, "budget": self.budget,
+                "counters": dict(self.counters), "events": len(self.events),
+                "specialists": self.catalog(),
+            }
+
     def run(self, task: Task) -> Outcome:
+        execution = f"{self.run_id or 'exec'}-{next(self._seq)}"
+        with self._lock:
+            self.counters["runs"] += 1
         eligible = self.candidates(task)
         if not eligible:
             return Outcome(task.id, task.category, None, False, 0.0, 0.0, 0.0, 0,
@@ -236,47 +279,62 @@ class Coordinator:
                 last_kind = last_kind or "router_declined"
                 break
             per_call = self._cost_estimate(spec) + (self.verifier_cost if self.verifier is not None else 0.0)
-            if self.budget is not None and self.spent + per_call > self.budget:
-                last_error, last_kind = "budget_exhausted", "budget"
-                break
+            with self._lock:  # reserva atômica: threads concorrentes não ultrapassam o orçamento estimado
+                if self.budget is not None and self.spent + self._reserved + per_call > self.budget:
+                    self.counters["budget_refusals"] += 1
+                    last_error, last_kind = "budget_exhausted", "budget"
+                    break
+                self._reserved += per_call
+                self.counters["attempts"] += 1
+                self.decisions.append(Decision(task.id, task.category, self.router.name, spec.name, scores, attempt))
 
             attempts += 1
             tried.add(spec.name)
             last_spec = spec.name
-            self.decisions.append(Decision(task.id, task.category, self.router.name, spec.name, scores, attempt))
 
             timeout = spec.timeout if spec.timeout is not None else self.default_timeout
             if timeout_cap is not None:
                 timeout = timeout_cap if timeout is None else min(timeout, timeout_cap)
             error = kind = None
+            t_call = time.perf_counter()
             try:
-                out = run_with_timeout(lambda s=spec, a=attempt: s.solve(task, a), timeout)
+                if getattr(spec, "supports_deadline", False):
+                    # isolamento por processo: o próprio especialista aplica e garante o prazo
+                    out = spec.solve(task, attempt, deadline=timeout)
+                else:
+                    out = run_with_timeout(lambda s=spec, a=attempt: s.solve(task, a), timeout)
                 cost, lat, value = out.cost, out.latency, out.value
             except Exception as exc:  # isolamento: falha local não derruba o núcleo
                 error, kind = redact(f"{type(exc).__name__}: {exc}", secret_values_from_env()), classify_error(exc)
                 cost = spec.nominal_cost
-                lat = timeout if kind == "timeout" and timeout else spec.nominal_latency
+                lat = timeout if kind == "timeout" and timeout else max(spec.nominal_latency, time.perf_counter() - t_call)
                 value = None
-            self.spent += cost
-            total_cost += cost
-            total_lat += lat
-            prev = self._observed_cost.get(spec.name)
-            self._observed_cost[spec.name] = cost if prev is None else 0.8 * prev + 0.2 * cost
-
-            br = self._breakers.get(spec.name)
-            if br is not None:
-                if kind in ("timeout", "error"):
-                    if br.record_failure():
-                        self._event({"type": "circuit_open", "specialist": spec.name, "task_id": task.id})
-                elif error is None:
-                    br.record_success()
+            if error is not None:
+                logger.warning("falha técnica", extra={"maestro_execution": execution, "specialist": spec.name,
+                                                       "error_kind": kind, "task_id": task.id})
 
             ev = None if error else self._evaluate(task, value)
             ver = None if error else self._verify(task, value)
             if ver is not None and self.verifier_cost:
                 cost += self.verifier_cost
-                self.spent += self.verifier_cost
-                total_cost += self.verifier_cost
+            with self._lock:
+                self._reserved -= per_call
+                self.spent += cost
+                prev = self._observed_cost.get(spec.name)
+                self._observed_cost[spec.name] = cost if prev is None else 0.8 * prev + 0.2 * cost
+                if kind in TECHNICAL_FAILURES:
+                    self.counters["technical_failures"] += 1
+            total_cost += cost
+            total_lat += lat
+
+            br = self._breakers.get(spec.name)
+            if br is not None:
+                if kind in TECHNICAL_FAILURES:
+                    if br.record_failure():
+                        self._event({"type": "circuit_open", "specialist": spec.name, "task_id": task.id,
+                                     "execution": execution})
+                elif error is None:
+                    br.record_success()
             if error is not None:
                 q, ok = 0.0, False
             elif ev is None:
@@ -286,7 +344,7 @@ class Coordinator:
 
             learn_q = None
             if error is not None:
-                learn_q = 0.0 if kind in ("timeout", "error") else None
+                learn_q = 0.0 if kind in TECHNICAL_FAILURES else None
             elif self.learn_from == "evaluator" and ev is not None:
                 learn_q = q
             elif self.learn_from == "verifier" and ver is not None:
@@ -306,6 +364,9 @@ class Coordinator:
             if self._done(error, ok, ver):
                 break
 
+        if success:
+            with self._lock:
+                self.counters["successes"] += 1
         return Outcome(
             task_id=task.id, category=task.category, specialist=last_spec, success=success,
             quality=quality, cost=total_cost, latency=total_lat, attempts=attempts,
@@ -331,13 +392,16 @@ class Coordinator:
         evs = getattr(self.router, "events", None)
         if not evs:
             return
-        for e in evs[self._router_events_seen:]:
+        with self._lock:
+            new = list(evs[self._router_events_seen:])
+            self._router_events_seen += len(new)
+        for e in new:
             self._event(dict(e))
-        self._router_events_seen = len(evs)
 
     def _event(self, ev: dict[str, Any]) -> None:
         ev.setdefault("run_id", self.run_id)
-        self.events.append(ev)
+        with self._lock:
+            self.events.append(ev)
         logger.info("evento %s", ev.get("type"), extra={"maestro_event": ev})
         if self.memory is not None:
             self.memory.record_event(ev.get("type", "event"), ev)
@@ -347,13 +411,15 @@ class Coordinator:
                 confidence=0.5, rationale=f"alarme Page-Hinkley ({ev['direction']}); correlação temporal, não causa",
                 source="coordinator")
         if self.audit_log is not None:
-            self.audit_log.write(json.dumps({"event": ev}, ensure_ascii=False, default=str) + "\n")
+            with self._lock:
+                self.audit_log.write(json.dumps({"event": ev}, ensure_ascii=False, default=str) + "\n")
 
     def _record(self, task, spec, attempt, success, quality, cost, lat, error, scores) -> None:
         if self.memory is not None:
             self.memory.record(Episode(task.id, task.category, spec, attempt, success, quality, cost, lat, error, scores, self.run_id))
         if self.audit_log is not None:
-            self.audit_log.write(json.dumps({
+            with self._lock:
+                self.audit_log.write(json.dumps({
                 "run_id": self.run_id, "task_id": task.id, "category": task.category, "router": self.router.name,
                 "attempt": attempt, "chosen": spec, "scores": scores, "success": success,
                 "quality": quality, "cost": cost, "latency": lat, "error": error,

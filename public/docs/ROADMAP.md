@@ -6,16 +6,20 @@ Cada item só é concluído com especificação, implementação, testes e crit�
 - [x] v0.1: núcleo, três estratégias, memória, benchmark com 4 cenários
 - [x] v0.2: auditoria e correções; resiliência; adaptadores; memória v2; portão de políticas; conhecimento epistêmico; benchmark com 11 cenários; CI em 3 sistemas operacionais
 - [x] Auditoria de engenharia de 2026-11-28: F1–F8 corrigidos
+- [x] v0.3: isolamento por processo com timeout efetivo; núcleo seguro para threads; detector escalado pela variância; recuperação de persistência; logs JSON; CLI `demo`/`doctor`
 
 ## Fase 1 — Estabilidade e confiabilidade
-- [ ] Reduzir alarmes falsos do Page-Hinkley para especialistas ruidosos. Ajuste em sementes de validação (100+); critério: < 1/1000 com p = 0,80 sem piorar o atraso de detecção em mais de 50%
+- [x] Reduzir alarmes falsos do Page-Hinkley para especialistas ruidosos (v0.3: pior caso 0,29/1000)
+- [ ] Recuperar sensibilidade em cenários de recuperação e feedback ruidoso sem reintroduzir alarmes falsos (ex.: detector de melhora separado)
 - [ ] Testes baseados em propriedades (*property-based*) para roteadores e para a cadeia de hash
 - [ ] Testes de longa duração (10⁶ tarefas) para vazamento de memória e de threads
 - [ ] Publicar a cobertura por módulo no README via CI
 
 ## Fase 2 — Evolução arquitetural
-- [ ] Executor de especialistas em subprocesso, com limite de CPU e memória e interrupção real no timeout (resolve os P2 de isolamento)
-- [ ] `Coordinator` seguro para concorrência, ou executor assíncrono (`asyncio`) com uma instância por fluxo
+- [x] Executor de especialistas em subprocesso com interrupção real (v0.3, `IsolatedSpecialist`)
+- [x] `Coordinator` seguro para concorrência (v0.3)
+- [ ] Executor assíncrono (`asyncio`)
+- [ ] Sandbox de sistema para especialistas isolados (usuário dedicado/contêiner)
 - [ ] Decomposição de tarefas compostas em subtarefas
 - [ ] Verificador integrado ao roteador adaptativo, combinando os pontos fortes da cascata (hipótese H11)
 
@@ -27,7 +31,7 @@ Cada item só é concluído com especificação, implementação, testes e crit�
 ## Fase 4 — Desempenho e escalabilidade
 - [ ] Gravação em lote na memória, preservando a cadeia de hash
 - [ ] Benchmark com dezenas de especialistas e centenas de categorias
-- [ ] Pool de execução no lugar de uma thread por chamada com timeout
+- [ ] Pool de processos isolados por especialista (hoje: 1 chamada por instância)
 
 ## Fase 5 — Maturidade de produção
 - [ ] Métricas exportáveis (OpenTelemetry) e painel de operação

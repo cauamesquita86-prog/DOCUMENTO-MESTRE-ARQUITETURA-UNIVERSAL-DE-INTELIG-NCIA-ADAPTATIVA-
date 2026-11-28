@@ -16,7 +16,7 @@ Todos os comandos rodam a partir da raiz do repositório, com o ambiente virtual
 pytest
 ```
 
-Resultado esperado: `114 passed, 1 skipped`. O teste ignorado é o de navegador (seção *e2e*), que exige configuração adicional.
+Resultado esperado: `157 passed, 1 skipped` (Linux; ≈ 25 s). O teste ignorado é o de navegador (seção *e2e*), que exige configuração adicional.
 
 ## Por categoria
 
@@ -24,12 +24,16 @@ As categorias são marcadores definidos em `tests/conftest.py`. Um teste pode pe
 
 | Categoria | Comando | Contagem verificada* |
 |---|---|---|
-| Unitários | `pytest -m unit` | 62 |
-| Integração | `pytest -m integration` | 40 |
-| Segurança | `pytest -m security` | 18 |
-| Regressão | `pytest -m regression` | 12 |
+| Unitários | `pytest -m unit` | 70 |
+| Integração | `pytest -m integration` | 46 |
+| Segurança | `pytest -m security` | 21 |
+| Regressão | `pytest -m regression` | 16 |
 | Desempenho | `pytest -m performance` | 2 |
 | Benchmark | `pytest -m benchmark` | 4 |
+| Isolamento (processos reais) | `pytest -m isolation` | 14 |
+| Concorrência (threads reais) | `pytest -m concurrency` | 10 |
+| Recuperação (SIGKILL, corrupção) | `pytest -m recovery` | 6 |
+| Experiência (CLI, logs) | `pytest -m ux` | 5 |
 | Navegador | `pytest -m e2e` (ver abaixo) | 2 |
 
 \*Contagens obtidas em Linux, Python 3.13, no commit desta documentação. Rode os comandos para conferir no seu ambiente.
@@ -60,9 +64,23 @@ As categorias são marcadores definidos em `tests/conftest.py`. Um teste pode pe
 * **Objetivo:** cada defeito confirmado na [auditoria](AUDITORIA.md) tem um teste que impede seu retorno.
 * **Critério:** qualquer falha reprova.
 
+### Isolamento (`-m isolation`) — execução REAL de processos
+* **Objetivo:** os 10 cenários de falha de especialista, mais startup, paralelismo e ausência de órfãos.
+* **Limite operacional verificado:** quem estoura o prazo termina em `timeout + grace (+ kill_wait)`; os testes aceitam até 3 s de folga para runners lentos.
+* **Específicos de plataforma:** o teste de SIGTERM ignorado só roda em POSIX; o de limite de memória, só em Linux. Nos demais sistemas aparecem como `skipped`.
+
+### Concorrência (`-m concurrency`) — threads REAIS
+* **Invariantes:** 1 Outcome por tarefa; decisões = tentativas = episódios gravados; contadores consistentes; gasto = soma exata dos custos; orçamento nunca excedido; cadeia de hash íntegra; nenhuma thread presa (detecção de deadlock por prazo).
+* **Prova de necessidade:** `test_regression_race_budget_and_spent_with_slow_specialist` falha no código anterior (orçamento 50 excedido para 79) e passa no atual.
+
+### Recuperação (`-m recovery`)
+* **Processo morto:** um processo real gravando é morto com SIGKILL; o banco reabre íntegro, carrega o último snapshot e continua gravando.
+* **Corrupção:** arquivo ilegível vira `CorruptDatabase` (nunca é sobrescrito); página danificada é relatada por `check_integrity()`; o backup restaura.
+
 ### Desempenho (`-m performance`)
 * **Objetivo:** detectar regressões grosseiras.
 * **Limites:** > 1000 tarefas/s no núcleo; > 100 episódios/s na memória SQLite.
+* **Medições detalhadas** (latência do isolamento, vazão com threads, recuperação): `python scripts/perf.py`.
 * **Medido em Linux:** ~21 000 tarefas/s e ~3 600 episódios/s (Linux); ~284 episódios/s medidos no Windows do GitHub Actions. Os valores variam com a máquina.
 * **Critério:** abaixo do limite reprova. Os limites são folgados de propósito.
 

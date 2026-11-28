@@ -19,7 +19,9 @@ A formulação matemática está em ``docs/MODELOS_MATEMATICOS.md``.
 
 from __future__ import annotations
 
+import math
 import random
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
 from typing import Any, Sequence
@@ -106,12 +108,26 @@ class PageHinkley:
     ``g↓ ← max(0, g↓ + (x̄ − x − δ))`` e ``g↑ ← max(0, g↑ + (x − x̄ − δ))``;
     alarme quando ``g > λ`` após ``min_samples`` observações. Após o alarme
     o detector é reiniciado.
+
+    ``scale_by_variance`` (padrão desde a auditoria de 2026-11-28): δ e λ são
+    multiplicados por ``max(σ̂, σ_ref)/σ_ref``, onde ``σ̂ = √(x̄(1−x̄))`` é o
+    desvio da linha de base do próprio especialista e ``σ_ref = √(0,95·0,05)``.
+    Especialistas precisos mantêm o comportamento original; especialistas
+    ruidosos deixam de gerar alarmes falsos em excesso (medido em sementes de
+    validação: pior caso 10,9 → 0,29 alarmes/1000 obs.; ver
+    docs/MODELOS_MATEMATICOS.md §2.5). Antes de ``warmup`` observações, usa a
+    escala máxima de Bernoulli (σ = 0,5), conservadora. Observações ``None``
+    ou ``NaN`` (dados ausentes) são ignoradas.
     """
 
-    def __init__(self, delta: float = 0.05, threshold: float = 4.0, min_samples: int = 10):
-        if delta < 0 or threshold <= 0 or min_samples < 1:
+    SIGMA_REF = math.sqrt(0.95 * 0.05)
+
+    def __init__(self, delta: float = 0.05, threshold: float = 4.0, min_samples: int = 10,
+                 scale_by_variance: bool = True, warmup: int = 20):
+        if delta < 0 or threshold <= 0 or min_samples < 1 or warmup < 1:
             raise ValueError("parâmetros inválidos")
         self.delta, self.threshold, self.min_samples = delta, threshold, min_samples
+        self.scale_by_variance, self.warmup = scale_by_variance, warmup
         self.reset()
 
     def reset(self) -> None:
@@ -120,17 +136,27 @@ class PageHinkley:
         self.g_down = 0.0
         self.g_up = 0.0
 
-    def update(self, x: float) -> str | None:
+    def scale(self) -> float:
+        if not self.scale_by_variance:
+            return 1.0
+        sigma = 0.5 if self.n < self.warmup else math.sqrt(max(self.mean * (1.0 - self.mean), 0.0))
+        return max(sigma, self.SIGMA_REF) / self.SIGMA_REF
+
+    def update(self, x: float | None) -> str | None:
+        if x is None or x != x:  # dado ausente
+            return None
         self.n += 1
         self.mean += (x - self.mean) / self.n
-        self.g_down = max(0.0, self.g_down + (self.mean - x - self.delta))
-        self.g_up = max(0.0, self.g_up + (x - self.mean - self.delta))
+        s = self.scale()
+        delta, threshold = self.delta * s, self.threshold * s
+        self.g_down = max(0.0, self.g_down + (self.mean - x - delta))
+        self.g_up = max(0.0, self.g_up + (x - self.mean - delta))
         if self.n < self.min_samples:
             return None
-        if self.g_down > self.threshold:
+        if self.g_down > threshold:
             self.reset()
             return "decrease"
-        if self.g_up > self.threshold:
+        if self.g_up > threshold:
             self.reset()
             return "increase"
         return None
@@ -189,6 +215,7 @@ class AdaptiveRouter(Router):
         ph_threshold: float = 4.0,
         ph_min_samples: int = 10,
         domain_reset_factor: float = 0.5,
+        ph_scale_by_variance: bool = True,
     ):
         if not 0.0 < discount <= 1.0:
             raise ValueError("discount deve estar em (0, 1]")
@@ -206,9 +233,11 @@ class AdaptiveRouter(Router):
         self.ph_threshold = ph_threshold
         self.ph_min_samples = ph_min_samples
         self.domain_reset_factor = domain_reset_factor
+        self.ph_scale_by_variance = ph_scale_by_variance
         if change_detection:
             self.name = "adaptive_cd"
         self._rng = random.Random(seed)
+        self._lock = threading.RLock()  # select/update/state concorrentes (núcleo thread-safe)
         # índice por contexto: custo de atualização O(braços do contexto)
         self._stats: dict[str, dict[str, ArmStats]] = {}
         self._detectors: dict[tuple[str, str], PageHinkley] = {}
@@ -275,6 +304,10 @@ class AdaptiveRouter(Router):
     def select(self, task, candidates):
         if not candidates:
             return None, {}
+        with self._lock:
+            return self._select(task, candidates)
+
+    def _select(self, task, candidates):
         scores: dict[str, float] = {}
         for spec in sorted(candidates, key=lambda s: s.name):
             a, b = self.posterior(task.category, spec.name)
@@ -284,7 +317,14 @@ class AdaptiveRouter(Router):
         return chosen, scores
 
     def update(self, category, specialist, quality, cost, latency):
-        q = min(1.0, max(0.0, float(quality)))
+        with self._lock:
+            self._update(category, specialist, quality, cost, latency)
+
+    def _update(self, category, specialist, quality, cost, latency):
+        q = float(quality)
+        if q != q:  # NaN: dado ausente não altera o estado
+            return
+        q = min(1.0, max(0.0, q))
         self._updates += 1
         for ctx in self._contexts(category):
             arms = self._stats.setdefault(ctx, {})
@@ -299,7 +339,8 @@ class AdaptiveRouter(Router):
             st.n += 1
         if self.change_detection:
             det = self._detectors.setdefault(
-                (category, specialist), PageHinkley(self.ph_delta, self.ph_threshold, self.ph_min_samples))
+                (category, specialist),
+                PageHinkley(self.ph_delta, self.ph_threshold, self.ph_min_samples, self.ph_scale_by_variance))
             direction = det.update(q)
             if direction is not None:
                 self._on_change(category, specialist, direction)
@@ -322,9 +363,14 @@ class AdaptiveRouter(Router):
 
     # -- persistência / reversibilidade -------------------------------------
     def state_dict(self):
+        with self._lock:
+            return self._state_dict()
+
+    def _state_dict(self):
         return {
             "params": {k: getattr(self, k) for k in _PARAM_SPEC}
-            | {"greedy": self.greedy, "change_detection": self.change_detection, "ph_min_samples": self.ph_min_samples},
+            | {"greedy": self.greedy, "change_detection": self.change_detection, "ph_min_samples": self.ph_min_samples,
+               "ph_scale_by_variance": self.ph_scale_by_variance},
             "stats": [[ctx, name, asdict(st)] for (ctx, name), st in sorted(self.stats().items())],
             "detectors": [[c, k, d.to_dict()] for (c, k), d in sorted(self._detectors.items())],
             # estado do gerador aleatório: torna a restauração reprodutível (F5)
@@ -337,6 +383,10 @@ class AdaptiveRouter(Router):
         Um snapshot corrompido ou malicioso não pode definir atributos
         arbitrários do objeto (falha encontrada na auditoria v0.1).
         """
+        with self._lock:
+            self._load_state_dict(state)
+
+    def _load_state_dict(self, state):
         params = state.get("params", {})
         for k, v in params.items():
             if k in _PARAM_SPEC:
@@ -344,7 +394,7 @@ class AdaptiveRouter(Router):
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= float(v) <= hi:
                     raise ValueError(f"parâmetro inválido no snapshot: {k}={v!r}")
                 setattr(self, k, float(v))
-            elif k in ("greedy", "change_detection"):
+            elif k in ("greedy", "change_detection", "ph_scale_by_variance"):
                 if not isinstance(v, bool):
                     raise ValueError(f"parâmetro inválido no snapshot: {k}={v!r}")
                 setattr(self, k, v)
@@ -368,7 +418,7 @@ class AdaptiveRouter(Router):
                 raise ValueError("rng_state inválido no snapshot") from None
         self._detectors = {}
         for c, k, d in state.get("detectors", []):
-            det = PageHinkley(self.ph_delta, self.ph_threshold, self.ph_min_samples)
+            det = PageHinkley(self.ph_delta, self.ph_threshold, self.ph_min_samples, self.ph_scale_by_variance)
             det.n, det.mean, det.g_down, det.g_up = int(d["n"]), float(d["mean"]), float(d["g_down"]), float(d["g_up"])
             self._detectors[(c, k)] = det
 

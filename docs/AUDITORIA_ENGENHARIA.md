@@ -23,14 +23,36 @@ Ponto de partida: `main` em `77b8743`. Cada achado foi **reproduzido** por um sc
 
 **Impacto no benchmark (F4):** só a combinação *cascata × cenário `budget`* mudou, porque é a única que usa verificador com orçamento. O custo total passou de 449,65 para 449,63 e a utilidade mudou na 6ª casa decimal. Nenhuma conclusão mudou. Os resultados versionados foram regenerados.
 
+## Consolidação v0.3.0 (mesma data, segunda rodada)
+
+Problemas arquiteturais da rodada anterior, agora tratados, com evidência:
+
+| Prio. | Problema | Solução | Evidência |
+|---|---|---|---|
+| P1 | Especialistas no mesmo processo; timeout não interrompia | `IsolatedSpecialist`: processo dedicado (spawn), JSON, terminate → kill, reinício com limite | `tests/test_isolation.py` (14, processos reais); timeout de 0,5 s encerra em 0,502 s (`scripts/perf.py`) |
+| P2 | Núcleo não era seguro para várias threads | `RLock` no estado compartilhado, reserva atômica de orçamento, locks no roteador, breaker e conhecimento; especialistas fora do lock | `tests/test_concurrency.py` (10); o orçamento excedia 50 → 79 no código anterior |
+| P2 | Page-Hinkley: alarmes falsos com especialistas ruidosos | δ e λ escalados pela variância da linha de base, ajustados em sementes de validação | `benchmarks/results/DETECTOR.md`: pior caso 10,9 → 0,29 por 1000 |
+| P2 | Cadeia de hash: falso alarme de adulteração com custos inteiros | Normalização de tipos no digest | `test_regression_integer_costs_do_not_break_hash_chain` |
+| P3 | Detector com NaN parava de funcionar silenciosamente | Dados ausentes ignorados | `test_regression_missing_data_ignored` |
+| P3 | `check_integrity()` lançava exceção em banco danificado | Relata o dano em vez de lançar; `CorruptDatabase` na abertura | `tests/test_persistence.py` |
+| P3 | Biblioteca imprimia avisos no stderr sem logging configurado | `NullHandler` | `test_demo_runs_real_failures_and_is_quiet_on_stderr` |
+| P4 | Memória: um fsync por episódio | WAL + `synchronous=NORMAL` (opção `durable=True`) | 3 982 → 14 651 episódios/s |
+
+**Custos e regressões medidos:**
+
+* Isolamento: ~93 µs por chamada (p99 141 µs), contra 5,6 µs em processo; inicialização de 77 ms.
+* Núcleo com 1 thread: 25 326 → 25 050 tarefas/s (−1%).
+* Com 8 threads e especialistas Python puros: 6 071 tarefas/s, menos que com 1 thread (GIL + disputa de lock).
+* Detector: o `adaptive_cd` perde utilidade em `recovery` (−0,008) e `noisy_feedback` (−0,010); a significância contra as regras em `recovery` foi perdida.
+
 ## Abertos (documentados; correção exige mudança de arquitetura ou de contrato)
 
 | Prio. | Achado | Por que não foi corrigido agora | Fase do roadmap |
 |---|---|---|---|
-| P2 | O timeout por thread não interrompe o especialista; a thread órfã continua consumindo CPU | Exige isolamento por processo, o que muda o modelo de execução e os requisitos de serialização dos especialistas | Fase 2 |
-| P2 | Especialistas rodam no mesmo processo e com as mesmas permissões do núcleo | Idem | Fase 2 |
-| P2 | `Coordinator` não é thread-safe (`spent`, `decisions`, `events`) | Torná-lo seguro muda contrato e desempenho; hoje está documentado ("uma instância por fluxo") | Fase 2 |
-| P2 | Page-Hinkley: 4,9 alarmes falsos por 1000 observações com especialistas de acerto 0,80 | O ajuste deve ser feito em sementes de validação, sem contaminar a avaliação | Fase 1 |
+| P2 | Especialistas **não isolados** (`FunctionSpecialist`, `ToolSpecialist`, `LLMSpecialist` usados diretamente) continuam no processo do núcleo, com timeout por thread que não interrompe | O isolamento é opt-in (custo de ~90 µs e exigência de JSON); usar `IsolatedSpecialist` para código não confiável | Fase 2 |
+| P2 | Isolamento sem sandbox de sistema: o processo filho tem as permissões do usuário (arquivos, rede) | Exige contêiner, seccomp ou usuário dedicado; fora do escopo de uma biblioteca | Fase 5 |
+| P3 | Uma instância de `IsolatedSpecialist` atende uma chamada por vez | Pool de processos é a próxima etapa | Fase 4 |
+| P3 | Detector mais lento para mudanças em especialistas ruidosos (atraso mediano 8 → 21 obs.) | Troca deliberada por menos alarmes falsos | Fase 1 |
 | P3 | Memória grava um commit por episódio (~280/s medidos no Windows) | Precisa de API de lote com semântica de cadeia de hash definida | Fase 4 |
 | P3 | `run_with_timeout` cria uma thread por chamada quando há timeout | Custo baixo na escala atual | Fase 4 |
 | P3 | Domínio declarado é o único critério de capacidade (sem verificação semântica) | Decisão de projeto; exige decomposição e interpretação de tarefas | Fase 2 |
@@ -43,4 +65,4 @@ Ponto de partida: `main` em `77b8743`. Cada achado foi **reproduzido** por um sc
 * **Persistência:** SQLite com migração versionada, cadeia de hash, WAL e lock. Adequada para um processo; não é um banco compartilhado entre servidores.
 * **Testabilidade:** 114 testes; cobertura de 90% medida na CI.
 * **Compatibilidade:** CI em Linux, Windows e macOS, com Python de 3.10 a 3.13.
-* **Prontidão para produção: NÃO.** Os testes passando não compensam a ausência de validação com modelos reais, de isolamento de processo, de thread-safety no núcleo e de operação monitorada.
+* **Prontidão para produção: NÃO.** Isolamento e concorrência agora existem e são testados, mas ainda faltam validação com modelos reais, sandbox de sistema, testes de longa duração (dias) e operação monitorada.

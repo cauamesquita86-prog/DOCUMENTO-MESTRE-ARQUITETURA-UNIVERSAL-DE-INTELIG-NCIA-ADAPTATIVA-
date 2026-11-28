@@ -84,6 +84,14 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 GENESIS = "0" * 64
 
 
+class CorruptDatabase(RuntimeError):
+    """O arquivo não é um banco SQLite válido ou está danificado.
+
+    Recuperação: restaure a partir de uma cópia feita com ``ExperienceStore.backup``.
+    O Maestro nunca sobrescreve um arquivo corrompido automaticamente.
+    """
+
+
 @dataclass
 class Episode:
     task_id: str
@@ -101,9 +109,16 @@ class Episode:
     ts: float | None = None
 
 
+def _f(x):
+    return None if x is None else float(x)
+
+
 def _row_digest(prev: str, ns: str, ts: float, run_id, task_id, category, specialist, attempt, success, quality,
                 cost, latency, error, scores: str) -> str:
-    payload = json.dumps([ns, ts, run_id, task_id, category, specialist, attempt, success, quality, cost, latency,
+    # Tipos normalizados como o SQLite os armazena (colunas REAL devolvem float mesmo
+    # quando se grava int). Sem isso, gravar cost=1 gerava falso alarme de adulteração.
+    payload = json.dumps([ns, _f(ts), run_id, task_id, category, specialist, int(attempt),
+                          None if success is None else int(success), _f(quality), _f(cost), _f(latency),
                           error, scores], ensure_ascii=False, allow_nan=True)
     return hashlib.sha256((prev + payload).encode()).hexdigest()
 
@@ -112,7 +127,7 @@ class ExperienceStore:
     """Armazenamento SQLite de episódios, eventos e snapshots de política."""
 
     def __init__(self, path: str = ":memory:", namespace: str = "default", retention_seconds: float | None = None,
-                 clock=time.time):
+                 clock=time.time, durable: bool = False):
         if not namespace or len(namespace) > 128:
             raise ValueError("namespace inválido")
         self.path = path
@@ -120,11 +135,21 @@ class ExperienceStore:
         self.retention_seconds = retention_seconds
         self.clock = clock
         self._lock = threading.RLock()
-        self._db = sqlite3.connect(path, check_same_thread=False, timeout=5.0)
-        self._db.execute("PRAGMA busy_timeout = 5000")
-        if path != ":memory:":
-            self._db.execute("PRAGMA journal_mode = WAL")
-        self._migrate()
+        self._db = None  # type: ignore[assignment]
+        try:
+            self._db = sqlite3.connect(path, check_same_thread=False, timeout=5.0)
+            self._db.execute("PRAGMA busy_timeout = 5000")
+            if path != ":memory:":
+                self._db.execute("PRAGMA journal_mode = WAL")
+                # WAL + NORMAL: sobrevive a queda do PROCESSO sem perda; numa queda de energia/SO
+                # as últimas transações podem ser perdidas (nunca corrompidas). Use durable=True para FULL.
+                self._db.execute(f"PRAGMA synchronous = {'FULL' if durable else 'NORMAL'}")
+            self._migrate()
+        except sqlite3.DatabaseError as exc:
+            if self._db is not None:
+                self._db.close()
+                self._db = None  # type: ignore[assignment]
+            raise CorruptDatabase(f"{path}: banco ilegível ({exc}); restaure de um backup") from None
 
     # -- schema --------------------------------------------------------------
     def _migrate(self) -> None:
@@ -254,10 +279,15 @@ class ExperienceStore:
         return True, None
 
     def check_integrity(self) -> dict[str, Any]:
-        with self._lock:
-            sqlite_ok = self._db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-        chain_ok, bad = self.verify_chain()
-        return {"sqlite": sqlite_ok, "chain": chain_ok, "first_bad_row": bad, "schema_version": self.schema_version}
+        """Diagnóstico: relata (não lança) danos no arquivo ou na cadeia de hash."""
+        try:
+            with self._lock:
+                sqlite_ok = self._db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            chain_ok, bad = self.verify_chain()
+            return {"sqlite": sqlite_ok, "chain": chain_ok, "first_bad_row": bad, "schema_version": self.schema_version}
+        except sqlite3.DatabaseError as exc:
+            return {"sqlite": False, "chain": False, "first_bad_row": None, "schema_version": None,
+                    "error": f"{type(exc).__name__}: {exc}"}
 
     def backup(self, dest_path: str) -> None:
         """Cópia consistente do banco inteiro (API de backup do SQLite)."""

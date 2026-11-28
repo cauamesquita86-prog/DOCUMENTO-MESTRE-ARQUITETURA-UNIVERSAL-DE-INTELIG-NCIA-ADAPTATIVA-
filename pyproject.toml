@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "maestro-adaptativo"
-version = "0.2.0"
+version = "0.3.0"
 description = "Maestro: núcleo de coordenação adaptativa para especialistas modulares (prova de conceito)."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,6 +16,7 @@ e2e = ["playwright>=1.40"]
 
 [project.scripts]
 maestro-bench = "maestro.benchmark:main"
+maestro = "maestro.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -31,6 +32,10 @@ markers = [
     "performance: carga e vazão (limites folgados)",
     "benchmark: reprodutibilidade do benchmark experimental",
     "e2e: navegador real (opcional; requer Playwright e Pyodide)",
+    "isolation: processos reais isolados (timeout efetivo, falhas, reinício)",
+    "concurrency: várias threads sobre a mesma instância do núcleo",
+    "recovery: interrupção abrupta, corrupção e restauração",
+    "ux: comandos de linha de comando e experiência do visitante",
 ]
 
 [tool.ruff]

@@ -2,6 +2,16 @@
 
 O Maestro é uma **biblioteca Python**, não um serviço. Ele é usado de quatro formas:
 
+## 0. Linha de comando
+
+```bash
+python -m maestro doctor   # diagnóstico: Python, SQLite, memória, isolamento por processo, limites
+python -m maestro demo     # especialistas em processos isolados com falhas reais (trava, morre), decisões e estado
+python -m maestro bench --seeds 3 --scenarios drift
+```
+
+Depois de `pip install -e .`, o comando `maestro` faz o mesmo (`maestro demo`).
+
 ## 1. Exemplo mínimo (componentes reais, sem rede)
 
 ```bash

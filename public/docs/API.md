@@ -49,6 +49,23 @@ with ExperienceStore("maestro.sqlite3", namespace="minha-app") as mem:
 
 Credenciais são lidas de variáveis de ambiente (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` ou a que for passada em `api_key_env`) no momento da chamada. Nunca são registradas.
 
+## Especialista isolado em processo
+
+```python
+from maestro import AdaptiveRouter, Coordinator, IsolatedSpecialist, Task
+
+if __name__ == "__main__":                       # obrigatório no Windows/macOS (spawn)
+    with IsolatedSpecialist("meu_pacote.especialistas:criar", timeout=5, grace=1,
+                            memory_limit_mb=512, max_restarts=3) as esp:
+        nucleo = Coordinator([esp], AdaptiveRouter())
+        print(nucleo.run(Task("t1", "math.arith", "2 + 2", 4)))
+        print(esp.status())                      # pid, chamadas, timeouts, quedas, reinícios
+```
+
+`"modulo:funcao"` deve devolver um `Specialist`. Tarefas e resultados atravessam o processo em JSON.
+
+Garantias e custos estão em [`isolation.py`](../src/maestro/isolation.py) e na [auditoria](AUDITORIA_ENGENHARIA.md).
+
 ## Políticas de tentativa e aprendizado
 
 | Parâmetro | Valores | Uso |

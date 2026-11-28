@@ -3,7 +3,40 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [0.3.0] — 2026-11-28
+
+### Adicionado
+- **Isolamento por processo** (`IsolatedSpecialist`):
+  - timeout efetivo (terminate → kill) com limite operacional documentado;
+  - reinício automático com limite por janela; heartbeat (`ping`);
+  - mensagens em JSON, nunca pickle;
+  - limites de memória e CPU no POSIX;
+  - proteção contra órfãos (EOF do canal, daemon, `atexit`).
+- `maestro.faults`: especialistas com falhas injetadas (trava, morre, ignora SIGTERM, estoura memória) para testes e demonstração.
+- **Núcleo seguro para várias threads:**
+  - `RLock` no estado compartilhado e reserva atômica de orçamento;
+  - locks no `AdaptiveRouter`, no `CircuitBreaker` e na `KnowledgeBase`;
+  - `Coordinator.status()` e contadores.
+- Logs estruturados JSON com mascaramento (`maestro.observability`); `NullHandler` por padrão.
+- CLI `python -m maestro demo | doctor | bench` (script `maestro`).
+- `ExperienceStore(durable=...)`, `CorruptDatabase`, `check_integrity()` que relata em vez de lançar.
+- `scripts/perf.py`, `scripts/evaluate_detector.py`, `benchmarks/results/DETECTOR.md`.
+- Testes de isolamento (14), concorrência (10), recuperação (6) e CLI (5): total de 157.
+
+### Alterado
+- **Detector Page-Hinkley escalado pela variância** de cada especialista (padrão). O modo antigo continua disponível com `ph_scale_by_variance=False`.
+  - Alarmes falsos: pior caso 10,9 → 0,29 por 1000 observações.
+  - Benchmark: o `adaptive_cd` perde utilidade em `recovery` (−0,008) e `noisy_feedback` (−0,010). A vantagem sobre as regras em `recovery` deixa de ser significativa.
+- SQLite em `synchronous=NORMAL` (WAL): escrita 3,7× mais rápida. Uma queda de energia ou do SO pode perder as últimas transações; `durable=True` restaura o modo `FULL`.
+- Erros técnicos detalhados: `timeout`, `crash`, `ipc`, `startup_timeout` e `unavailable` contam para o circuit breaker.
+
+### Corrigido
+- **Cadeia de hash acusava adulteração** quando custo ou latência eram gravados como `int` (o SQLite devolve `float`).
+- **Orçamento podia ser excedido sob concorrência** (50 → 79 reproduzido); agora há reserva atômica.
+- O detector com entrada `NaN` contaminava a média e nunca mais alarmava (falha silenciosa); dados ausentes agora são ignorados.
+- Fábrica malformada em `IsolatedSpecialist` é rejeitada antes de iniciar o processo.
+
+## [Não lançado — integrado na 0.3.0]
 
 ### Corrigido (auditoria de engenharia 2026-11-28 — docs/AUDITORIA_ENGENHARIA.md)
 - F1 (P1): exceção no verificador derrubava o núcleo; agora isolada como evento `verifier_error`.

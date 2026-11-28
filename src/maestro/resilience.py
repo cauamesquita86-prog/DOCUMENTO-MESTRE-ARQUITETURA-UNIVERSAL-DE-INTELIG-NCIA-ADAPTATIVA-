@@ -66,8 +66,13 @@ class CircuitBreaker:
         self.failures = 0
         self.opened_at: float | None = None
         self.trips = 0
+        self._lock = threading.RLock()
 
     def allow(self) -> bool:
+        with self._lock:
+            return self._allow()
+
+    def _allow(self) -> bool:
         if self.state == "open":
             if self.clock() - (self.opened_at or 0.0) >= self.reset_after:
                 self.state = "half_open"
@@ -76,12 +81,20 @@ class CircuitBreaker:
         return True
 
     def record_success(self) -> None:
+        with self._lock:
+            self._record_success()
+
+    def _record_success(self) -> None:
         self.failures = 0
         self.state = "closed"
         self.opened_at = None
 
     def record_failure(self) -> bool:
         """Registra falha técnica. Retorna True se o circuito acabou de abrir."""
+        with self._lock:
+            return self._record_failure()
+
+    def _record_failure(self) -> bool:
         self.failures += 1
         if self.state == "half_open" or self.failures >= self.failure_threshold:
             opened = self.state != "open"

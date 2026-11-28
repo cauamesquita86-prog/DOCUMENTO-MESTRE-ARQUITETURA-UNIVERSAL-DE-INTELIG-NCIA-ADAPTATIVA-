@@ -75,6 +75,13 @@ Thompson sampling descontado não se aplicam automaticamente.
 
 ### 2.5 Detecção de mudança de regime (opcional)
 
+> **Desde a v0.3 (padrão):** δ e λ são multiplicados por `s = max(σ̂, σ_ref)/σ_ref`, com `σ̂ = √(x̄(1−x̄))` (desvio da linha de base do próprio especialista) e `σ_ref = √(0,95·0,05) ≈ 0,218`. Antes de 20 observações usa-se σ = 0,5 (conservador). Observações ausentes (`None`/`NaN`) são ignoradas.
+>
+> Consequência: especialistas precisos mantêm o comportamento original; especialistas ruidosos precisam de evidência proporcionalmente maior para disparar. Esta é a escolha entre as candidatas avaliadas em sementes de validação: CUSUM normalizado, CUSUM winsorizado e PH escalado. Tabela completa em [benchmarks/results/DETECTOR.md](../benchmarks/results/DETECTOR.md).
+>
+> O texto abaixo descreve o modo original (`ph_scale_by_variance=False`).
+
+
 Para cada par (categoria, especialista), um detector Page-Hinkley em forma CUSUM acompanha a qualidade *q*:
 
 $$g^\downarrow \leftarrow \max(0, g^\downarrow + \bar q - q - \delta), \qquad g^\uparrow \leftarrow \max(0, g^\uparrow + q - \bar q - \delta)$$

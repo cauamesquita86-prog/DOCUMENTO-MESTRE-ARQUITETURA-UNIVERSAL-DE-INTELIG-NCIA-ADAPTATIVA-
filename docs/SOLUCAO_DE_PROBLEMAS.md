@@ -12,3 +12,8 @@
 | `RuntimeError: banco com schema N mais novo` | banco criado por versão mais nova do Maestro | atualize o Maestro; não há downgrade de schema |
 | `verify_chain()` retorna `(False, id)` | o banco foi alterado fora do Maestro | restaure de um backup (`ExperienceStore.backup`) |
 | A página da demonstração local não carrega o laboratório | sem acesso a `cdn.jsdelivr.net` | o laboratório precisa de internet para baixar o Pyodide |
+| `RuntimeError: An attempt has been made to start a new process before the current process has finished its bootstrapping` (Windows/macOS) | `IsolatedSpecialist` criado fora do bloco principal (modo spawn) | coloque o código em `if __name__ == "__main__":` |
+| `ProtocolError: ... não serializável em JSON` | tarefa ou resultado de especialista isolado não é JSON | use tipos JSON (números, texto, listas, dicionários) |
+| `WorkerUnavailable: reinícios esgotados` | o especialista isolado morreu mais de `max_restarts` vezes em `restart_window` | corrija o especialista e chame `reset()` |
+| `CorruptDatabase: ... restaure de um backup` | arquivo SQLite danificado ou não é um banco | restaure a cópia feita com `ExperienceStore.backup()`; o arquivo danificado não é alterado |
+| Ver o que o núcleo está fazendo | logs desativados por padrão | `from maestro.observability import configure_logging; configure_logging("INFO")` |

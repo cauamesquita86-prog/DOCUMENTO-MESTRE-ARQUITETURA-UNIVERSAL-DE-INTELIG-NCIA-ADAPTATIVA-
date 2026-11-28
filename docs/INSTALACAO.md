@@ -39,6 +39,7 @@ Baixe o ZIP no GitHub (*Code → Download ZIP*), extraia e siga a partir de `pyt
 ## Verificação
 
 ```bash
+python -m maestro doctor
 python examples/quickstart.py
 ```
 

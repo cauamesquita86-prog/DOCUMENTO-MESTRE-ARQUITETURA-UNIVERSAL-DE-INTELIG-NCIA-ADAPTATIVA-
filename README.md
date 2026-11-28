@@ -8,13 +8,13 @@
 Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou serviços que sabem resolver tipos de tarefa. Para cada tarefa, o Maestro:
 
 * decide quem deve resolvê-la, com base no desempenho observado, na incerteza estatística, no custo e na latência;
-* executa com circuit breaker e, quando configurados, timeout e orçamento;
+* executa com circuit breaker e, quando configurados, timeout e orçamento; especialistas podem rodar **em processos isolados**, com timeout que realmente encerra o processo;
 * avalia o resultado e aprende com ele;
 * quando uma memória é configurada, registra cada decisão com verificação de integridade.
 
 O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
-> **Versão 0.2.0, prova de conceito de engenharia.** Iniciativa da TAKIMISHI.
+> **Versão 0.3.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
 
 ---
@@ -47,10 +47,14 @@ Cada funcionalidade tem uma classificação explícita:
 | Funcionalidade | Estado | Onde |
 |---|---|---|
 | Núcleo coordenador: descoberta de candidatos, roteamento, execução isolada, avaliação, nova tentativa | IMPLEMENTADO e testado | [`coordinator.py`](src/maestro/coordinator.py) |
-| Timeout, circuit breaker, orçamento (com custo observado), limites de custo e latência por tarefa | IMPLEMENTADO e testado | [`resilience.py`](src/maestro/resilience.py), [`coordinator.py`](src/maestro/coordinator.py) |
+| Timeout, circuit breaker, orçamento (com custo observado e reserva atômica), limites de custo e latência por tarefa | IMPLEMENTADO e testado | [`resilience.py`](src/maestro/resilience.py), [`coordinator.py`](src/maestro/coordinator.py) |
+| **Isolamento de especialistas em processo**: timeout efetivo (terminate → kill), reinício com limite, heartbeat, mensagens JSON, limites de memória/CPU (POSIX) | IMPLEMENTADO e testado com processos reais | [`isolation.py`](src/maestro/isolation.py) |
+| **Núcleo seguro para várias threads** (mesma instância) | IMPLEMENTADO e testado (2–100 threads) | [`coordinator.py`](src/maestro/coordinator.py) |
+| Logs estruturados (JSON) com mascaramento de segredos; `status()` do núcleo | IMPLEMENTADO e testado | [`observability.py`](src/maestro/observability.py) |
+| CLI: `python -m maestro demo`, `doctor`, `bench` | IMPLEMENTADO e testado | [`__main__.py`](src/maestro/__main__.py) |
 | Verificador de produção separado do gabarito (nova tentativa e aprendizado sem resposta correta conhecida) | IMPLEMENTADO e testado | [`coordinator.py`](src/maestro/coordinator.py) |
 | Roteamento adaptativo: Thompson sampling descontado, compartilhamento hierárquico, penalização de custo e latência | IMPLEMENTADO, testado e **validado experimentalmente** (simulação) | [`routing.py`](src/maestro/routing.py) |
-| Detecção de mudança de desempenho (Page-Hinkley) | IMPLEMENTADO, testado e **validado experimentalmente** (simulação) | [`routing.py`](src/maestro/routing.py) |
+| Detecção de mudança de desempenho (Page-Hinkley escalado pela variância de cada especialista) | IMPLEMENTADO, testado e **validado experimentalmente** (simulação) | [`routing.py`](src/maestro/routing.py), [avaliação](benchmarks/results/DETECTOR.md) |
 | Estratégias de comparação: modelo único, regras fixas, cascata estilo FrugalGPT | IMPLEMENTADO e testado | [`routing.py`](src/maestro/routing.py), [`benchmark.py`](src/maestro/benchmark.py) |
 | Memória persistente SQLite: migração de schema, cadeia de hash contra adulteração, namespaces, backup, expiração, concorrência | IMPLEMENTADO e testado | [`memory.py`](src/maestro/memory.py) |
 | Portão de validação de políticas com rollback | IMPLEMENTADO e testado | [`policy.py`](src/maestro/policy.py) |
@@ -62,7 +66,6 @@ Cada funcionalidade tem uma classificação explícita:
 | Uso com modelos de IA reais | PLANEJADO; sem validação por falta de credenciais | [ROADMAP](ROADMAP.md) |
 | Decomposição de objetivos em subtarefas | PLANEJADO | [ROADMAP](ROADMAP.md) |
 | Grafos causais estruturais e inferência probabilística | PLANEJADO | [ROADMAP](ROADMAP.md) |
-| Isolamento de especialistas em subprocesso | PLANEJADO | [ROADMAP](ROADMAP.md) |
 | Comparação com RouteLLM e com o FrugalGPT original | PLANEJADO | [docs/TRABALHOS_RELACIONADOS.md](docs/TRABALHOS_RELACIONADOS.md) |
 
 **O Maestro não é um modelo de IA**, não interpreta linguagem natural e não é um serviço web. É uma biblioteca que você chama do seu código.
@@ -77,9 +80,13 @@ cd maestro
 python3 -m venv .venv && source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
+python -m maestro doctor      # verifica o ambiente
+python -m maestro demo        # demonstração real: processos isolados, falhas reais, decisões do roteador
 python examples/quickstart.py
 pytest
 ```
+
+`python -m maestro demo` coloca quatro especialistas em processos isolados. Um deles é exato, outro é lento, outro **trava** (o timeout encerra o processo de verdade) e outro **morre** a cada 3 chamadas (é reiniciado automaticamente). A demonstração mostra as decisões do roteador, o estado de cada processo e a integridade da memória.
 
 Saída real de `python examples/quickstart.py` (Linux, Python 3.13):
 
@@ -91,7 +98,7 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
   instavel  qualidade média=0.86 incerteza=0.110 utilidade esperada=0.853
 ```
 
-O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. O resultado esperado de `pytest` é `114 passed, 1 skipped`. O teste ignorado é o de navegador, que é opcional.
+O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. O resultado esperado de `pytest` é `157 passed, 1 skipped` (Linux; em Windows/macOS alguns testes específicos de POSIX são ignorados). O teste ignorado é o de navegador, que é opcional.
 
 ## 3. Arquitetura
 
@@ -122,7 +129,10 @@ O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função
 | [`memory.py`](src/maestro/memory.py) | `ExperienceStore`: episódios, eventos, snapshots, auditoria de políticas | — |
 | [`policy.py`](src/maestro/policy.py) | `PolicyGate` | roteador candidato → promover/rejeitar |
 | [`knowledge.py`](src/maestro/knowledge.py) | `KnowledgeBase` com estados epistêmicos | — |
-| [`resilience.py`](src/maestro/resilience.py) | `run_with_timeout`, `CircuitBreaker` | — |
+| [`resilience.py`](src/maestro/resilience.py) | `run_with_timeout` (thread; não interrompe), `CircuitBreaker` | — |
+| [`isolation.py`](src/maestro/isolation.py) | `IsolatedSpecialist`: especialista em processo próprio, timeout efetivo, reinício | `Task` → JSON → processo filho → JSON |
+| [`faults.py`](src/maestro/faults.py) | Especialistas com falhas **injetadas** (trava, morre, estoura memória) para testes e demo | — |
+| [`observability.py`](src/maestro/observability.py), [`__main__.py`](src/maestro/__main__.py) | Logs JSON; CLI `demo`/`doctor`/`bench` | — |
 | [`redact.py`](src/maestro/redact.py), [`config.py`](src/maestro/config.py) | Mascaramento de segredos; validação de configuração | — |
 | [`tasks.py`](src/maestro/tasks.py) | Gerador de tarefas com gabarito independente | — |
 | [`benchmark.py`](src/maestro/benchmark.py) | The Intelligence Routing Challenge (CLI `maestro-bench`) | sementes → `RESULTS.md`/JSON |
@@ -134,13 +144,13 @@ Detalhes: [docs/ARQUITETURA.md](docs/ARQUITETURA.md). A matemática da seleção
 
 ```
 .
-├── src/maestro/            # biblioteca (15 módulos, ~3 300 linhas, sem dependências de execução)
-├── tests/                  # 13 arquivos de teste pytest + conftest.py (categorias)
+├── src/maestro/            # biblioteca (19 módulos, sem dependências de execução)
+├── tests/                  # 20 arquivos de teste pytest + conftest.py (categorias)
 │   └── e2e/                # teste de navegador (opcional)
 ├── examples/quickstart.py  # primeiro contato, sem rede nem credenciais
 ├── benchmarks/results/     # resultados versionados do benchmark (RESULTS.md, results.json, summary.json)
 ├── docs/                   # documentação técnica (índice na seção 15)
-├── scripts/                # build/serviço da demonstração local, capturas de tela
+├── scripts/                # perf.py (desempenho), evaluate_detector.py, demonstração local
 ├── site/                   # fonte da demonstração local (HTML/CSS/JS)
 ├── public/                 # demonstração gerada por scripts/build_site.py (verificada na CI)
 ├── .github/                # CI, modelos de issue e de PR
@@ -256,7 +266,11 @@ Mais em [docs/EXECUCAO.md](docs/EXECUCAO.md).
 
 | Categoria | Comando | O que verifica |
 |---|---|---|
-| Todos | `pytest` | resultado esperado: `114 passed, 1 skipped` |
+| Todos | `pytest` | resultado esperado: `157 passed, 1 skipped` (≈ 25 s) |
+| Isolamento | `pytest -m isolation` | processos reais: exceção, morte, laço infinito, travamento, SIGTERM ignorado, memória, reinício, canal quebrado, mensagem inválida, paralelismo |
+| Concorrência | `pytest -m concurrency` | 2/10/50/100 threads na mesma instância; orçamento sob disputa; snapshots durante operação; estresse |
+| Recuperação | `pytest -m recovery` | processo morto (SIGKILL) durante gravações; arquivo e página corrompidos; restauração de backup |
+| Experiência | `pytest -m ux` | `doctor`, `demo`, argumentos inválidos, logs JSON |
 | Unitários | `pytest -m unit` | módulos isolados |
 | Integração | `pytest -m integration` | núcleo + memória + políticas; adaptadores contra servidor HTTP local; exemplo do README |
 | Segurança | `pytest -m security` | limites de entrada, snapshots maliciosos, mascaramento de segredos, `.env` ignorado, entradas maliciosas |
@@ -282,16 +296,16 @@ O que é **real**, **simulado** e **mock** em cada categoria, com pré-requisito
 | Cenário | A. modelo único | B. regras fixas | C. adaptativo | C+ com detecção | Cascata | Oráculo |
 |---|---|---|---|---|---|---|
 | estável | 0,569 | **0,894** | 0,891 | 0,891 | 0,867 | 0,894 |
-| degradação abrupta | 0,559 | 0,718 | 0,766 | 0,782 | **0,788** | 0,803 |
-| degradação gradual | 0,567 | 0,765 | 0,790 | **0,805** | **0,805** | 0,817 |
-| queda e recuperação | 0,564 | 0,803 | 0,802 | 0,820 | **0,824** | 0,849 |
+| degradação abrupta | 0,559 | 0,718 | 0,766 | 0,781 | **0,788** | 0,803 |
+| degradação gradual | 0,567 | 0,765 | 0,790 | 0,802 | **0,805** | 0,817 |
+| queda e recuperação | 0,564 | 0,803 | 0,802 | 0,812 | **0,824** | 0,849 |
 | falhas técnicas 10% | 0,538 | **0,853** | 0,840 | 0,841 | 0,816 | 0,853 |
 | orçamento limitado | 0,139 | **0,698** | 0,676 | 0,676 | 0,444 | 0,698 |
-| feedback ruidoso | 0,565 | 0,722 | 0,761 | 0,776 | **0,789** | 0,810 |
+| feedback ruidoso | 0,565 | 0,722 | 0,761 | 0,766 | **0,789** | 0,810 |
 
 O que os dados sustentam, sempre no ambiente simulado:
 
-* **C+ supera as regras fixas quando o desempenho dos especialistas muda.** Diferença de +0,016 a +0,064, com p ajustado ≈ 0,02.
+* **C+ supera as regras fixas quando o desempenho dos especialistas muda.** Diferenças significativas (p ajustado ≈ 0,02): degradação abrupta +0,064, gradual +0,038, feedback ruidoso +0,044. Na queda seguida de recuperação a vantagem (+0,008) **não é significativa** desde a v0.3. O detector ficou mais cauteloso com especialistas ruidosos: os alarmes falsos caíram de até 10,9 para no máximo 0,29 por 1000 observações. Esta é uma troca documentada em [DETECTOR.md](benchmarks/results/DETECTOR.md).
 * Ele **perde levemente** em ambiente estável, com falhas técnicas e com orçamento restrito. As regras partem do melhor mapeamento verdadeiro.
 * **A cascata com verificador empata ou supera o C+** nos cenários de mudança, mas perde nos demais.
 * Reaquecer o roteador a partir da memória rende **+0,041** de utilidade (p = 0,002).
@@ -304,10 +318,13 @@ Para reproduzir, rode `maestro-bench --seeds 10 --extras --out /tmp/r`. As métr
 * **Especialistas simulados.** O benchmark mede algoritmos de roteamento, não a qualidade de modelos de IA.
 * **Adaptadores de LLM não validados** com provedores reais.
 * **Gabarito no benchmark.** O roteador aprende com uma avaliação que conhece a resposta. Em produção, use `learn_from="verifier"`; o cenário `noisy_feedback` mede esse caso com um verificador 90% preciso.
-* **Timeout por thread não interrompe** um especialista travado; ele continua consumindo CPU. Especialistas rodam no mesmo processo do núcleo: registre só código confiável.
+* **Timeout efetivo só com `IsolatedSpecialist`.** Especialistas comuns rodam no processo do núcleo; o timeout por thread não os interrompe. O isolamento custa ~90 µs por chamada (medido) e exige entradas e saídas serializáveis em JSON.
+* **Limites de memória e CPU** do isolamento só funcionam no Linux/POSIX; no Windows são ignorados (com evento registrado).
+* **Windows/macOS (spawn):** scripts que criam `IsolatedSpecialist` precisam do bloco `if __name__ == "__main__":`.
+* **Threads e desempenho:** o núcleo é seguro para várias threads, mas com especialistas Python puros (CPU) a vazão com 8 threads (≈6 000 tarefas/s) é menor que com 1 (≈25 000), por causa do GIL. Threads ajudam quando os especialistas esperam (rede, processo isolado).
+* **Durabilidade da memória:** com o padrão `durable=False`, uma queda do processo não perde dados, mas uma queda de energia ou do sistema operacional pode perder as últimas transações (nunca corromper). Use `ExperienceStore(..., durable=True)` para gravação síncrona completa.
 * **Detector Page-Hinkley:** 0,16 alarme falso por 1000 observações com p = 0,95, mas 4,9/1000 com p = 0,80.
 * **Escala pequena:** 4 especialistas e 6 categorias no benchmark.
-* O núcleo **não é thread-safe**. A memória é.
 * **Sem licença** ainda (seção 16).
 
 Lista completa: [docs/HIPOTESES.md](docs/HIPOTESES.md) e [docs/AUDITORIA.md](docs/AUDITORIA.md).
@@ -315,7 +332,8 @@ Lista completa: [docs/HIPOTESES.md](docs/HIPOTESES.md) e [docs/AUDITORIA.md](doc
 ## 12. Segurança
 
 * Nenhuma credencial no repositório. A [auditoria](docs/AUDITORIA_SEGURANCA.md) cobriu todo o histórico com Gitleaks, TruffleHog sem verificação ativa, detect-secrets e varredura própria. A CI repete o Gitleaks a cada push.
-* Segredos só por variáveis de ambiente; erros persistidos passam por mascaramento automático ([redact.py](src/maestro/redact.py)).
+* Segredos só por variáveis de ambiente; erros persistidos e logs passam por mascaramento automático ([redact.py](src/maestro/redact.py)).
+* Comunicação com processos isolados em **JSON, nunca pickle**: um especialista comprometido não consegue executar código no núcleo pela desserialização.
 * Pré-commit opcional: `pip install pre-commit && pre-commit install`.
 * **Vulnerabilidades:** relate em privado via *Security → Report a vulnerability*, nunca em issue pública. Política: [SECURITY.md](SECURITY.md).
 
@@ -332,9 +350,9 @@ Próximos passos ([ROADMAP.md](ROADMAP.md)):
 
 1. Validar os adaptadores com modelos reais e um conjunto público de tarefas.
 2. Comparar com RouteLLM.
-3. Isolar especialistas em subprocesso.
+3. Pool de processos isolados por especialista e modo assíncrono.
 4. Decompor tarefas compostas.
-5. Reduzir alarmes falsos do detector para especialistas ruidosos.
+5. Recuperar a sensibilidade do detector em cenários de recuperação sem voltar a gerar alarmes falsos.
 6. Integrar um verificador ao roteador adaptativo.
 7. Reutilizar a arquitetura numa segunda aplicação.
 
