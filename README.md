@@ -14,8 +14,23 @@ Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou servi�
 
 O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
-> **Versão 0.5.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
+> **Versão 0.6.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
+
+## Novo: plataforma multimodelo (v0.6, MVP)
+
+```bash
+pip install -e ".[platform]"
+python -m maestro platform              # http://127.0.0.1:8100/ — conecte suas chaves (OpenAI, Anthropic, Gemini, DeepSeek, xAI)
+python -m maestro platform --simulator  # sem chaves: provedores SIMULADOS, rotulados na tela
+```
+
+Conecte provedores com sua própria chave (cifrada no servidor), escolha modelos e execute a mesma tarefa em vários deles:
+individual, paralelo com comparação, sequencial, revisão cruzada, consolidação com divergências, ou uma equipe salva.
+**A integração com provedores reais está implementada, mas ainda não foi validada com chaves reais.** Detalhes,
+arquitetura e limitações: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).
+
+![Plataforma](docs/figures/plataforma.png)
 
 ## Experimente em 2 minutos
 
