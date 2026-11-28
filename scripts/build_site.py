@@ -40,6 +40,7 @@ DOCS = {
     "CHANGELOG": ROOT / "CHANGELOG.md",
     "CONTRIBUINDO": ROOT / "CONTRIBUTING.md",
     "LICENCA": ROOT / "docs/LICENCA.md",
+    "PRIVACIDADE": ROOT / "docs/PRIVACIDADE.md",
 }
 SKIP_PY = {"benchmark_cli.py"}
 

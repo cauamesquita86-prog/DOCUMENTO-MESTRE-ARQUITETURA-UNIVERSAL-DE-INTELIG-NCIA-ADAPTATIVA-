@@ -11,11 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_config_validation_never_echoes_values():
-    secret = "sk-" + "x" * 40
+    secret = "sk-" + "x" * 40  # pragma: allowlist secret (valor fictício de teste)
     c = load_config({"OPENAI_API_KEY": secret})
     assert c.secrets_present["OPENAI_API_KEY"] and secret not in json.dumps(c.describe())
     with pytest.raises(ConfigError) as e:
-        load_config({"ANTHROPIC_API_KEY": "short key"})
+        load_config({"ANTHROPIC_API_KEY": "short key"})  # pragma: allowlist secret (valor fictício de teste)
     assert "short key" not in str(e.value)
     with pytest.raises(ConfigError):
         load_config({"MAESTRO_ENV": "prod"})

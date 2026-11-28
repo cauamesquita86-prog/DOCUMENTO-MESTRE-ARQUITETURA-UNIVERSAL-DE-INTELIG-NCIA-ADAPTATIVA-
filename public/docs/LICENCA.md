@@ -1,26 +1,30 @@
-# Escolha de licença (decisão pendente)
+# Escolha de licença (decisão pendente do proprietário)
 
-O documento-mestre pede "licença definida conscientemente" e prevê
-exploração comercial por serviços hospedados, integrações e aplicações.
-Esta decisão é do autor; abaixo, um resumo das opções mais comuns.
+Situação: o repositório é público e **não tem licença**. Juridicamente, isso significa "todos os direitos reservados". Qualquer pessoa pode ver o código, mas não tem permissão para usá-lo, copiá-lo, modificá-lo ou redistribuí-lo. Também não há base legal para aceitar contribuições externas.
 
-| Licença | Permite uso comercial por terceiros | Obriga abrir modificações | Serviço hospedado (SaaS) por terceiros | Patentes |
-|---|---|---|---|---|
-| **Apache-2.0** | Sim | Não | Livre | Concessão explícita de patentes |
-| **MIT** | Sim | Não | Livre | Silenciosa |
-| **MPL-2.0** | Sim | Só arquivos modificados | Livre | Concessão explícita |
-| **AGPL-3.0** | Sim | Sim, inclusive via rede | Precisa publicar o código modificado | Concessão explícita |
-| **BSL 1.1 / FSL** (source-available) | Restrito por período | — | Pode ser proibido | Varia; converte para aberta após prazo |
+Para publicar o site **não é preciso escolher a licença agora**: o site expõe o código, mas não concede direitos sobre ele.
 
-Modelos frequentemente usados com exploração comercial própria:
+## Comparação
 
-* **Apache-2.0 + serviços/produto hospedado:** máxima adoção; concorrentes
-  podem hospedar o mesmo código.
-* **AGPL-3.0 + licença comercial dupla:** protege contra SaaS concorrente
-  fechado; reduz adoção corporativa.
-* **Núcleo aberto (Apache) + módulos comerciais fechados** (*open core*).
+| Licença | Uso comercial por terceiros | Obrigação ao modificar/redistribuir | SaaS concorrente com o código | Patentes | Adequação ao objetivo da TAKIMISHI |
+|---|---|---|---|---|---|
+| **MIT** | livre | manter o aviso de copyright | livre | silenciosa | máxima adoção; nenhuma proteção comercial |
+| **Apache-2.0** | livre | aviso, NOTICE, indicar mudanças | livre | concessão explícita e retaliação | máxima adoção, com proteção de patentes; padrão corporativo |
+| **GPL-3.0** | livre | redistribuições devem abrir o código | permitido **sem** abrir o código (SaaS não é distribuição) | concessão explícita | pouca proteção para um produto web |
+| **AGPL-3.0** | livre | abrir o código, **inclusive quando usado via rede** | concorrente precisa publicar as modificações | concessão explícita | protege contra SaaS fechado; afasta parte das empresas; permite licença dupla |
+| **Proprietária / source-available** (ex.: BSL 1.1, PolyForm Noncommercial) | proibido ou restrito | definido por você | proibido | definido por você | máxima proteção; não é "código aberto" pela definição OSI; reduz a contribuição externa |
 
-Até a decisão, o repositório fica sem arquivo LICENSE (todos os direitos
-reservados), o que impede, legalmente, contribuições e reutilização externas.
-Recomenda-se decidir antes de divulgar o repositório e de aceitar
-contribuições. Isto não é aconselhamento jurídico.
+## Modelos de negócio frequentes
+
+1. **Apache-2.0 + produto hospedado/serviços:** a reputação é a vitrine; a receita vem da operação.
+2. **AGPL-3.0 + licença comercial dupla:** quem não quer abrir o código paga. Exige que todos os contribuidores cedam direitos (CLA).
+3. **Open core:** núcleo Apache-2.0 e módulos empresariais proprietários.
+4. **Source-available com conversão futura** (BSL): fechado comercialmente por N anos, depois aberto.
+
+## Pontos para decidir
+
+* O objetivo principal é **reputação técnica e adoção** (Apache-2.0) ou **impedir exploração comercial por terceiros** (AGPL ou proprietária)?
+* Cada projeto da TAKIMISHI pode ter licença própria. A escolha do Maestro não obriga as demais.
+* Dependências: nenhuma de execução. O Pyodide (MPL-2.0) é carregado do CDN pelo navegador e não é redistribuído. Nada aqui é incompatível com qualquer das opções.
+
+Isto não é aconselhamento jurídico. Para a decisão final, recomenda-se um advogado de propriedade intelectual.

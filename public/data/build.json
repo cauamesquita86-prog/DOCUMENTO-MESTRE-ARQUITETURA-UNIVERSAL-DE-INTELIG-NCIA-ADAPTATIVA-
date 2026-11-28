@@ -1,7 +1,7 @@
 {
  "version": "0.2.0",
- "source_commit": "ef8d22409cd6ec072b2f4ce9956b9122685c90b5",
- "source_date": "2026-11-28T06:08:37+00:00",
+ "source_commit": "a3ec2cdad12b05780a1a7567a9282b03a876655b",
+ "source_date": "2026-11-28T06:16:01+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",
@@ -101,7 +101,8 @@
   "ROADMAP",
   "CHANGELOG",
   "CONTRIBUINDO",
-  "LICENCA"
+  "LICENCA",
+  "PRIVACIDADE"
  ],
  "pyodide": "0.26.4"
 }
