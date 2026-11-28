@@ -81,7 +81,7 @@ def build(out: Path) -> None:
             shutil.copy2(path, docs_out / f"{name}.md")
             index.append(name)
     version = "unknown"
-    for line in (ROOT / "src/maestro/__init__.py").read_text().splitlines():
+    for line in (ROOT / "src/maestro/__init__.py").read_text(encoding="utf-8").splitlines():
         if line.startswith("__version__"):
             version = line.split("=")[1].strip().strip('"')
     build_info = {
@@ -92,7 +92,7 @@ def build(out: Path) -> None:
         "docs": index,
         "pyodide": "0.26.4",
     }
-    (data / "build.json").write_text(json.dumps(build_info, indent=1, ensure_ascii=False) + "\n")
+    (data / "build.json").write_text(json.dumps(build_info, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def tree_digest(d: Path) -> dict[str, str]:

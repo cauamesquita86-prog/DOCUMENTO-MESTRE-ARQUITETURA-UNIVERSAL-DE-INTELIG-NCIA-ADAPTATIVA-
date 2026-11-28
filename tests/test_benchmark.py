@@ -24,3 +24,18 @@ def test_oracle_is_an_upper_bound_on_utility():
            for k, v in res["results"]["drift"].items() if "aggregate" in v}
     assert agg["oracle"] >= max(agg[k] for k in ("single_model", "rule_based", "adaptive")) - 1e-9
     assert "Cenário `drift`" in to_markdown(res)
+
+
+def test_regression_cli_survives_restricted_console_encoding(tmp_path):
+    """Regressão (CI Windows): print() falhava com UnicodeEncodeError em consoles cp1252."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONPATH=src + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    r = subprocess.run([sys.executable, "-m", "maestro.benchmark", "--seeds", "1", "--scenarios", "stationary",
+                        "--strategies", "rule_based", "adaptive", "--out", str(tmp_path)],
+                       capture_output=True, env=env)
+    assert r.returncode == 0, r.stderr.decode(errors="replace")[-500:]
+    assert "±" in (tmp_path / "RESULTS.md").read_text(encoding="utf-8")

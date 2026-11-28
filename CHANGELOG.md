@@ -9,6 +9,7 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 - CI: `pip-audit` falhava em 3 execuções seguidas por CVEs em `filelock`/`setuptools` do ambiente do runner. Agora roda em venv isolado só com o Maestro.
 - Teste de vazão da memória reprovava no Windows (284 episódios/s medidos; limite reduzido para 100/s, documentado).
 - Closures de timeout/relógio capturavam variáveis de laço (ruff B023).
+- `maestro-bench` falhava no Windows (UnicodeEncodeError no console cp1252); arquivos de saída e leitura agora usam UTF-8 explícito. Teste de regressão adicionado.
 - `ExperienceStore` passa a fechar conexões esquecidas na coleta de lixo.
 - `public/` desatualizado em relação ao código; detectado pela própria verificação da CI.
 

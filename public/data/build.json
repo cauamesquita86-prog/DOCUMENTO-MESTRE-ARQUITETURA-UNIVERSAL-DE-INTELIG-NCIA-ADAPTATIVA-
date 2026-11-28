@@ -1,7 +1,7 @@
 {
  "version": "0.2.0",
- "source_commit": "e52275e370035bec15842e6d2ca88d1f30d5b19a",
- "source_date": "2026-11-28T15:58:53+00:00",
+ "source_commit": "d4fd249aa0206ba02227e98477befed55ca7076e",
+ "source_date": "2026-11-28T16:03:15+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",
@@ -15,8 +15,8 @@
   },
   {
    "path": "maestro/benchmark.py",
-   "sha256": "a26a193115f5b684db6a9f362f032e398de7ff49dea479a2a076122e5de47908",
-   "bytes": 26408
+   "sha256": "fadae9c08ab7327e663e5c2fe8e7d3b225c0bfa0310cd4f7fc2e1a05ffac73b2",
+   "bytes": 26771
   },
   {
    "path": "maestro/config.py",

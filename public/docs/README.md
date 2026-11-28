@@ -94,7 +94,7 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
   instavel  qualidade média=0.86 incerteza=0.110 utilidade esperada=0.853
 ```
 
-O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. O resultado esperado de `pytest` é `105 passed, 1 skipped`. O teste ignorado é o de navegador, que é opcional.
+O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. O resultado esperado de `pytest` é `106 passed, 1 skipped`. O teste ignorado é o de navegador, que é opcional.
 
 ## 3. Arquitetura
 
@@ -261,7 +261,7 @@ Mais em [docs/EXECUCAO.md](docs/EXECUCAO.md).
 
 | Categoria | Comando | O que verifica |
 |---|---|---|
-| Todos | `pytest` | resultado esperado: `105 passed, 1 skipped` |
+| Todos | `pytest` | resultado esperado: `106 passed, 1 skipped` |
 | Unitários | `pytest -m unit` | módulos isolados |
 | Integração | `pytest -m integration` | núcleo + memória + políticas; adaptadores contra servidor HTTP local; exemplo do README |
 | Segurança | `pytest -m security` | limites de entrada, snapshots maliciosos, mascaramento de segredos, `.env` ignorado, entradas maliciosas |

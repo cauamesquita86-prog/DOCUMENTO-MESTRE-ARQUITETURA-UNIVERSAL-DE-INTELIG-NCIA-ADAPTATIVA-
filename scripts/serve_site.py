@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_rules():
-    cfg = json.loads((ROOT / "vercel.json").read_text())
+    cfg = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
     rules = []
     for h in cfg.get("headers", []):
         pat = "^" + re.escape(h["source"]).replace(r"\(\.\*\)", "(.*)") + "$"

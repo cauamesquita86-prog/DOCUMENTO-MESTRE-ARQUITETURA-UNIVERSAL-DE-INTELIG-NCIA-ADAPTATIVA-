@@ -507,11 +507,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     md = to_markdown(results)
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
-        (args.out / "results.json").write_text(json.dumps(results, indent=None, ensure_ascii=False, default=str))
-        (args.out / "summary.json").write_text(json.dumps(summary_view(results), indent=1, ensure_ascii=False, default=str))
-        (args.out / "RESULTS.md").write_text(md + "\n")
-    print(md)
+        (args.out / "results.json").write_text(json.dumps(results, indent=None, ensure_ascii=False, default=str), encoding="utf-8")
+        (args.out / "summary.json").write_text(json.dumps(summary_view(results), indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+        (args.out / "RESULTS.md").write_text(md + "\n", encoding="utf-8")
+    _print_utf8(md)
     return 0
+
+
+def _print_utf8(text: str) -> None:
+    """Imprime em UTF-8 mesmo em consoles com codificação restrita (ex.: cp1252 no Windows)."""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        enc = sys.stdout.encoding or "ascii"
+        print(text.encode(enc, errors="replace").decode(enc))
 
 
 if __name__ == "__main__":
