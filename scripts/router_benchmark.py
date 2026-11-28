@@ -40,7 +40,7 @@ def run(strategy: str, seed: int, n_tasks: int, rated: float) -> dict:
     acc = cost = lat = fails = 0.0
     for _ in range(n_tasks):
         cands = []
-        for name, prov, q, pin, pout, lt, fr in PROFILES:
+        for name, prov, _q, pin, pout, _lt, _fr in PROFILES:
             s = stats[name]
             st = {"calls": s["calls"], "ok": s["ok"]}
             if s["ok"]:
