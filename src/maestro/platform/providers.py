@@ -28,6 +28,9 @@ from typing import Any
 from ..redact import redact
 
 MAX_RESPONSE_BYTES = 4_000_000
+# Provedores ecoam a chave recebida em mensagens de erro (ex.: OpenAI "Incorrect API key provided: <chave>").
+# A redação pelo valor literal não basta quando a chave é injetada por um proxy ou tem formato desconhecido.
+_ECHOED_KEY = re.compile(r"(?i)((?:api[ _-]?key|key|token)(?: provided)?\s*[:=]\s*)([^\s\"',.]{3,})")
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}")
 
 
@@ -105,7 +108,7 @@ def _request(method: str, url: str, headers: dict[str, str], body: dict | None, 
             detail = exc.read(2000).decode("utf-8", "replace")
         except Exception:
             pass
-        detail = redact(detail, (secret,))[:300]
+        detail = _ECHOED_KEY.sub(lambda m: m.group(1) + "***", redact(detail, (secret,)))[:300]
         host = urllib.parse.urlsplit(url).netloc
         if exc.code in (401, 403):
             raise AuthError(f"{host} recusou a credencial (HTTP {exc.code}). {detail}") from None

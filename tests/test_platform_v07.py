@@ -364,3 +364,31 @@ def test_admin_cli_backup_restore_reset_check(tmp_path, monkeypatch, capsys):
     assert main(["platform-admin", "reset-password", "--data", d, "--email", "a@x.io"]) == 0
     assert Maestro(d).store.authenticate("a@x.io", "nova-senha-forte-9") is not None
     assert main(["platform-admin", "check", "--data", d]) == 0
+
+
+def test_regression_provider_error_echoing_key_is_redacted():
+    """Achado na validação real (OpenAI 401): o provedor ecoa a chave recebida na mensagem de erro.
+    Com chave injetada por proxy (valor desconhecido pelo código) a redação literal não bastava."""
+    import http.server
+    import threading
+
+    from maestro.platform.providers import PROVIDERS, AuthError, Provider
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            b = b'{"error":{"message":"Incorrect API key provided: Segredo123Xyz. You can find your API key at x."}}'
+            self.send_response(401)
+            self.send_header("content-length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(AuthError) as e:
+            Provider(PROVIDERS["openai"], "outro-valor-qualquer", f"http://127.0.0.1:{srv.server_address[1]}").list_models()
+        assert "Segredo123Xyz" not in str(e.value) and "provided: ***" in str(e.value)
+    finally:
+        srv.shutdown()
