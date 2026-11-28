@@ -39,6 +39,8 @@ async function boot() {
   $("#simbanner").hidden = !META.simulator;
   $("#simwrap").hidden = !META.simulator;
   $("#prov").replaceChildren(...(META.providers || []).map((p) => el("option", { value: p.id, textContent: `${p.name} — ${p.key_hint}` })));
+  $("#strategy").replaceChildren(...(META.strategies || []).map((x) => el("option", { value: x, textContent: { balanced: "equilibrada", cheapest: "menor custo", fastest: "menor latência", quality: "maior qualidade (suas notas)", reliable: "maior confiabilidade" }[x] || x })));
+  $("#strategy").value = "balanced";
   const me = await api("/api/me");
   show(me.ok ? me.user : null);
 }
@@ -50,14 +52,15 @@ function show(user) {
 for (const id of ["login", "register"]) {
   $("#" + id).addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    const d = await api(`/api/auth/${id}`, form(ev.target));
+    const f = form(ev.target); if (!f.totp) delete f.totp;
+    const d = await api(`/api/auth/${id}`, f);
     msg(ev.target.querySelector(".msg"), d, "ok");
     if (d.ok) show(d.user);
   });
 }
 $("#logout").addEventListener("click", async () => { await api("/api/auth/logout", {}); show(null); });
 
-async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns()]); kpis(); }
+async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount()]); kpis(); }
 
 let CREDS = [], USAGE = null, RUNS = [];
 async function loadCreds() {
@@ -66,6 +69,7 @@ async function loadCreds() {
     [(c) => el("span", { class: "pill " + (c.status === "conectada" ? "ok" : "bad"), textContent: c.status }), "estado"],
     ["status_detail", "detalhe"], [(c) => c.models.length, "modelos"],
     [(c) => el("span", {}, btn("Testar", async () => { await api(`/api/credentials/${c.id}/test`, {}); refreshAll(); }), " ",
+      btn("Trocar chave", async () => { const k = prompt(`Nova chave para "${c.label}" (a antiga só é substituída se a nova funcionar):`); if (k) { const d = await api(`/api/credentials/${c.id}/rotate`, { api_key: k }); alert(d.ok ? "Chave trocada." : "Erro: " + d.error); refreshAll(); } }), " ",
       btn("Remover", async () => { if (confirm(`Remover a conexão "${c.label}"? A chave cifrada será apagada.`)) { await api(`/api/credentials/${c.id}/delete`, {}); refreshAll(); } })), "ações"]]));
 }
 const btn = (t, fn) => { const b = el("button", { type: "button", class: "ghost", textContent: t }); b.addEventListener("click", fn); return b; };
@@ -116,13 +120,19 @@ function picked() {
     return { credential_id: m.credential_id, model: m.model, ...(role ? { role } : {}) };
   });
 }
-$("#mode").addEventListener("change", () => { const t = $("#mode").value === "team"; $("#teamwrap").hidden = !t; $("#picker").hidden = t; });
+$("#mode").addEventListener("change", () => {
+  const v = $("#mode").value, t = v === "team", a = v === "auto";
+  $("#teamwrap").hidden = !t; $("#picker").hidden = t || a; $("#autowrap").hidden = !a; $("#conswrap").hidden = a;
+});
 
 $("#runform").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = form(ev.target); const out = $("#runout"); out.hidden = false;
   const body = { mode: f.mode, prompt: f.prompt, max_tokens: +f.max_tokens || 512, confirm_unknown_cost: !!ev.target.confirm_unknown_cost.checked };
-  if (f.mode === "team") body.team_id = f.team_id; else body.targets = picked();
+  if (f.mode === "team") body.team_id = f.team_id;
+  else if (f.mode === "auto") body.auto = { strategy: f.strategy, n: +f.n || 2, then: f.then, ...(f.tag ? { tag: f.tag.trim().toLowerCase() } : {}) };
+  else body.targets = picked();
+  if (f.project_id) { body.project_id = +f.project_id; body.use_memory = !!ev.target.use_memory.checked; body.remember = !!ev.target.remember.checked; }
   if (f.consolidator !== "" && f.consolidator !== undefined && MODELS[+f.consolidator]) { const m = MODELS[+f.consolidator]; body.consolidator = { credential_id: m.credential_id, model: m.model, role: "consolidador" }; }
   $("#runbtn").disabled = true; out.replaceChildren(el("p", { class: "muted", textContent: "Executando chamadas aos provedores…" }));
   const d = await api("/api/run", body); $("#runbtn").disabled = false;
@@ -136,10 +146,20 @@ $("#runform").addEventListener("submit", async (ev) => {
 
 function renderRun(out, r) {
   const parts = [el("h3", { textContent: `Execução #${r.run_id} · ${r.mode}${r.team ? " · " + r.team : ""} · ${r.status || ""} · ${r.elapsed_s}s` })];
+  if (r.routing) parts.push(el("h3", { textContent: `Roteamento automático (${r.routing.strategy})` }),
+    table(r.routing.chosen, [["credential", "conexão"], ["model", "modelo"], ["score", "pontuação"],
+      [(c) => Object.entries(c.sources).map(([k, v]) => `${k}: ${v}`).join(" · "), "de onde vêm os dados"]]),
+    r.routing.excluded.length ? el("p", { class: "note", textContent: "Excluídos: " + r.routing.excluded.map((e) => `${e.model} (${e.reason})`).join("; ") }) : null,
+    el("p", { class: "note", textContent: r.routing.note }));
+  if (r.memory_used && r.memory_used.length) parts.push(el("p", { class: "note", textContent: "Memória usada: " + r.memory_used.map((m) => `#${m.id} (${m.source})`).join(", ") }));
+  if (r.failed_subtasks && r.failed_subtasks.length) parts.push(el("p", { class: "err", textContent: "Subtarefas com falha: " + r.failed_subtasks.join(", ") }));
   const card = (s) => el("div", { class: "panel" },
     el("h4", { textContent: `${s.step} — ${s.label}${s.role ? " (" + s.role + ")" : ""}` }),
     el("p", { class: "note", textContent: `estado: ${s.status} · ${s.latency_s}s · tokens ${fmt(s.tokens_in)}/${fmt(s.tokens_out)} · custo ${s.cost_usd == null ? "desconhecido" : "US$ " + s.cost_usd.toFixed(6)}` }),
-    el("pre", { className: "answer", textContent: s.status === "ok" ? s.text : s.error }));
+    el("pre", { className: "answer", textContent: s.status === "ok" ? s.text : s.error }),
+    s.status === "ok" && s.call_id ? el("span", { class: "row" }, el("span", { class: "note", textContent: "Esta resposta foi boa? (alimenta o roteador) " }),
+      btn("👍", async (e) => { const d = await api("/api/ratings", { call_id: s.call_id, score: 1 }); e.target.textContent = d.ok ? "👍 registrado" : "erro"; }),
+      btn("👎", async (e) => { const d = await api("/api/ratings", { call_id: s.call_id, score: 0 }); e.target.textContent = d.ok ? "👎 registrado" : "erro"; })) : null);
   parts.push(...r.steps.map(card));
   if (r.comparison) parts.push(el("h3", { textContent: "Comparação automática (sem IA)" }), el("p", { textContent: r.comparison.verdict }),
     table(r.comparison.pairs, [["a", "A"], ["b", "B"], ["similarity", "similaridade"], [(p) => p.numbers_only_in_a.join(" "), "números só em A"], [(p) => p.numbers_only_in_b.join(" "), "números só em B"]]),
@@ -189,4 +209,90 @@ function kpis() {
     ["Execuções", String(RUNS.length)], ["Gasto 24 h (calculado)", USAGE ? "US$ " + USAGE.spent_24h_usd : "—"]];
   $("#kpis").replaceChildren(...k.map(([a, b]) => el("div", { class: "card" }, el("b", { textContent: a }), b)));
 }
+// -- planos ---------------------------------------------------------------------------------------
+$("#planform").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); const f = form(ev.target); const out = $("#planout"); out.hidden = false;
+  out.replaceChildren(el("p", { class: "muted", textContent: "Pedindo um plano ao modelo de maior qualidade observada…" }));
+  const d = await api("/api/plans", { prompt: f.prompt, confirm_unknown_cost: !!ev.target.confirm_unknown_cost.checked });
+  if (!d.ok) return out.replaceChildren(el("p", { class: "err", textContent: "Erro: " + d.error }));
+  const ta = el("textarea", { rows: 12, value: JSON.stringify(d.proposal.plan, null, 2), spellcheck: false, ariaLabel: "plano editável" });
+  const go = btn("Aprovar e executar", async () => {
+    let plan; try { plan = JSON.parse(ta.value); } catch { return alert("JSON inválido"); }
+    go.disabled = true; const r = await api(`/api/plans/${d.proposal.plan_id}/execute`, { plan, confirm_unknown_cost: !!ev.target.confirm_unknown_cost.checked });
+    go.disabled = false;
+    if (!r.ok) return out.append(el("p", { class: "err", textContent: "Erro: " + r.error }));
+    const o = $("#runout"); o.hidden = false; renderRun(o, r.run); location.hash = "orquestrador"; refreshAll();
+  });
+  out.replaceChildren(el("h3", { textContent: `Plano #${d.proposal.plan_id} — ordem: ` + d.proposal.levels.map((l) => l.join(" + ")).join(" → ") }),
+    el("p", { class: "note", textContent: "Revise ou edite (as edições passam pela mesma validação) e aprove." }), ta, go);
+});
+
+// -- workflows ------------------------------------------------------------------------------------
+let WFS = [];
+const WF_EXAMPLE = () => ({ max_steps: 12, steps: [
+  { id: "rascunho", type: "model", target: "auto", role: "redator", prompt: "Escreva uma resposta para: {input}" },
+  { id: "revisao", type: "model", target: "auto", role: "revisor", prompt: "Revise criticamente. Se estiver bom, escreva APROVADO.\n{steps.rascunho}" },
+  { id: "checa", type: "condition", check: { step: "revisao", op: "contains", value: "APROVADO" }, then: "humano", else: "rascunho" },
+  { id: "humano", type: "approval", message: "O texto pode ser entregue?" },
+  { id: "fim", type: "end" }] });
+$("#wftpl").addEventListener("click", () => { $("#wfspec").value = JSON.stringify(WF_EXAMPLE(), null, 2); });
+$("#wfform").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); const f = form(ev.target); let spec;
+  try { spec = JSON.parse(f.spec); } catch { return msg($("#wfmsg"), { ok: false, error: "JSON inválido" }, ""); }
+  const d = await api("/api/workflows", { name: f.name, spec }); msg($("#wfmsg"), d, "Workflow salvo."); loadWorkflows();
+});
+async function loadWorkflows() {
+  const d = await api("/api/workflows"); WFS = d.ok ? d.workflows : [];
+  $("#wflist").replaceChildren(table(WFS, [["name", "workflow"], [(w) => w.spec.steps.map((s) => `${s.id}(${s.type})`).join(" → "), "etapas"],
+    [(w) => el("span", {}, btn("Executar", async () => { const inp = prompt("Entrada do workflow:"); if (!inp) return;
+      const r = await api(`/api/workflows/${w.id}/run`, { input: inp, confirm_unknown_cost: confirm("Aceitar modelos sem preço cadastrado?") });
+      msg($("#wfmsg"), r, r.ok ? `Execução #${r.run.id}: ${r.run.status}` : ""); loadWorkflows(); }), " ",
+      btn("Editar", () => { $("#wfform").name.value = w.name; $("#wfspec").value = JSON.stringify(w.spec, null, 2); location.hash = "workflows"; }), " ",
+      btn("Duplicar", async () => { await api(`/api/workflows/${w.id}/duplicate`, {}); loadWorkflows(); }), " ",
+      btn("Remover", async () => { if (confirm(`Remover "${w.name}"?`)) { await api(`/api/workflows/${w.id}/delete`, {}); loadWorkflows(); } })), "ações"]]));
+  const rr = await api("/api/workflow-runs");
+  $("#wfruns").replaceChildren(el("h3", { textContent: "Execuções de workflows" }), table(rr.ok ? rr.runs : [], [["id", "#"], ["workflow_id", "workflow"], ["status", "estado"],
+    [(r) => r.log.map((l) => `${l.step || "-"}: ${l.result}`).join(" | "), "rastro"],
+    [(r) => r.status === "aguardando aprovação" ? el("span", {}, btn("Aprovar", async () => { await api(`/api/workflow-runs/${r.id}/approve`, {}); loadWorkflows(); }), " ",
+      btn("Rejeitar", async () => { await api(`/api/workflow-runs/${r.id}/reject`, {}); loadWorkflows(); })) : "—", "decisão"]]));
+}
+
+// -- projetos e memória ------------------------------------------------------------------------------
+let PROJS = [];
+async function loadProjects() {
+  const d = await api("/api/projects"); PROJS = d.ok ? d.projects : [];
+  const opts = PROJS.map((p) => el("option", { value: String(p.id), textContent: p.name }));
+  $("#projsel").replaceChildren(el("option", { value: "", textContent: "nenhum" }), ...opts.map((o) => o.cloneNode(true)));
+  $("#memproj").replaceChildren(...opts);
+  $("#projlist").replaceChildren(table(PROJS, [["name", "projeto"], ["memories", "itens"], [(p) => p.retention_days ? p.retention_days + " dias" : "sem expiração", "retenção"],
+    [(p) => el("span", {}, btn("Ver memória", () => showMem(p.id)), " ", btn("Remover", async () => { if (confirm(`Remover o projeto "${p.name}" e toda a sua memória?`)) { await api(`/api/projects/${p.id}/delete`, {}); loadProjects(); } })), "ações"]]));
+}
+async function showMem(pid) {
+  const d = await api(`/api/projects/${pid}/memories`);
+  $("#memlist").replaceChildren(table(d.ok ? d.memories : [], [["id", "#"], ["source", "origem"], [(m) => new Date(m.created * 1000).toLocaleString(), "quando"],
+    [(m) => m.text.slice(0, 300), "texto"], [(m) => btn("Apagar", async () => { await api(`/api/memories/${m.id}/delete`, {}); showMem(pid); loadProjects(); }), "ações"]]));
+}
+$("#projform").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  const d = await api("/api/projects", { name: f.name, retention_days: f.retention_days || null }); msg($("#memmsg"), d, "Projeto criado."); loadProjects(); });
+$("#memform").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  const d = await api(`/api/projects/${f.project}/memories`, { text: f.text }); msg($("#memmsg"), d, "Nota guardada."); if (d.ok) ev.target.text.value = ""; showMem(f.project); loadProjects(); });
+
+// -- conta -------------------------------------------------------------------------------------------
+async function loadAccount() {
+  const me = await api("/api/me"); if (!me.ok) return;
+  $("#totpstate").textContent = me.user.totp_enabled ? "2FA ATIVO nesta conta." : "2FA desativado.";
+}
+$("#pwform").addEventListener("submit", async (ev) => { ev.preventDefault(); const d = await api("/api/account/password", form(ev.target));
+  msg(ev.target.querySelector(".msg"), d, "Senha trocada. Entre de novo."); if (d.ok) show(null); });
+$("#totpbegin").addEventListener("click", async () => { const d = await api("/api/account/totp/begin", {});
+  $("#totpsecret").textContent = d.ok ? `Cadastre no aplicativo autenticador. Segredo: ${d.totp.secret}  ·  URI: ${d.totp.uri}` : "Erro: " + d.error; });
+$("#totpform").addEventListener("submit", async (ev) => { ev.preventDefault(); const d = await api("/api/account/totp/enable", form(ev.target));
+  msg($("#totpmsg"), d, "2FA ativado."); $("#totpsecret").textContent = ""; loadAccount(); });
+$("#logoutall").addEventListener("click", async () => { await api("/api/account/logout-all", {}); show(null); });
+$("#export").addEventListener("click", async () => { const d = await api("/api/account/export");
+  if (!d.ok) return alert("Erro: " + d.error);
+  const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(d.export, null, 2)], { type: "application/json" })), download: "maestro-export.json" }); a.click(); });
+$("#delform").addEventListener("submit", async (ev) => { ev.preventDefault();
+  if (!confirm("Excluir a conta e TODOS os dados? Não há como desfazer.")) return;
+  const d = await api("/api/account/delete", form(ev.target)); msg(ev.target.querySelector(".msg"), d, "Conta excluída."); if (d.ok) show(null); });
 boot();

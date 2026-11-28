@@ -15,3 +15,98 @@ def add_arguments(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--secure-cookie", action="store_true")
     ap.add_argument("--allow-custom-base-url", action="store_true",
                     help="permite endereço de API personalizado (ex.: servidor compatível local); risco de SSRF em servidor público")
+
+
+def add_admin_arguments(ap: argparse.ArgumentParser) -> None:
+    sub = ap.add_subparsers(dest="admin", required=True)
+    r = sub.add_parser("reset-password", help="define nova senha (pede no terminal) e desativa o 2FA da conta")
+    r.add_argument("--email", required=True)
+    b = sub.add_parser("backup", help="cópia consistente do banco (e aviso sobre a chave mestra)")
+    b.add_argument("--dest", required=True)
+    s = sub.add_parser("restore", help="restaura um backup (PARE a plataforma antes; o banco atual é preservado)")
+    s.add_argument("--src", required=True)
+    sub.add_parser("purge", help="apaga memórias expiradas e sessões vencidas")
+    sub.add_parser("check", help="verifica dados, chave mestra e integridade do banco")
+    for p in (r, b, s, sub.choices["purge"], sub.choices["check"]):
+        p.add_argument("--data", default=os.path.expanduser("~/.maestro-platform"))
+
+
+def admin(a) -> int:
+    import getpass
+    import shutil
+    import sqlite3
+    import time
+
+    try:
+        from .services import Maestro
+    except ImportError as exc:
+        print(exc)
+        return 2
+    if a.admin == "restore":
+        db = os.path.join(a.data, "platform.sqlite3")
+        if not os.path.isfile(a.src):
+            print("backup não encontrado")
+            return 1
+        try:
+            con = sqlite3.connect(f"file:{a.src}?mode=ro", uri=True)
+            ok = con.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and bool(
+                con.execute("SELECT name FROM sqlite_master WHERE name='users'").fetchone())
+            con.close()
+        except sqlite3.DatabaseError:
+            ok = False
+        if not ok:
+            print("o backup falhou na verificação de integridade; nada foi alterado")
+            return 1
+        print("Atenção: a plataforma (python -m maestro platform) deve estar PARADA durante a restauração.")
+        if os.path.exists(db):
+            keep = f"{db}.antes-da-restauracao-{int(time.time())}"
+            shutil.copy2(db, keep)
+            print(f"banco atual preservado em {keep}")
+        for suffix in ("-wal", "-shm"):
+            if os.path.exists(db + suffix):
+                os.remove(db + suffix)
+        shutil.copy2(a.src, db)
+        print("restaurado. As chaves de API só decifram com a MESMA chave mestra (master.key ou MAESTRO_MASTER_KEY).")
+        return 0
+    m = Maestro(a.data)
+    try:
+        return _admin_cmd(a, m, getpass, time)
+    finally:
+        m.store.close()  # nunca deixa conexão aberta (importante para restauração e para chamadas no mesmo processo)
+
+
+def _admin_cmd(a, m, getpass, time) -> int:
+    if a.admin == "reset-password":
+        pw = getpass.getpass("nova senha: ")
+        if pw != getpass.getpass("repita: "):
+            print("as senhas não conferem")
+            return 1
+        try:
+            m.admin_reset_password(a.email, pw)
+        except ValueError as exc:
+            print(exc)
+            return 1
+        print("senha redefinida; sessões encerradas; 2FA desativado (ative de novo na interface)")
+        return 0
+    if a.admin == "backup":
+        m.store.backup(a.dest)
+        if os.name == "posix":
+            os.chmod(a.dest, 0o600)
+        print(f"backup gravado em {a.dest}. Guarde também a chave mestra ({os.path.join(a.data, 'master.key')} ou "
+              "MAESTRO_MASTER_KEY) em local SEPARADO: sem ela as chaves de API não podem ser decifradas.")
+        return 0
+    if a.admin == "purge":
+        n = m.purge_expired()
+        m.store.x("DELETE FROM sessions WHERE expires < ?", (time.time(),))
+        print(f"{n} memórias expiradas apagadas; sessões vencidas removidas")
+        return 0
+    ok = m.store.q("PRAGMA integrity_check")[0]["integrity_check"] == "ok"
+    n_users = m.store.q("SELECT COUNT(*) AS n FROM users")[0]["n"]
+    bad = 0
+    for c in m.store.q("SELECT user_id, secret FROM credentials"):
+        try:
+            m.vault.open(c["user_id"], c["secret"])
+        except Exception:
+            bad += 1
+    print(f"banco íntegro: {ok}; contas: {n_users}; credenciais que não decifram com a chave mestra atual: {bad}")
+    return 0 if ok and not bad else 1

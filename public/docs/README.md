@@ -14,10 +14,10 @@ Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou servi�
 
 O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
-> **Versão 0.6.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
+> **Versão 0.7.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
 
-## Novo: plataforma multimodelo (v0.6, MVP)
+## Plataforma multimodelo (v0.7)
 
 ```bash
 pip install -e ".[platform]"
@@ -25,10 +25,15 @@ python -m maestro platform              # http://127.0.0.1:8100/ — conecte sua
 python -m maestro platform --simulator  # sem chaves: provedores SIMULADOS, rotulados na tela
 ```
 
-Conecte provedores com sua própria chave (cifrada no servidor), escolha modelos e execute a mesma tarefa em vários deles:
-individual, paralelo com comparação, sequencial, revisão cruzada, consolidação com divergências, ou uma equipe salva.
-**A integração com provedores reais está implementada, mas ainda não foi validada com chaves reais.** Detalhes,
-arquitetura e limitações: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).
+Roda **no seu computador** (não há serviço hospedado). Conecte provedores com sua própria chave de API (cifrada
+localmente) e use vários modelos juntos: individual, paralelo com comparação, sequencial, revisão cruzada,
+consolidação, equipes, **roteamento automático explicável**, **planos** (divisão de tarefas), **workflows** com
+aprovação humana e **memória por projeto**. Conta com 2FA, backup e restauração.
+
+**Estado honesto:** a integração com provedores reais está implementada e testada contra simuladores de protocolo;
+a validação com chamadas reais ainda não foi concluída ([PROVIDERS.md](PROVIDERS.md#estado-da-validação-com-provedores-reais)).
+Instalação: [INSTALL.md](INSTALL.md) · Provedores: [PROVIDERS.md](PROVIDERS.md) · Configuração: [CONFIGURATION.md](CONFIGURATION.md) ·
+Arquitetura e API: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).
 
 ![Plataforma](docs/figures/plataforma.png)
 
@@ -49,7 +54,7 @@ linguagem é usado. Guia: [DEMO_GUIDE.md](DEMO_GUIDE.md) · Segurança da vitrin
 
 ![Vitrine do Maestro](docs/figures/vitrine.png)
 
-Comece por: [QUICKSTART](QUICKSTART.md) · [EVALUATION](EVALUATION.md) (protocolo de avaliação externa) · [ARCHITECTURE](ARCHITECTURE.md) · [INSTALLATION](INSTALLATION.md) ·
+Comece por: [QUICKSTART](QUICKSTART.md) · [EVALUATION](EVALUATION.md) (protocolo de avaliação externa) · [ARCHITECTURE](ARCHITECTURE.md) · [INSTALL](INSTALL.md) ·
 [TROUBLESHOOTING](TROUBLESHOOTING.md) · [FAQ](FAQ.md) · [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md)
 
 ---

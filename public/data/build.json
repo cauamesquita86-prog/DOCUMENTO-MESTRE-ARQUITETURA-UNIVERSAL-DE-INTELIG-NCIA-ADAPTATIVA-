@@ -1,17 +1,17 @@
 {
- "version": "0.6.0",
- "source_commit": "6237aa3141e3f152b89ee97612ba110b78d396c8",
- "source_date": "2026-11-28T20:52:21+00:00",
+ "version": "0.7.0",
+ "source_commit": "f2c464205eae58886a251da5ec2edd41e0125480",
+ "source_date": "2026-11-28T22:07:03+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",
-   "sha256": "0fe279268e468af34f2b46d1889098efcf26a0c76d484a99fedb9c47f7194a35",
+   "sha256": "0f65b975ba655e25147353ffa2c4de727bd7dee100f281aecb2d0afc198db137",
    "bytes": 1406
   },
   {
    "path": "maestro/__main__.py",
-   "sha256": "843735e31b4f5784b71bbb6f95faf32769d19533c939d263953e404a3b8243aa",
-   "bytes": 9700
+   "sha256": "1bebd3c17225ea6d0e472a05ba3ced45073a16267d725782c3bef26f4abf2c75",
+   "bytes": 10325
   },
   {
    "path": "maestro/adapters.py",

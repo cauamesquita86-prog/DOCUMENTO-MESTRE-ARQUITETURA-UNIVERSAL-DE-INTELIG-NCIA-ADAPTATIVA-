@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("cryptography")
 pw = pytest.importorskip("playwright.sync_api")
 from maestro.platform.app import PlatformServer  # noqa: E402
-from maestro.platform.orchestrator import Platform  # noqa: E402
+from maestro.platform.services import Maestro  # noqa: E402
 from maestro.platform.simulator import Simulator  # noqa: E402
 
 
@@ -15,7 +15,7 @@ from maestro.platform.simulator import Simulator  # noqa: E402
 def url(tmp_path_factory):
     os.environ.pop("MAESTRO_MASTER_KEY", None)
     sim = Simulator()
-    s = PlatformServer(("127.0.0.1", 0), Platform(str(tmp_path_factory.mktemp("plat"))), sim)
+    s = PlatformServer(("127.0.0.1", 0), Maestro(str(tmp_path_factory.mktemp("plat"))), sim)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{s.server_address[1]}/"
     s.shutdown()
@@ -75,5 +75,64 @@ def test_platform_flow(browser, url, viewport):
     assert page.inner_text("#teammsg") == "Equipe salva.", page.inner_text("#teammsg")
     page.wait_for_selector("#teams td:has-text('Equipe teste')")
     assert "sim-key" not in page.content()  # a chave nunca volta ao navegador
+    assert not errors, errors
+    page.close()
+
+
+def test_v07_flows_in_browser(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept("17 * 23 + 4") if d.type == "prompt" else d.accept())
+    page.goto(url)
+    page.wait_for_selector("#simbanner:not([hidden])")
+    page.fill("#register input[name=email]", "v07@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    for prov, key in (("openai", "sim-key-111111"), ("anthropic", "sim-key-222222")):
+        page.select_option("#prov", prov)
+        page.fill("#connect input[name=api_key]", key)
+        page.check("#connect input[name=use_simulator]")
+        page.evaluate("document.querySelector('#connmsg').textContent = ''")
+        page.click("#connect button")
+        page.wait_for_selector("#connmsg:has-text('Conexão salva')")
+    # projeto + memória
+    page.fill("#projform input[name=name]", "Romance")
+    page.click("#projform button")
+    page.wait_for_selector("#projlist td:has-text('Romance')")
+    page.fill("#memform input[name=text]", "Lúcia é astrônoma e nasceu em Recife")
+    page.click("#memform button")
+    page.wait_for_selector("#memmsg:has-text('Nota guardada.')")
+    # modo automático com memória
+    page.select_option("#mode", "auto")
+    page.select_option("#projsel", label="Romance")
+    page.check("#runform input[name=use_memory]")
+    page.check("#runform input[name=confirm_unknown_cost]")
+    page.fill("#runform textarea[name=prompt]", "Onde nasceu Lúcia, a astrônoma? 17 * 23 + 4")
+    page.click("#runbtn")
+    page.wait_for_selector("#runout h3:has-text('Roteamento automático')")
+    assert "Memória usada" in page.inner_text("#runout")
+    page.locator("#runout button:has-text('👍')").first.click()
+    page.wait_for_timeout(1500)
+    txt = page.locator("#runout .row button").first.inner_text()
+    assert "registrado" in txt, txt
+    # plano: propor, revisar, executar
+    page.fill("#planform textarea[name=prompt]", "Estude 17 * 23 + 4")
+    page.check("#planform input[name=confirm_unknown_cost]")
+    page.click("#planform button")
+    page.wait_for_selector("#planout button:has-text('Aprovar e executar')")
+    page.click("#planout button:has-text('Aprovar e executar')")
+    page.wait_for_selector("#runout h3:has-text('plan')")
+    # workflow com aprovação humana
+    page.click("#wftpl")
+    page.click("#wfform button[type=submit]")
+    page.wait_for_selector("#wfmsg:has-text('Workflow salvo.')")
+    page.click("#wflist button:has-text('Executar')")
+    page.wait_for_selector("#wfmsg:has-text('Execução')")
+    # 2FA: gerar segredo
+    page.click("#totpbegin")
+    page.wait_for_selector("#totpsecret:has-text('Segredo')")
+    assert "sim-key" not in page.content()
     assert not errors, errors
     page.close()

@@ -28,3 +28,7 @@ credentials*.json
 *.sqlite3-shm
 *.jsonl
 backups/
+
+# artefatos de teste
+.coverage
+.coverage.*

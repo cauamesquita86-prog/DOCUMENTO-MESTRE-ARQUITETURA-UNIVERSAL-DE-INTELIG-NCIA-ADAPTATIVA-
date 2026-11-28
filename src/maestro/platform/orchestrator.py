@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from ..redact import redact
-from .providers import PROVIDERS, AuthError, Provider, ProviderError
+from .providers import PROVIDERS, AuthError, Provider, ProviderError, ProviderTimeout, RateLimited
 from .store import Store
 from .vault import Vault, VaultError, hint
 
@@ -35,6 +35,8 @@ MAX_TARGETS = 6
 MAX_PROMPT = 20_000
 MAX_TOKENS = 4096
 CALL_TIMEOUT = 90.0
+RETRIES = 2
+RETRY_BASE = 1.0
 MAX_CALLS_PER_RUN = 24
 MAX_CREDENTIALS = 20
 MAX_TEAMS = 50
@@ -253,23 +255,36 @@ class Platform:
         prov, c = self._provider(user_id, int(target["credential_id"]))
         label = f"{c['label']}·{target['model']}"
         t0 = time.time()
+        attempts = 0
         try:
-            r = prov.chat(target["model"], system, prompt, max_tokens=max_tokens, timeout=CALL_TIMEOUT)
+            while True:  # retentativa só para 429/5xx/timeout, no máximo RETRIES vezes, com espera crescente
+                attempts += 1
+                try:
+                    r = prov.chat(target["model"], system, prompt, max_tokens=max_tokens, timeout=CALL_TIMEOUT)
+                    break
+                except (RateLimited, ProviderTimeout, ProviderError) as exc:
+                    transient = isinstance(exc, (RateLimited, ProviderTimeout)) or " HTTP 5" in str(exc)
+                    if not transient or isinstance(exc, AuthError) or attempts > RETRIES or time.time() - t0 > CALL_TIMEOUT:
+                        raise
+                    time.sleep(RETRY_BASE * 2 ** (attempts - 1))
             p = self.store.price(user_id, c["provider"], target["model"])
             cost = None
             if p and r.tokens_in is not None and r.tokens_out is not None:
                 cost = (r.tokens_in * p["in_per_1m"] + r.tokens_out * p["out_per_1m"]) / 1e6
             res = {"label": label, "provider": c["provider"], "model": target["model"], "role": target.get("role"),
                    "status": "ok", "text": r.text, "tokens_in": r.tokens_in, "tokens_out": r.tokens_out,
-                   "latency_s": round(r.latency, 3), "cost_usd": cost, "finish": r.raw_finish}
+                   "latency_s": round(r.latency, 3), "cost_usd": cost, "finish": r.raw_finish, "attempts": attempts}
         except ProviderError as exc:
             res = {"label": label, "provider": c["provider"], "model": target["model"], "role": target.get("role"),
                    "status": getattr(exc, "kind", "error"), "error": redact(str(exc), (prov.key,))[:400],
-                   "latency_s": round(time.time() - t0, 3), "tokens_in": None, "tokens_out": None, "cost_usd": None}
-        self.store.x("INSERT INTO calls(run_id, user_id, step, provider, model, status, error, latency, tokens_in, "
-                     "tokens_out, cost_est, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (run_id, user_id, step, res["provider"], res["model"], res["status"], res.get("error"),
-                      res["latency_s"], res["tokens_in"], res["tokens_out"], res["cost_usd"] or 0.0, time.time()))
+                   "latency_s": round(time.time() - t0, 3), "tokens_in": None, "tokens_out": None, "cost_usd": None,
+                   "attempts": attempts}
+        res["call_id"] = self.store.x(
+            "INSERT INTO calls(run_id, user_id, step, provider, model, status, error, latency, tokens_in, "
+            "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (run_id, user_id, step, res["provider"], res["model"], res["status"], res.get("error"), res["latency_s"],
+             res["tokens_in"], res["tokens_out"], res["cost_usd"] or 0.0, time.time(), attempts,
+             int(res["cost_usd"] is not None)))
         res["step"] = step
         return res
 
@@ -286,8 +301,11 @@ class Platform:
         for t in targets:
             if not isinstance(t, dict):
                 raise PlatformError("alvo inválido")
+            raw_id = t.get("credential_id")
+            if isinstance(raw_id, bool):  # int(True) == 1: aceitaria a conexão 1 sem querer
+                raise PlatformError("credential_id inválido")
             try:
-                cid = int(t.get("credential_id"))
+                cid = int(raw_id)
             except (TypeError, ValueError):
                 raise PlatformError("credential_id inválido") from None
             if cid not in own:
@@ -346,8 +364,10 @@ class Platform:
         est = self._check_budget(user_id, plan, len(prompt) * (len(targets) if mode == "review" else 1), max_tokens,
                                  bool(req.get("confirm_unknown_cost")))
 
+        original_prompt = prompt
+        prompt, extra = self._prepare_prompt(user_id, req, prompt)
         run_id = self.store.x("INSERT INTO runs(user_id, mode, prompt, status, created) VALUES (?,?,?,?,?)",
-                              (user_id, mode, prompt, "executando", time.time()))
+                              (user_id, mode, original_prompt, "executando", time.time()))
         steps: list[dict] = []
         t0 = time.time()
         system = BASE_SYSTEM
@@ -404,7 +424,7 @@ class Platform:
                                                 "calls_without_cost": sum(1 for c in calls if c.get("cost_usd") is None),
                                                 "note": "custo calculado com tokens informados pelo provedor × preço cadastrado "
                                                         "pelo usuário; não é a fatura do provedor"},
-                      "elapsed_s": round(time.time() - t0, 3)}
+                      "elapsed_s": round(time.time() - t0, 3), **extra}
             status = "concluída" if any(c["status"] == "ok" for c in calls) else "falhou"
         except PlatformError:
             self.store.x("UPDATE runs SET status='falhou', finished=? WHERE id=?", (time.time(), run_id))
@@ -414,7 +434,15 @@ class Platform:
                      (status, json.dumps(result, ensure_ascii=False), time.time(), result["cost"]["known_usd"],
                       int(result["cost"]["calls_without_cost"] == 0),
                       sum(c.get("tokens_in") or 0 for c in calls), sum(c.get("tokens_out") or 0 for c in calls), run_id, user_id))
+        self._after_run(user_id, req, result, status)
         return result | {"status": status}
+
+    # ganchos (sobrescritos por services.Maestro)
+    def _prepare_prompt(self, user_id: int, req: dict, prompt: str) -> tuple[str, dict]:
+        return prompt, {}
+
+    def _after_run(self, user_id: int, req: dict, result: dict, status: str) -> None:
+        return None
 
     def _role_system(self, t: dict) -> str:
         extra = ""
@@ -503,4 +531,5 @@ class Platform:
         return {"by_model": rows, "spent_24h_usd": round(self.store.spent_since(user_id, now - 86400), 6),
                 "spent_30d_usd": round(self.store.spent_since(user_id, now - 30 * 86400), 6),
                 "budget": self.store.budget(user_id),
+                "calls_without_known_cost_30d": self.store.unknown_cost_calls_since(user_id, now - 30 * 86400),
                 "note": "custos calculados com preços cadastrados pelo usuário; chamadas sem preço contam 0 aqui"}

@@ -1,0 +1,588 @@
+"""Serviços completos (v0.7): roteamento automático, decomposição, workflows, memória, conta e segurança.
+
+``Maestro`` estende ``Platform`` (orquestração básica) sem alterar seus contratos. Outros produtos podem
+usar esta classe diretamente, sem a camada HTTP::
+
+    from maestro.platform.services import Maestro
+    m = Maestro("/caminho/dados")
+    uid = m.store.create_user("eu@exemplo.com", "senha-longa-123")
+    m.connect(uid, "openai", "minha conta", os.environ["OPENAI_API_KEY"])
+    m.run(uid, {"mode": "auto", "prompt": "...", "auto": {"strategy": "balanced", "n": 2, "then": "consolidate"}})
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from . import memory as mem
+from . import planner, router, totp, workflows
+from .orchestrator import LABEL_RE, NeedsConfirmation, Platform, PlatformError, untrusted
+from .store import check_password
+from .vault import VaultError
+
+MAX_PROJECTS = 50
+MAX_WORKFLOWS = 50
+
+
+class Maestro(Platform):
+    # -- conta -------------------------------------------------------------------------------
+    def change_password(self, user_id: int, current: str, new: str) -> None:
+        row = self.store.q("SELECT pw FROM users WHERE id=?", (user_id,))[0]
+        if not isinstance(current, str) or not check_password(current, row["pw"]):
+            raise PlatformError("senha atual incorreta")
+        self._check_new_password(new, current)
+        self.store.set_password(user_id, new)
+        self.store.audit(user_id, "user.password_change")
+
+    @staticmethod
+    def _check_new_password(new: Any, old: str | None = None) -> None:
+        if not isinstance(new, str) or not 10 <= len(new) <= 200:
+            raise PlatformError("nova senha: 10 a 200 caracteres")
+        if old is not None and new == old:
+            raise PlatformError("a nova senha deve ser diferente da atual")
+        if len(set(new)) < 5:
+            raise PlatformError("senha fraca: use mais caracteres diferentes")
+
+    def admin_reset_password(self, email: str, new: str) -> None:
+        """Recuperação de senha para instalação LOCAL: executada no terminal da máquina (quem tem acesso
+        ao arquivo de dados já tem controle total). Derruba todas as sessões e desativa o 2FA."""
+        r = self.store.q("SELECT id FROM users WHERE email=?", (email.strip().lower(),))
+        if not r:
+            raise PlatformError("conta não encontrada")
+        self._check_new_password(new)
+        self.store.set_password(r[0]["id"], new)
+        self.store.x("UPDATE users SET totp_enabled=0, totp_secret=NULL WHERE id=?", (r[0]["id"],))
+        self.store.audit(r[0]["id"], "user.password_reset_local")
+
+    def totp_begin(self, user_id: int) -> dict[str, str]:
+        secret = totp.new_secret()
+        self.store.x("UPDATE users SET totp_secret=?, totp_enabled=0 WHERE id=?", (self.vault.seal(user_id, secret), user_id))
+        email = self.store.user(user_id)["email"]
+        return {"secret": secret, "uri": totp.uri(secret, email)}
+
+    def _totp_secret(self, user_id: int) -> str | None:
+        r = self.store.q("SELECT totp_secret FROM users WHERE id=?", (user_id,))[0]
+        if not r["totp_secret"]:
+            return None
+        try:
+            return self.vault.open(user_id, r["totp_secret"])
+        except VaultError:
+            return None
+
+    def totp_enable(self, user_id: int, code: str) -> None:
+        sec = self._totp_secret(user_id)
+        if not sec or self._totp_check(user_id, sec, code) is None:
+            raise PlatformError("código inválido")
+        self.store.x("UPDATE users SET totp_enabled=1 WHERE id=?", (user_id,))
+        self.store.audit(user_id, "user.totp_enable")
+
+    def totp_disable(self, user_id: int, password: str, code: str) -> None:
+        row = self.store.q("SELECT pw FROM users WHERE id=?", (user_id,))[0]
+        sec = self._totp_secret(user_id)
+        if not isinstance(password, str) or not check_password(password, row["pw"]) or not sec \
+                or self._totp_check(user_id, sec, code) is None:
+            raise PlatformError("senha ou código inválido")
+        self.store.x("UPDATE users SET totp_enabled=0, totp_secret=NULL WHERE id=?", (user_id,))
+        self.store.audit(user_id, "user.totp_disable")
+
+    def _totp_check(self, user_id: int, secret: str, code: str) -> int | None:
+        step = totp.verify(secret, code)
+        if step is None:
+            return None
+        key = f"totp_last:{user_id}"
+        last = self.store.q("SELECT value FROM meta WHERE key=?", (key,))
+        if last and int(last[0]["value"]) >= step:
+            return None  # código já usado (repetição)
+        self.store.x("INSERT INTO meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(step)))
+        return step
+
+    def login(self, email: str, password: str, code: str | None) -> int | None:
+        uid = self.store.authenticate(email, password)
+        if uid is None:
+            return None
+        if self.store.user(uid)["totp_enabled"]:
+            sec = self._totp_secret(uid)
+            if not sec or not isinstance(code, str) or self._totp_check(uid, sec, code) is None:
+                raise NeedsConfirmation("informe o código do aplicativo autenticador", {"totp_required": True})
+        return uid
+
+    def export_data(self, user_id: int) -> dict[str, Any]:
+        """Tudo que é do usuário, SEM segredos (chaves e 2FA ficam de fora)."""
+        return {"user": self.store.user(user_id), "credentials": self.credentials(user_id), "teams": self.teams(user_id),
+                "runs": [self.run_detail(user_id, r["id"]) for r in self.runs(user_id, limit=10_000)],
+                "projects": self.projects(user_id), "memories": self.memories(user_id, None),
+                "workflows": self.workflows(user_id), "usage": self.usage(user_id), "exported": time.time()}
+
+    def delete_account(self, user_id: int, password: str) -> None:
+        row = self.store.q("SELECT pw FROM users WHERE id=?", (user_id,))[0]
+        if not isinstance(password, str) or not check_password(password, row["pw"]):
+            raise PlatformError("senha incorreta")
+        self.store.audit(user_id, "user.delete")
+        self.store.delete_user(user_id)
+
+    def rotate_key(self, user_id: int, cred_id: int, new_key: str) -> dict:
+        prov, c = self._provider(user_id, cred_id)
+        if not isinstance(new_key, str) or not 8 <= len(new_key.strip()) <= 500:
+            raise PlatformError("chave de API ausente ou com tamanho inválido")
+        from .providers import PROVIDERS, Provider
+        from .vault import hint
+        p2 = Provider(PROVIDERS[c["provider"]], new_key.strip(), c["base_url"])
+        status, detail, models = self._probe(p2)
+        if status != "conectada":
+            raise PlatformError(f"a nova chave não funcionou ({status}): a antiga foi mantida")
+        self.store.x("UPDATE credentials SET secret=?, hint=?, status=?, status_detail=?, models=?, checked=? WHERE id=? AND user_id=?",
+                     (self.vault.seal(user_id, new_key.strip()), hint(new_key.strip()), status, detail, json.dumps(models),
+                      time.time(), cred_id, user_id))
+        self.store.audit(user_id, "credential.rotate", {"id": cred_id})
+        return self._view(self.store.q("SELECT * FROM credentials WHERE id=?", (cred_id,))[0])
+
+    # -- preferências, notas e roteamento ---------------------------------------------------------
+    def set_model_prefs(self, user_id: int, provider: str, model: str, tags: Any, excluded: Any) -> None:
+        if not isinstance(tags, list) or len(tags) > 10 or not all(isinstance(t, str) and 0 < len(t) <= 40 for t in tags):
+            raise PlatformError("especialidades: lista de até 10 rótulos curtos")
+        if not isinstance(model, str) or not 0 < len(model) <= 200 or not isinstance(provider, str):
+            raise PlatformError("modelo inválido")
+        self.store.x("INSERT INTO model_prefs VALUES (?,?,?,?,?) ON CONFLICT(user_id, provider, model) DO UPDATE SET "
+                     "tags=excluded.tags, excluded=excluded.excluded",
+                     (user_id, provider, model, json.dumps(sorted({t.strip().lower() for t in tags})), int(bool(excluded))))
+
+    def rate(self, user_id: int, call_id: Any, score: Any) -> None:
+        try:
+            cid, sc = int(call_id), float(score)
+        except (TypeError, ValueError):
+            raise PlatformError("nota inválida") from None
+        if not 0.0 <= sc <= 1.0:
+            raise PlatformError("nota entre 0 e 1")
+        if not self.store.q("SELECT id FROM calls WHERE id=? AND user_id=? AND status='ok'", (cid, user_id)):
+            raise PlatformError("resposta não encontrada")
+        self.store.x("INSERT INTO ratings VALUES (?,?,?,?) ON CONFLICT(user_id, call_id) DO UPDATE SET score=excluded.score",
+                     (user_id, cid, sc, time.time()))
+
+    def _candidates(self, user_id: int) -> list[dict[str, Any]]:
+        stats = {(r["provider"], r["model"]): r for r in self.store.q(
+            "SELECT provider, model, COUNT(*) AS calls, SUM(status='ok') AS ok, AVG(CASE WHEN status='ok' THEN latency END) "
+            "AS mean_latency, AVG(CASE WHEN status='ok' AND cost_known=1 THEN cost_est END) AS mean_cost FROM calls "
+            "WHERE user_id=? GROUP BY provider, model", (user_id,))}
+        rates = {(r["provider"], r["model"]): r for r in self.store.q(
+            "SELECT c.provider, c.model, COUNT(*) AS n, SUM(r.score) AS s FROM ratings r JOIN calls c ON c.id=r.call_id "
+            "WHERE r.user_id=? GROUP BY c.provider, c.model", (user_id,))}
+        prefs = {(r["provider"], r["model"]): {"tags": json.loads(r["tags"]), "excluded": bool(r["excluded"])}
+                 for r in self.store.q("SELECT * FROM model_prefs WHERE user_id=?", (user_id,))}
+        cred_status = {c["id"]: c["status"] for c in self.credentials(user_id)}
+        out = []
+        for m in self.models(user_id):
+            k = (m["provider"], m["model"])
+            st = dict(stats.get(k) or {})
+            if k in rates:
+                st.update(ratings=rates[k]["n"], rating_sum=rates[k]["s"])
+            out.append(m | {"stats": st, "prefs": prefs.get(k), "credential_status": cred_status.get(m["credential_id"])})
+        return out
+
+    def route(self, user_id: int, opts: dict[str, Any], prompt_chars: int = 0, max_tokens: int = 1024) -> dict[str, Any]:
+        if not isinstance(opts, dict):
+            raise PlatformError("opções de roteamento inválidas")
+        b = self.store.budget(user_id)
+        try:
+            res = router.rank(self._candidates(user_id), opts.get("strategy", "balanced"), opts.get("weights"),
+                              require_tag=opts.get("tag") or None, min_context=opts.get("min_context") or None,
+                              max_cost_per_call=b["per_run"], prompt_chars=prompt_chars, max_tokens=max_tokens)
+        except (ValueError, TypeError) as exc:
+            raise PlatformError(str(exc)) from None
+        return res
+
+    # -- execução com roteamento automático e memória --------------------------------------------------
+    def run(self, user_id: int, req: dict[str, Any]) -> dict[str, Any]:
+        if req.get("mode") == "plan":
+            return self.plan_and_execute(user_id, req)
+        if req.get("mode") != "auto":
+            return super().run(user_id, req)
+        a = req.get("auto") or {}
+        if not isinstance(a, dict):
+            raise PlatformError("auto deve ser um objeto")
+        try:
+            n = int(a.get("n", 2))
+        except (TypeError, ValueError):
+            raise PlatformError("n inválido") from None
+        then = a.get("then", "parallel" if n > 1 else "single")
+        if then not in ("single", "parallel", "consolidate", "review") or not 1 <= n <= 6:
+            raise PlatformError("auto.then em single/parallel/consolidate/review e n de 1 a 6")
+        if then == "single":
+            n = 1
+        prompt = req.get("prompt") if isinstance(req.get("prompt"), str) else ""
+        routing = self.route(user_id, a, len(prompt), int(req.get("max_tokens", 1024) or 1024))
+        chosen = router.pick(routing["ranking"], n, diverse=bool(a.get("diverse", True)))
+        if len(chosen) < (2 if then != "single" else 1):
+            raise PlatformError("modelos elegíveis insuficientes para o roteamento automático: "
+                                + "; ".join(f"{e['model']}: {e['reason']}" for e in routing["excluded"][:5]))
+        sub = dict(req, mode=then, targets=[{"credential_id": c["credential_id"], "model": c["model"]} for c in chosen])
+        if then == "consolidate" and not req.get("consolidator"):
+            sub["consolidator"] = sub["targets"][0]
+        res = super().run(user_id, sub)
+        res["routing"] = {"strategy": routing["strategy"], "weights": routing["weights"],
+                          "chosen": [{k: c[k] for k in ("credential", "provider", "model", "score", "components", "sources")}
+                                     for c in chosen],
+                          "excluded": routing["excluded"], "note": routing["note"]}
+        return res
+
+    def _prepare_prompt(self, user_id: int, req: dict, prompt: str) -> tuple[str, dict]:
+        pid = req.get("project_id")
+        if pid in (None, "") or not req.get("use_memory"):
+            return prompt, {}
+        self.project(user_id, pid)
+        self.purge_expired(user_id)
+        items = self.store.q("SELECT id, text, source, created FROM memories WHERE user_id=? AND project_id=? "
+                             "AND (expires IS NULL OR expires > ?)", (user_id, int(pid), time.time()))
+        got = mem.retrieve(items, prompt, k=int(req.get("memory_k", 5) or 5), max_chars=4000)
+        if not got:
+            return prompt, {"memory_used": []}
+        ctx = "\n\n".join(untrusted(f"memória #{g['id']} ({g['source']})", g["text"]) for g in got)
+        return (f"{prompt}\n\nCONTEXTO RECUPERADO DA MEMÓRIA DO PROJETO (pode estar desatualizado; use só se relevante):\n{ctx}",
+                {"memory_used": [{k: g[k] for k in ("id", "source", "score", "created")} for g in got]})
+
+    def _after_run(self, user_id: int, req: dict, result: dict, status: str) -> None:
+        pid = req.get("project_id")
+        if pid in (None, "") or not req.get("remember") or status != "concluída":
+            return
+        best = result.get("consolidated") or next((s for s in reversed(result["steps"]) if s["status"] == "ok"), None)
+        if best and best.get("status") == "ok":
+            self.add_memory(user_id, pid, f"Tarefa: {str(req.get('prompt'))[:500]}\nResultado: {best['text']}",
+                            source=f"execução #{result['run_id']}", run_id=result["run_id"])
+
+    # -- projetos e memória ----------------------------------------------------------------------------
+    def create_project(self, user_id: int, name: str, retention_days: Any = None) -> dict:
+        if not isinstance(name, str) or not LABEL_RE.match(name):
+            raise PlatformError("nome do projeto: 1–60 caracteres simples")
+        rd = None
+        if retention_days not in (None, ""):
+            try:
+                rd = int(retention_days)
+            except (TypeError, ValueError):
+                raise PlatformError("retenção em dias inválida") from None
+            if not 1 <= rd <= 3650:
+                raise PlatformError("retenção entre 1 e 3650 dias")
+        if len(self.projects(user_id)) >= MAX_PROJECTS:
+            raise PlatformError(f"limite de {MAX_PROJECTS} projetos")
+        pid = self.store.x("INSERT INTO projects(user_id, name, retention_days, created) VALUES (?,?,?,?)",
+                           (user_id, name, rd, time.time()))
+        return self.project(user_id, pid)
+
+    def project(self, user_id: int, pid: Any) -> dict:
+        try:
+            p = int(pid)
+        except (TypeError, ValueError):
+            raise PlatformError("projeto não encontrado") from None
+        r = self.store.q("SELECT * FROM projects WHERE id=? AND user_id=?", (p, user_id))
+        if not r:
+            raise PlatformError("projeto não encontrado")
+        return r[0] | {"memories": self.store.q("SELECT COUNT(*) AS n FROM memories WHERE project_id=? AND user_id=?",
+                                                (p, user_id))[0]["n"]}
+
+    def projects(self, user_id: int) -> list[dict]:
+        return [self.project(user_id, r["id"]) for r in self.store.q("SELECT id FROM projects WHERE user_id=? ORDER BY id",
+                                                                     (user_id,))]
+
+    def delete_project(self, user_id: int, pid: Any) -> None:
+        p = self.project(user_id, pid)["id"]
+        self.store.x("DELETE FROM memories WHERE project_id=? AND user_id=?", (p, user_id))
+        self.store.x("DELETE FROM projects WHERE id=? AND user_id=?", (p, user_id))
+
+    def add_memory(self, user_id: int, pid: Any, text: Any, source: str = "nota manual", run_id: int | None = None) -> dict:
+        p = self.project(user_id, pid)
+        if not isinstance(text, str) or not text.strip():
+            raise PlatformError("texto vazio")
+        if p["memories"] >= mem.MAX_ITEMS_PER_PROJECT:
+            raise PlatformError("memória do projeto cheia: apague itens antigos")
+        exp = time.time() + p["retention_days"] * 86400 if p["retention_days"] else None
+        mid = self.store.x("INSERT INTO memories(user_id, project_id, text, source, run_id, created, expires) VALUES (?,?,?,?,?,?,?)",
+                           (user_id, p["id"], text.strip()[: mem.MAX_ITEM], source[:100], run_id, time.time(), exp))
+        return {"id": mid}
+
+    def memories(self, user_id: int, pid: Any) -> list[dict]:
+        if pid is None:
+            return self.store.q("SELECT * FROM memories WHERE user_id=? ORDER BY id DESC", (user_id,))
+        p = self.project(user_id, pid)["id"]
+        return self.store.q("SELECT * FROM memories WHERE user_id=? AND project_id=? ORDER BY id DESC LIMIT 500", (user_id, p))
+
+    def delete_memory(self, user_id: int, mid: Any) -> None:
+        try:
+            m = int(mid)
+        except (TypeError, ValueError):
+            raise PlatformError("item não encontrado") from None
+        if not self.store.q("SELECT id FROM memories WHERE id=? AND user_id=?", (m, user_id)):
+            raise PlatformError("item não encontrado")
+        self.store.x("DELETE FROM memories WHERE id=? AND user_id=?", (m, user_id))
+
+    def purge_expired(self, user_id: int | None = None) -> int:
+        before = self.store.q("SELECT COUNT(*) AS n FROM memories WHERE expires IS NOT NULL AND expires <= ?", (time.time(),))[0]["n"]
+        self.store.x("DELETE FROM memories WHERE expires IS NOT NULL AND expires <= ?", (time.time(),))
+        return before
+
+    # -- decomposição de tarefas -------------------------------------------------------------------------
+    def propose_plan(self, user_id: int, req: dict[str, Any]) -> dict:
+        prompt = req.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 20000:
+            raise PlatformError("tarefa: 1 a 20000 caracteres")
+        planner_t = self._validate_targets(user_id, [req.get("planner")])[0] if req.get("planner") else None
+        if planner_t is None:
+            chosen = router.pick(self.route(user_id, {"strategy": "quality"})["ranking"], 1)
+            if not chosen:
+                raise PlatformError("nenhum modelo elegível para planejar")
+            planner_t = self._validate_targets(user_id, [{"credential_id": chosen[0]["credential_id"], "model": chosen[0]["model"]}])[0]
+        self._check_budget(user_id, [(planner_t["provider"], planner_t["model"])], len(prompt), 1024,
+                           bool(req.get("confirm_unknown_cost")))
+        run_id = self.store.x("INSERT INTO runs(user_id, mode, prompt, status, created) VALUES (?,?,?,?,?)",
+                              (user_id, "plan", prompt, "planejando", time.time()))
+        call = self._call(user_id, run_id, "planejamento", planner_t, "Você é um planejador. Responda só com JSON válido.",
+                          planner.PLANNER_PROMPT.format(n=planner.MAX_SUBTASKS, task=prompt), 1024)
+        self.store.x("UPDATE runs SET status=?, finished=?, result=? WHERE id=?",
+                     ("concluída" if call["status"] == "ok" else "falhou", time.time(), json.dumps({"planner": call}), run_id))
+        if call["status"] != "ok":
+            raise PlatformError(f"o planejador falhou: {call.get('error')}")
+        try:
+            plan = planner.parse(call["text"])
+        except planner.PlanError as exc:
+            raise PlatformError(f"plano rejeitado na validação: {exc}") from None
+        pid = self.store.x("INSERT INTO plans(user_id, prompt, plan, status, created) VALUES (?,?,?,?,?)",
+                           (user_id, prompt, json.dumps(plan), "aguardando aprovação", time.time()))
+        return {"plan_id": pid, "plan": plan, "planner": {k: call[k] for k in ("label", "latency_s", "cost_usd")},
+                "levels": [[s["id"] for s in lv] for lv in planner.levels(plan["subtasks"])]}
+
+    def execute_plan(self, user_id: int, plan_id: Any, req: dict[str, Any]) -> dict:
+        try:
+            pid = int(plan_id)
+        except (TypeError, ValueError):
+            raise PlatformError("plano não encontrado") from None
+        r = self.store.q("SELECT * FROM plans WHERE id=? AND user_id=?", (pid, user_id))
+        if not r:
+            raise PlatformError("plano não encontrado")
+        if r[0]["status"] != "aguardando aprovação":
+            raise PlatformError(f"plano já está '{r[0]['status']}'")
+        try:  # o usuário pode editar o plano antes de aprovar; a edição passa pela mesma validação
+            plan = planner.validate(req["plan"]) if req.get("plan") else json.loads(r[0]["plan"])
+        except planner.PlanError as exc:
+            raise PlatformError(str(exc)) from None
+        if req.get("targets"):
+            pool = self._validate_targets(user_id, req["targets"])
+        else:
+            chosen = router.pick(self.route(user_id, req.get("auto") or {"strategy": "balanced"})["ranking"],
+                                 min(len(plan["subtasks"]), 6))
+            pool = self._validate_targets(user_id, [{"credential_id": c["credential_id"], "model": c["model"]} for c in chosen])
+        if not pool:
+            raise PlatformError("nenhum modelo elegível para executar o plano")
+        n_calls = len(plan["subtasks"]) + 1
+        self._check_budget(user_id, [(pool[i % len(pool)]["provider"], pool[i % len(pool)]["model"]) for i in range(n_calls)],
+                           len(r[0]["prompt"]), int(req.get("max_tokens", 1024) or 1024), bool(req.get("confirm_unknown_cost")))
+        self.store.x("UPDATE plans SET status='executando', plan=? WHERE id=?", (json.dumps(plan), pid))
+        run_id = self.store.x("INSERT INTO runs(user_id, mode, prompt, status, created) VALUES (?,?,?,?,?)",
+                              (user_id, "plan", r[0]["prompt"], "executando", time.time()))
+        outputs: dict[str, dict] = {}
+        steps = []
+        t0 = time.time()
+        mt = int(req.get("max_tokens", 1024) or 1024)
+        idx = {s["id"]: i for i, s in enumerate(plan["subtasks"])}
+        from concurrent.futures import ThreadPoolExecutor
+        for level in planner.levels(plan["subtasks"]):
+            def do(s, i):
+                t = dict(pool[i % len(pool)], role=s.get("role") or s["title"])
+                deps = "\n\n".join(untrusted(f"subtarefa {d}", outputs[d]["text"]) for d in s["depends_on"]
+                                   if outputs.get(d, {}).get("status") == "ok")
+                p = (f"OBJETIVO GERAL:\n{r[0]['prompt']}\n\nSUA SUBTAREFA ({s['title']}):\n{s['instructions']}"
+                     + (f"\n\nResultados das subtarefas de que você depende:\n{deps}" if deps else ""))
+                return s["id"], self._call(user_id, run_id, f"subtarefa {s['id']} · {s['title']}", t, self._role_system(t), p, mt)
+            with ThreadPoolExecutor(max_workers=len(level)) as ex:
+                for sid, res in ex.map(lambda s: do(s, idx[s["id"]]), level):
+                    outputs[sid] = res
+                    steps.append(res)
+        cons_t = pool[0]
+        ok = [s for s in steps if s["status"] == "ok"]
+        cp = (f"OBJETIVO:\n{r[0]['prompt']}\n\nResultados das subtarefas:\n"
+              + "\n\n".join(untrusted(s["step"], s["text"]) for s in ok)
+              + "\n\nIntegre os resultados numa entrega única. Seções: ENTREGA; LACUNAS (subtarefas que falharam ou "
+                "ficaram incompletas); INCERTEZAS.")
+        consolidated = self._call(user_id, run_id, "consolidação", dict(cons_t, role="consolidador"), self._role_system(cons_t), cp, mt)
+        calls = steps + [consolidated]
+        known = [c["cost_usd"] for c in calls if c.get("cost_usd") is not None]
+        result = {"run_id": run_id, "mode": "plan", "plan_id": pid, "plan": plan, "steps": steps, "reviews": [],
+                  "comparison": None, "consolidated": consolidated, "team": None, "estimate": None,
+                  "failed_subtasks": [s["step"] for s in steps if s["status"] != "ok"],
+                  "cost": {"known_usd": round(sum(known), 6), "calls_without_cost": sum(1 for c in calls if c.get("cost_usd") is None),
+                           "note": "custo calculado com tokens do provedor × preço cadastrado; não é a fatura"},
+                  "elapsed_s": round(time.time() - t0, 3)}
+        status = "concluída" if ok else "falhou"
+        self.store.x("UPDATE runs SET status=?, result=?, finished=?, cost_est=? WHERE id=?",
+                     (status, json.dumps(result, ensure_ascii=False), time.time(), result["cost"]["known_usd"], run_id))
+        self.store.x("UPDATE plans SET status=?, run_id=? WHERE id=?", (status, run_id, pid))
+        return result | {"status": status}
+
+    def plan_and_execute(self, user_id: int, req: dict) -> dict:
+        prop = self.propose_plan(user_id, req)
+        return self.execute_plan(user_id, prop["plan_id"], req)
+
+    def plans(self, user_id: int) -> list[dict]:
+        return [r | {"plan": json.loads(r["plan"])} for r in
+                self.store.q("SELECT * FROM plans WHERE user_id=? ORDER BY id DESC LIMIT 50", (user_id,))]
+
+    # -- workflows ---------------------------------------------------------------------------------
+    def save_workflow(self, user_id: int, name: Any, spec: Any, wf_id: Any = None) -> dict:
+        if not isinstance(name, str) or not LABEL_RE.match(name):
+            raise PlatformError("nome do workflow: 1–60 caracteres simples")
+        try:
+            clean = workflows.validate(spec)
+        except workflows.WorkflowError as exc:
+            raise PlatformError(str(exc)) from None
+        for st in clean["steps"]:
+            if st["type"] == "model" and st["target"] != "auto":
+                self._validate_targets(user_id, [st["target"]])
+        now = time.time()
+        if wf_id in (None, ""):
+            if len(self.workflows(user_id)) >= MAX_WORKFLOWS:
+                raise PlatformError(f"limite de {MAX_WORKFLOWS} workflows")
+            wf_id = self.store.x("INSERT INTO workflows(user_id, name, spec, created, updated) VALUES (?,?,?,?,?)",
+                                 (user_id, name, json.dumps(clean), now, now))
+        else:
+            self.workflow(user_id, wf_id)
+            self.store.x("UPDATE workflows SET name=?, spec=?, updated=? WHERE id=? AND user_id=?",
+                         (name, json.dumps(clean), now, int(wf_id), user_id))
+        return self.workflow(user_id, wf_id)
+
+    def workflow(self, user_id: int, wf_id: Any) -> dict:
+        try:
+            w = int(wf_id)
+        except (TypeError, ValueError):
+            raise PlatformError("workflow não encontrado") from None
+        r = self.store.q("SELECT * FROM workflows WHERE id=? AND user_id=?", (w, user_id))
+        if not r:
+            raise PlatformError("workflow não encontrado")
+        return r[0] | {"spec": json.loads(r[0]["spec"])}
+
+    def workflows(self, user_id: int) -> list[dict]:
+        return [r | {"spec": json.loads(r["spec"])} for r in
+                self.store.q("SELECT * FROM workflows WHERE user_id=? ORDER BY id", (user_id,))]
+
+    def duplicate_workflow(self, user_id: int, wf_id: Any) -> dict:
+        w = self.workflow(user_id, wf_id)
+        return self.save_workflow(user_id, (w["name"][:52] + " (cópia)"), w["spec"])
+
+    def delete_workflow(self, user_id: int, wf_id: Any) -> None:
+        w = self.workflow(user_id, wf_id)
+        self.store.x("DELETE FROM workflows WHERE id=? AND user_id=?", (w["id"], user_id))
+
+    def start_workflow(self, user_id: int, wf_id: Any, inp: Any, opts: dict | None = None) -> dict:
+        w = self.workflow(user_id, wf_id)
+        if not isinstance(inp, str) or not inp.strip() or len(inp) > 20000:
+            raise PlatformError("entrada: 1 a 20000 caracteres")
+        state = {"pos": 0, "outputs": {}, "log": [], "executed": 0, "opts": opts or {}, "spec": w["spec"]}
+        rid = self.store.x("INSERT INTO wf_runs(user_id, workflow_id, input, state, status, created, updated) VALUES (?,?,?,?,?,?,?)",
+                           (user_id, w["id"], inp, json.dumps(state), "executando", time.time(), time.time()))
+        return self._advance(user_id, rid)
+
+    def wf_run(self, user_id: int, rid: Any) -> dict:
+        try:
+            r_id = int(rid)
+        except (TypeError, ValueError):
+            raise PlatformError("execução de workflow não encontrada") from None
+        r = self.store.q("SELECT * FROM wf_runs WHERE id=? AND user_id=?", (r_id, user_id))
+        if not r:
+            raise PlatformError("execução de workflow não encontrada")
+        st = json.loads(r[0]["state"])
+        return {"id": r_id, "workflow_id": r[0]["workflow_id"], "status": r[0]["status"], "input": r[0]["input"],
+                "log": st["log"], "outputs": st["outputs"], "executed": st["executed"], "created": r[0]["created"],
+                "waiting": st.get("waiting")}
+
+    def wf_runs(self, user_id: int) -> list[dict]:
+        return [self.wf_run(user_id, r["id"]) for r in
+                self.store.q("SELECT id FROM wf_runs WHERE user_id=? ORDER BY id DESC LIMIT 50", (user_id,))]
+
+    def decide_workflow(self, user_id: int, rid: Any, decision: str) -> dict:
+        run = self.wf_run(user_id, rid)
+        if run["status"] != "aguardando aprovação":
+            raise PlatformError(f"execução está '{run['status']}', não aguarda aprovação")
+        r = self.store.q("SELECT state FROM wf_runs WHERE id=?", (run["id"],))[0]
+        st = json.loads(r["state"])
+        if decision == "approve":
+            st["log"].append({"step": st["waiting"], "type": "approval", "result": "aprovado pelo usuário", "t": time.time()})
+            st["pos"] += 1
+            st.pop("waiting", None)
+            self.store.x("UPDATE wf_runs SET state=?, status='executando', updated=? WHERE id=?", (json.dumps(st), time.time(), run["id"]))
+            return self._advance(user_id, run["id"])
+        if decision in ("reject", "cancel"):
+            st["log"].append({"step": st.get("waiting"), "type": "approval",
+                              "result": "rejeitado" if decision == "reject" else "cancelado", "t": time.time()})
+            self.store.x("UPDATE wf_runs SET state=?, status=?, updated=? WHERE id=?",
+                         (json.dumps(st), "rejeitada" if decision == "reject" else "cancelada", time.time(), run["id"]))
+            return self.wf_run(user_id, run["id"])
+        raise PlatformError("decisão deve ser approve, reject ou cancel")
+
+    def _advance(self, user_id: int, rid: int) -> dict:
+        row = self.store.q("SELECT * FROM wf_runs WHERE id=?", (rid,))[0]
+        st = json.loads(row["state"])
+        spec = st["spec"]
+        steps, idx = spec["steps"], {s["id"]: i for i, s in enumerate(spec["steps"])}
+        status = "executando"
+        run_id = self.store.x("INSERT INTO runs(user_id, mode, prompt, status, created) VALUES (?,?,?,?,?)",
+                              (user_id, "workflow", row["input"][:20000], "executando", time.time()))
+        while True:
+            if st["pos"] >= len(steps):
+                status = "concluída"
+                break
+            if st["executed"] >= spec["max_steps"]:
+                status = "interrompida (limite de etapas)"
+                st["log"].append({"step": None, "type": "limit", "result": f"max_steps={spec['max_steps']} atingido",
+                                  "t": time.time()})
+                break
+            s = steps[st["pos"]]
+            st["executed"] += 1
+            nxt = idx[s["next"]] if s.get("next") and s["next"] != "end" else (len(steps) if s.get("next") == "end" else st["pos"] + 1)
+            if s["type"] == "end":
+                status = "concluída"
+                break
+            if s["type"] == "approval":
+                status = "aguardando aprovação"
+                st["waiting"] = s["id"]
+                st["log"].append({"step": s["id"], "type": "approval", "result": f"aguardando: {s['message']}", "t": time.time()})
+                break
+            if s["type"] == "condition":
+                ok = workflows.check(s["check"], {k: v.get("text", "") for k, v in st["outputs"].items()})
+                dest = s["then"] if ok else s["else"]
+                st["log"].append({"step": s["id"], "type": "condition", "result": f"{'verdadeiro' if ok else 'falso'} → {dest or 'seguinte'}",
+                                  "t": time.time()})
+                st["pos"] = len(steps) if dest == "end" else (idx[dest] if dest else st["pos"] + 1)
+                continue
+            # etapa de modelo
+            target = s["target"]
+            if target == "auto":
+                chosen = router.pick(self.route(user_id, st["opts"].get("auto") or {"strategy": "balanced"})["ranking"], 1)
+                if not chosen:
+                    status = "falhou"
+                    st["log"].append({"step": s["id"], "type": "model", "result": "nenhum modelo elegível", "t": time.time()})
+                    break
+                target = {"credential_id": chosen[0]["credential_id"], "model": chosen[0]["model"]}
+            try:
+                t = self._validate_targets(user_id, [dict(target, role=s.get("role"))])[0]
+                self._check_budget(user_id, [(t["provider"], t["model"])], len(row["input"]), 1024,
+                                   bool(st["opts"].get("confirm_unknown_cost")))
+            except NeedsConfirmation as exc:
+                status = "falhou"
+                st["log"].append({"step": s["id"], "type": "model", "result": f"bloqueado: {exc}", "t": time.time()})
+                break
+            except PlatformError as exc:
+                status = "falhou"
+                st["log"].append({"step": s["id"], "type": "model", "result": f"bloqueado: {exc}", "t": time.time()})
+                break
+            prompt = workflows.render(s["prompt"], row["input"], {k: v.get("text", "") for k, v in st["outputs"].items()}, untrusted)
+            res = self._call(user_id, run_id, f"workflow · {s['id']}", t, self._role_system(t), prompt, 1024)
+            st["outputs"][s["id"]] = {"text": res.get("text", ""), "status": res["status"], "label": res["label"],
+                                      "call_id": res["call_id"], "cost_usd": res.get("cost_usd")}
+            st["log"].append({"step": s["id"], "type": "model", "result": res["status"], "label": res["label"],
+                              "latency_s": res["latency_s"], "t": time.time()})
+            if res["status"] != "ok":
+                status = "falhou"
+                break
+            st["pos"] = nxt
+        self.store.x("UPDATE runs SET status=?, finished=?, result=? WHERE id=?",
+                     ("concluída" if status == "concluída" else status, time.time(),
+                      json.dumps({"workflow_run": rid, "log": st["log"]}, ensure_ascii=False), run_id))
+        self.store.x("UPDATE wf_runs SET state=?, status=?, updated=? WHERE id=?", (json.dumps(st), status, time.time(), rid))
+        return self.wf_run(user_id, rid)
