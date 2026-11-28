@@ -4,15 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "maestro-adaptativo"
-version = "0.5.0"
+version = "0.6.0"
 description = "Maestro: núcleo de coordenação adaptativa para especialistas modulares (prova de conceito)."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "pytest-cov>=4", "ruff>=0.5"]
+dev = ["pytest>=7", "pytest-cov>=4", "ruff>=0.5", "cryptography>=42"]
 e2e = ["playwright>=1.40"]
+platform = ["cryptography>=42"]
 
 [project.scripts]
 maestro-bench = "maestro.benchmark:main"
@@ -38,6 +39,7 @@ markers = [
     "isolation: processos reais isolados (timeout efetivo, falhas, reinício)",
     "concurrency: várias threads sobre a mesma instância do núcleo",
     "recovery: interrupção abrupta, corrupção e restauração",
+    "platform: plataforma multimodelo (provedores SIMULADOS, salvo test_live_* com chaves reais)",
     "web: servidor da vitrine e API HTTP (rede local)",
     "ux: comandos de linha de comando e experiência do visitante",
 ]

@@ -61,3 +61,16 @@ def test_status_snapshot():
     st = c.status()
     assert st["counters"]["runs"] == 1 and st["counters"]["successes"] == 1
     assert st["specialists"][0]["circuit"]["state"] == "closed"
+
+
+def test_regression_cli_works_without_platform_extra():
+    """Regressão (v0.6, CI): o CLI importava a plataforma (cryptography) em todo comando e quebrava a instalação básica."""
+    import subprocess
+    import sys
+    code = ("import sys; sys.modules['cryptography'] = None\n"
+            "from maestro.__main__ import main\n"
+            "assert main(['scenario', 'failure', '--json']) == 0\n"
+            "assert main(['platform', '--port', '1']) == 2  # mensagem clara pedindo o extra\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-800:]
+    assert 'extra "platform"' in r.stdout

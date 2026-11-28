@@ -3,6 +3,7 @@
     python -m maestro demo      # demonstração real: especialistas isolados, falhas reais, decisões do roteador
     python -m maestro doctor    # diagnóstico do ambiente
     python -m maestro scenario all   # os 7 cenários demonstrativos (normal, concurrent, failure, ...)
+    python -m maestro platform  # plataforma multimodelo (BYOK) em http://127.0.0.1:8100/
     python -m maestro serve     # vitrine interativa em http://127.0.0.1:8000/
     python -m maestro bench ... # benchmark (mesmo que maestro-bench)
 
@@ -188,6 +189,9 @@ def main(argv=None) -> int:
     from .server import add_arguments
     sv = sub.add_parser("serve", help="vitrine web interativa (local por padrão)")
     add_arguments(sv)
+    pl = sub.add_parser("platform", help="plataforma multimodelo (BYOK; requer o extra [platform])")
+    from .platform.cli import add_arguments as platform_args
+    platform_args(pl)
     b = sub.add_parser("bench", help="benchmark (argumentos de maestro-bench)", add_help=False)
     b.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
@@ -199,6 +203,13 @@ def main(argv=None) -> int:
         return doctor()
     if a.cmd == "scenario":
         return scenario(a.names, a.json)
+    if a.cmd == "platform":
+        try:
+            from .platform.app import main as platform_main
+        except ImportError as exc:
+            _print(f"{exc}")
+            return 2
+        return platform_main(a)
     if a.cmd == "serve":
         from .server import serve
         return serve(a.host, a.port, a.trust_proxy, a.secure_cookie)

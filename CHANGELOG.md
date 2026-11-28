@@ -3,6 +3,19 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.6.0] — 2026-11-28
+
+### Adicionado
+- **MAESTRO Platform (MVP)** — `python -m maestro platform`, extra `[platform]` (`cryptography`):
+  contas (scrypt), sessões, cofre de chaves BYOK (Fernet, amarrado ao dono), adaptadores oficiais OpenAI, Anthropic,
+  Google Gemini, DeepSeek e xAI, catálogo de modelos, modos individual/paralelo/sequencial/revisão cruzada/consolidação/equipe,
+  comparação determinística, equipes salvas, histórico, consumo e orçamento com confirmação para preço desconhecido.
+- Simulador local de provedores (`--simulator`), sempre rotulado na interface.
+- `docs/PLATAFORMA.md`; testes `test_platform.py` (33 + 5 reais opcionais) e `test_platform_ui.py`.
+
+### Não validado
+- Chamadas a provedores reais (sem chaves no ambiente de desenvolvimento).
+
 ## [0.5.0] — 2026-11-28
 
 ### Corrigido (auditoria adversarial; detalhes em docs/AUDITORIA_ENGENHARIA.md §v0.5)

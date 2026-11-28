@@ -1,0 +1,111 @@
+# MAESTRO Platform — orquestração multimodelo (v0.6, MVP)
+
+Estado: **MVP funcional com provedores SIMULADOS; integração com provedores reais implementada, mas NÃO validada**
+(falta chave de API real neste ambiente). Ver §Validação.
+
+## 1. Auditoria de partida (v0.5.0, `fca0fbd`)
+
+| Existia | Não existia (lacuna para o produto) |
+|---|---|
+| Núcleo (`Coordinator`), roteadores adaptativos, circuit breaker, isolamento por processo, memória com cadeia de hash | Usuários, autenticação, sessões |
+| Adaptadores OpenAI-compatível e Anthropic (chave por variável de ambiente; nunca validados com provedor real) | Cofre de credenciais por usuário (BYOK), Gemini, DeepSeek, xAI |
+| Vitrine local com 7 cenários | Registro de modelos, execução multimodelo, comparação, consolidação, equipes, orçamento |
+
+Decisão: **reaproveitar** o repositório. A plataforma é um subpacote (`maestro.platform`) que reutiliza a infraestrutura
+de servidor seguro (`maestro.server`) e a redação de segredos (`maestro.redact`). O núcleo de roteamento adaptativo
+(benchmark) continua intacto; ligá-lo à seleção automática de modelos reais é a próxima fase (§8).
+
+## 2. Arquitetura
+
+```mermaid
+flowchart LR
+  UI[Interface web<br/>platform.html] -->|HTTPS mesma origem, cookie HttpOnly| API[app.py<br/>auth · CSRF · rate limit]
+  API --> ORQ[orchestrator.py<br/>modos · orçamento · comparação]
+  ORQ --> V[vault.py<br/>Fernet; chave mestra fora do banco]
+  ORQ --> ST[(store.py · SQLite<br/>users · sessions · credentials · runs · calls · teams · prices · budgets · audit)]
+  ORQ --> PV[providers.py]
+  PV -->|API oficial| OA[OpenAI] & AN[Anthropic] & GE[Gemini] & DS[DeepSeek] & XA[xAI]
+  PV -.->|somente --simulator| SIM[simulator.py<br/>SIMULADOR LOCAL]
+```
+
+| Camada pedida | Implementação | Estado |
+|---|---|---|
+| Core (interpretar, coordenar, consolidar, custos, registro) | `orchestrator.Platform.run` | MVP: o usuário escolhe modo e modelos; sem decomposição automática de objetivos |
+| Provider Manager | `providers.py` (3 famílias de protocolo, 5 provedores) | implementado; real **não validado** |
+| Model Registry | `Platform.models` | lista da API do provedor + preço informado pelo usuário + latência/falhas observadas; o resto = desconhecido |
+| Intelligent Router | seleção manual | **não implementado** para provedores reais (o roteador adaptativo existe no núcleo, ver §8) |
+| Orquestração | modos `single`, `parallel`, `sequential`, `review`, `consolidate`, `team` | implementado |
+| Equipes | `save_team`/`team` (papéis, instruções, fluxo sequencial ou paralelo, consolidador) | implementado |
+| Memória compartilhada | histórico de execuções persistente | parcial: sem memória entre execuções |
+| Avaliação | comparação determinística (difflib + números) e consolidação por modelo com seções obrigatórias | parcial: sem testes/regras por categoria |
+| Custos | tokens informados pelo provedor × preço cadastrado; orçamento por execução/dia/mês; confirmação quando preço é desconhecido | implementado |
+| Automação/workflows com condições | — | **não implementado** |
+| Planos comerciais/cobrança | — | **não implementado** (de propósito; ver §7) |
+
+## 3. Modelo de dados (SQLite)
+
+`users(id, email, pw=scrypt, plan)` · `sessions(token_hash=sha256, user_id, expires)` ·
+`credentials(user_id, provider, label, secret=Fernet, hint, base_url, status, models)` ·
+`prices(user_id, provider, model, in_per_1m, out_per_1m, source)` · `budgets(user_id, per_run, daily, monthly, confirm_unknown_cost)` ·
+`runs(user_id, mode, prompt, status, result, cost_est, cost_known, tokens)` · `calls(run_id, user_id, step, provider, model, status, error, latency, tokens, cost_est)` ·
+`teams(user_id, name, spec)` · `audit(user_id, action, detail)`. Toda consulta de dados filtra por `user_id`.
+
+## 4. Contratos HTTP
+
+| Método e rota | Função |
+|---|---|
+| `POST /api/auth/register · login · logout` | conta e sessão (cookie `maestro_auth`, HttpOnly, SameSite=Strict) |
+| `GET /api/meta` | versão, provedores suportados, se o simulador está ativo |
+| `GET/POST /api/credentials`, `POST /api/credentials/{id}/test · delete` | conexões BYOK (a chave nunca é devolvida) |
+| `GET /api/models`, `POST /api/prices` | catálogo e preços informados pelo usuário |
+| `POST /api/run` | `{mode, prompt, targets:[{credential_id, model, role?, instructions?}], consolidator?, team_id?, max_tokens, confirm_unknown_cost}` |
+| `GET /api/runs`, `GET /api/runs/{id}` | histórico |
+| `GET/POST /api/teams`, `POST /api/teams/{id}/delete` | equipes |
+| `GET /api/usage`, `POST /api/budget` | consumo e limites |
+
+Todo POST exige `X-Maestro-Request: 1` + JSON; `Origin` de outro site → 403. Erros: `{ok:false, error, request_id}`.
+O módulo `Platform` pode ser usado diretamente por outros produtos (ex.: engenharia narrativa) sem a camada HTTP.
+
+## 5. Segurança
+
+* **Chaves:** Fernet; chave mestra em `MAESTRO_MASTER_KEY` ou `master.key` (0600, recusada se permissiva); ciphertext
+  amarrado ao dono; só os 4 últimos caracteres são exibidos; `redact` com o valor literal em todo erro.
+* **Senhas:** scrypt (n=2¹⁴, r=8, p=1) com sal; comparação em tempo constante; mesma mensagem para usuário inexistente.
+* **Isolamento:** toda rota filtra por `user_id`; recurso de outro usuário dá a mesma resposta que recurso inexistente.
+* **SSRF:** endereço de API personalizado desligado por padrão (`--allow-custom-base-url` só para uso local).
+* **Injeção de prompt:** respostas de modelos são repassadas entre marcadores `<<<DADO …>>>` (marcadores internos
+  neutralizados) com instrução de não segui-las; a plataforma não executa ferramentas, então uma resposta não
+  consegue disparar ações, revelar chaves (que nunca estão no prompt) ou alterar permissões.
+* **Abuso:** 10 tentativas de login/min por cliente, 20 execuções/min, corpo ≤ 64 KiB, teto de conexões.
+* **Fora do escopo do MVP:** recuperação de senha, 2FA, verificação de e-mail, backup automatizado, retenção configurável.
+
+## 6. Validação
+
+| Tipo | Onde | Resultado |
+|---|---|---|
+| SIMULADO: protocolos dos 5 provedores, erros 401/429/timeout, cofre, isolamento, CSRF, força bruta, SSRF, 6 modos, orçamento, injeção | `tests/test_platform.py` | aprovados |
+| SIMULADO: interface ponta a ponta (cadastro → 2 conexões → execução paralela → equipe), desktop e celular | `tests/test_platform_ui.py` | aprovados |
+| **REAL**: `test_live_<provedor>` | requer `MAESTRO_LIVE_<PROVEDOR>_KEY` | **não executado** (sem chaves) |
+
+**Critério central do MVP ("dois provedores reais conectados e consultados") = BLOQUEADO por falta de chaves.**
+Para validar: `MAESTRO_LIVE_OPENAI_KEY=... MAESTRO_LIVE_ANTHROPIC_KEY=... pytest tests/test_platform.py -k live`, ou
+pela interface (`python -m maestro platform`), conectando as chaves e executando no modo paralelo.
+
+## 7. Modelo comercial (proposta, não implementada)
+
+Com BYOK, o custo de IA é do usuário; o custo da plataforma é hospedagem, banco e suporte. Planos possíveis:
+Gratuito (2 conexões, modos individual/paralelo, histórico curto), Premium (equipes, consolidação, histórico longo),
+Profissional (workflows, limites de custo avançados, API), Studio (organizações, papéis e permissões).
+Nada de "ilimitado" antes de medir o custo de infraestrutura por usuário ativo. Cobrança real só depois de:
+auditoria de segurança externa, medição de consumo confiável, termos de uso e política de privacidade.
+
+## 8. Próximas fases
+
+1. Validação real com chaves (bloqueio atual).
+2. Seleção automática: alimentar o `AdaptiveRouter` existente com as métricas de `calls` (qualidade avaliada,
+   latência, custo) e expor os modos por custo/velocidade/qualidade.
+3. Decomposição de tarefas em subtarefas e workflows com condições e aprovações.
+4. Memória entre execuções com controle do usuário e proveniência.
+5. Recuperação de senha, 2FA, backups, retenção; depois, organizações e planos.
+6. Publicação em contêiner persistente (o `Dockerfile` atual serve a vitrine; a plataforma precisa de volume para
+   `--data` e de `MAESTRO_MASTER_KEY` vinda de um gerenciador de segredos).
