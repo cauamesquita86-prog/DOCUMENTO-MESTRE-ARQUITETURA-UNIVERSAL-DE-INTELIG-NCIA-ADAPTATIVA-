@@ -73,6 +73,21 @@ inédita; restauração exata do estado.
 combinado com backoff hierárquico. Os resultados de literatura para
 Thompson sampling descontado não se aplicam automaticamente.
 
+### 2.5 Detecção de mudança de regime (opcional)
+
+Para cada par (categoria, especialista), um detector Page-Hinkley em forma CUSUM acompanha a qualidade *q*:
+
+$$g^\downarrow \leftarrow \max(0, g^\downarrow + \bar q - q - \delta), \qquad g^\uparrow \leftarrow \max(0, g^\uparrow + q - \bar q - \delta)$$
+
+Há alarme quando *g* > λ, depois de pelo menos 10 observações. Os parâmetros foram fixados *a priori*: δ = 0,05, λ = 4.
+
+No alarme, a evidência do braço na categoria é zerada e a do domínio é multiplicada por 0,5. Essa transferência é parcial: a mudança observada numa categoria não é generalizada integralmente ao domínio.
+
+Propriedades medidas em 200 sequências de 2000 observações:
+
+* taxa de alarmes falsos de **0,16/1000** com p = 0,95 e de **4,9/1000** com p = 0,80;
+* atraso médio de detecção de **7** observações numa queda de 0,95→0,30 (máximo de 26).
+
 ## 3. Estratégias de referência
 
 * **A — modelo único:** *k\* = g* (generalista) para toda tarefa.
@@ -99,5 +114,4 @@ Cada configuração roda com sementes 0..S−1. Reporta-se a média e a
 meia-largura do intervalo de confiança de 95% pela distribuição t de Student
 com S−1 graus de liberdade. Para comparar C com B, usa-se a **diferença
 pareada por semente** (mesmas tarefas, mesmo ruído), que é a comparação
-relevante. Não há correção para comparações múltiplas; com 4 cenários,
-diferenças próximas do limite do IC devem ser lidas com cautela.
+relevante. A significância usa o teste de permutação pareado exato (2^S inversões de sinal) com correção de Holm dentro de cada família de comparação. Com 10 sementes, o menor p possível é 0,002.

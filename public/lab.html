@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro — Laboratório</title>
+<meta name="description" content="Execute o código real do Maestro no navegador: compare estratégias de roteamento, envie sua tarefa e veja o ciclo de validação de políticas.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt=""> Maestro <small>v0.2</small></a>
+  <nav class="main" aria-label="Principal">
+    <a href="index.html">Início</a><a href="lab.html">Laboratório</a><a href="resultados.html">Resultados</a><a href="docs.html">Documentação</a>
+    <a href="https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/tree/claude/adaptive-intelligence-architecture-u7zuhm" rel="noopener">GitHub</a>
+  </nav>
+  <button class="theme-btn" type="button" aria-label="Alternar tema">◐</button>
+</div></header>
+
+<main><div class="wrap">
+  <h1>Laboratório</h1>
+  <p class="lead">Tudo aqui executa o código Python real do Maestro dentro do seu navegador (Pyodide/WebAssembly). Os arquivos-fonte carregados são verificados por SHA-256 contra o manifesto do build.</p>
+  <div class="banner"><strong>Especialistas simulados.</strong> math_expert, text_expert, logic_expert e generalist resolvem a tarefa corretamente e então, com a probabilidade configurada, injetam um erro de propósito. Isso mede a qualidade do <em>roteamento</em>, não de modelos de IA.</div>
+  <div id="boot" class="status">Python ainda não carregado. O primeiro uso baixa ~12 MB (uma vez por sessão).</div>
+  <button id="bootBtn" class="btn primary" type="button">Carregar o Maestro</button>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="exp">Experimento</button>
+    <button role="tab" aria-selected="false" data-tab="task">Sua tarefa</button>
+    <button role="tab" aria-selected="false" data-tab="pol">Políticas e memória</button>
+  </div>
+
+  <section id="tab-exp">
+    <form class="controls" id="expForm">
+      <label>Cenário<select id="scenario"></select></label>
+      <label>Semente<input id="seed" type="number" min="0" max="1000000" value="0"></label>
+      <label>Tarefas<input id="ntasks" type="number" min="1" max="1500" value=""></label>
+      <fieldset id="strats"><legend>Estratégias</legend></fieldset>
+      <button class="btn primary" id="runExp" type="submit" disabled>Executar experimento</button>
+    </form>
+    <p id="scDesc" class="muted small"></p>
+    <div id="expOut"></div>
+  </section>
+
+  <section id="tab-task" hidden>
+    <form class="controls" id="taskForm">
+      <label>Tipo de tarefa<select id="cat"></select></label>
+      <label style="grid-column: span 2">Entrada<input id="payload" type="text" maxlength="400" value="12 * (3 - 5) + 7"></label>
+      <label>Tarefas de aquecimento<input id="warm" type="number" min="0" max="1000" value="300"></label>
+      <button class="btn primary" id="runTask" type="submit" disabled>Rotear</button>
+    </form>
+    <p class="muted small">Antes da sua tarefa, cada estratégia observa as mesmas tarefas de aquecimento, para que o roteador adaptativo tenha experiência. A resposta de referência vem de um solucionador exato (não simulado).</p>
+    <div id="taskOut"></div>
+  </section>
+
+  <section id="tab-pol" hidden>
+    <p>Treina um roteador, submete-o ao portão de validação, depois submete uma política corrompida de propósito e mostra a rejeição, o rollback, a trilha de auditoria e a verificação de integridade da memória.</p>
+    <button class="btn primary" id="runPol" type="button" disabled>Executar ciclo de políticas</button>
+    <div id="polOut"></div>
+  </section>
+</div></main>
+<footer><div class="wrap">
+  <p>Maestro — Arquitetura Universal de Inteligência Adaptativa · prova de conceito v0.2.0. Todo processamento desta demonstração ocorre no seu navegador (Python via WebAssembly); nenhum dado é enviado a servidores.</p>
+  <p>Especialistas da demonstração são <strong>simulados</strong>. Licença: decisão pendente (todos os direitos reservados).</p>
+</div></footer>
+<script src="assets/app.js"></script>
+<script src="assets/lab.js"></script>
+</body></html>

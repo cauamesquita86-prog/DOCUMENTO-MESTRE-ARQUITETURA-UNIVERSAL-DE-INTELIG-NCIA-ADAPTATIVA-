@@ -1,20 +1,25 @@
 # Hipóteses
 
-Estado: **sustentada** (evidência experimental, no escopo indicado),
-**não sustentada**, **em aberto** (sem experimento ainda).
+Estados possíveis:
 
-| # | Hipótese | Estado | Evidência / próximo experimento |
+* **sustentada**: há evidência experimental, no escopo indicado;
+* **não sustentada**: o experimento não apoiou a hipótese;
+* **em aberto**: ainda não há experimento.
+
+Toda a evidência vem do benchmark v2: 10 sementes, teste de permutação pareado e correção de Holm. Os especialistas são simulados.
+
+| # | Hipótese | Estado | Evidência |
 |---|---|---|---|
-| H1 | Roteamento adaptativo supera regras estáticas quando o desempenho dos especialistas muda ao longo do tempo. | **Sustentada** (ambiente simulado) | Cenário `drift`: +0,049 ± 0,008 de utilidade (pareado, 10 sementes). |
-| H2 | Roteamento adaptativo supera regras estáticas bem configuradas em ambiente estacionário. | **Não sustentada** | `stationary`: −0,004 ± 0,003. Custo de exploração. Esperado teoricamente. |
-| H3 | O custo de exploração do adaptativo é pequeno quando o ambiente é estacionário. | **Sustentada** (simulado) | Perda < 0,5 p.p. de utilidade em `stationary` e `novel`. |
-| H4 | Compartilhamento hierárquico permite lidar com categorias inéditas sem configuração. | **Sustentada apenas para categorias de domínio conhecido**; não diferencia de regras por prefixo. | `novel`: empate com B. Falta testar domínio inédito. |
-| H5 | Um núcleo com múltiplos especialistas é mais eficiente que um modelo único generalista. | **Sustentada no ambiente simulado** — mas o resultado decorre diretamente dos perfis escolhidos. | Requer especialistas reais (Fase 2+). |
-| H6 | O desconto γ é necessário para adaptação a deriva. | **Sustentada** (simulado) | Sensibilidade: γ = 1,0 tem a menor utilidade em `drift` (0,745 vs 0,766). |
-| H7 | O adaptativo recupera falhas melhor que as regras. | **Não sustentada** | `faults`: −0,013 ± 0,007. Ambos reexecutam; o adaptativo explora mais. |
-| H8 | Os resultados se mantêm com especialistas baseados em modelos reais. | Em aberto | Integrar ao menos 2 modelos reais e um conjunto de tarefas público. |
-| H9 | A memória episódica permite reaquecer o roteador sem perda de desempenho. | Em aberto (funcionalidade testada; benefício não medido) | Experimento: frio vs. reaquecido nos primeiros 100 passos. |
-| H10 | Mecanismos causais melhoram decisões em relação a correlações. | Em aberto (Fase 4) | Nenhum componente causal existe ainda. |
-
-Regra do projeto: uma hipótese só muda de estado com um experimento
-reproduzível versionado neste repositório.
+| H1 | O roteamento adaptativo supera as regras estáticas quando o desempenho dos especialistas muda | **Sustentada** | C+ − B: deriva +0,064, gradual +0,041, recuperação +0,016, feedback ruidoso +0,054 (todos p_Holm ≈ 0,02) |
+| H2 | O roteamento adaptativo supera regras bem configuradas num ambiente estável | **Não sustentada** | estacionário −0,004; inédita −0,005 |
+| H3 | O custo de exploração é pequeno num ambiente estável | **Sustentada** | perda < 0,5 p.p. de utilidade |
+| H4 | O compartilhamento hierárquico permite lidar com categorias inéditas | **Sustentada só para categorias de domínio conhecido**; não diferencia das regras por prefixo | cenário `novel` |
+| H5 | Vários especialistas são mais eficientes que um modelo único | **Sustentada no ambiente simulado**; o resultado decorre dos perfis escolhidos | todas as estratégias superam A |
+| H6 | O desconto γ é necessário para se adaptar à deriva | **Sustentada** | γ = 1,0 tem a pior utilidade em `drift` (0,745) |
+| H7 | O adaptativo recupera falhas técnicas melhor que as regras | **Não sustentada** | `faults` −0,012; `outage` −0,006 |
+| H8 | Os resultados se mantêm com modelos reais | Em aberto (**bloqueada**) | sem credenciais |
+| H9 | Reaquecer o roteador a partir da memória melhora o início de uma sessão | **Sustentada** | +0,041 ± 0,015, p = 0,002 |
+| H10 | A detecção explícita de mudança melhora o adaptativo sem custo em ambiente estável | **Sustentada** | C+ − C: +0,015 a +0,018 nos cenários de mudança; 0,000 no estacionário (0 alarmes) |
+| H11 | O adaptativo supera uma cascata com verificador | **Não sustentada em geral** | a cascata é melhor ou igual em deriva, recuperação e feedback ruidoso; pior em estacionário, latência, falhas, inédita, indisponibilidade e orçamento |
+| H12 | A sondagem intervencional distingue degradação real | **Sustentada (escopo mínimo)** | `drift`: 20 de 24 alarmes confirmados, 0 refutados |
+| H13 | Mecanismos causais estruturais melhoram as decisões | Em aberto | não implementados |

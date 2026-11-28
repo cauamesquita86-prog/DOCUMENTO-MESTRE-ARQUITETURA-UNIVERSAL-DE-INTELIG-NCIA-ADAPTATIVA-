@@ -1,125 +1,132 @@
 # Maestro — Núcleo de Coordenação Adaptativa
 
 > Prova de conceito da *Arquitetura Universal de Inteligência Adaptativa*.
-> Princípio orientador: **construir, medir, validar, aperfeiçoar e evoluir.**
+> Princípio orientador: **construir, executar, medir, validar, corrigir e evoluir.**
 
-Maestro é um núcleo coordenador que recebe tarefas, identifica quais
-especialistas são capazes de resolvê-las, escolhe um deles com base em
-desempenho observado, custo e latência, avalia o resultado, aprende com a
-experiência e registra cada decisão para auditoria.
+Maestro é um núcleo que coordena especialistas: modelos, ferramentas e serviços. Para cada tarefa ele:
 
-Esta versão (0.1.0) cobre as **Fases 1 e 2** do [documento-mestre](docs/DOCUMENTO_MESTRE.md)
-e uma primeira parte da Fase 3 (memória persistente e reversibilidade).
-É uma base de engenharia, **não** um sistema de IA de uso geral.
+1. descobre quem é capaz e está disponível;
+2. escolhe um especialista com base no desempenho observado, na incerteza estatística, no custo e na latência;
+3. executa com timeout, circuit breaker e orçamento;
+4. avalia o resultado e aprende com ele;
+5. registra cada decisão numa memória com verificação de integridade.
 
----
+Uma política nova só substitui a estável depois de passar por validação estatística.
 
-## Estado real do projeto
+**Versão 0.2.0.** Demonstração interativa: veja [Implantação](docs/IMPLANTACAO.md). O site executa este código Python no navegador.
 
-A documentação diferencia o que existe do que é intenção (seção 8 do documento-mestre).
-
-| Componente | Implementado | Testado | Demonstrado experimentalmente | Observações |
-|---|:-:|:-:|:-:|---|
-| Interface padronizada de especialistas | ✅ | ✅ | — | `Specialist`, `SimulatedSpecialist`, `FunctionSpecialist` |
-| Registro / remoção / substituição de especialistas | ✅ | ✅ | — | sem reinicializar o núcleo |
-| Roteador A — modelo único | ✅ | ✅ | ✅ | `FixedRouter` |
-| Roteador B — regras estáticas | ✅ | ✅ | ✅ | `RuleBasedRouter` |
-| Roteador C — maestro adaptativo | ✅ | ✅ | ✅ parcial | vence **apenas** sob deriva; ver resultados |
-| Isolamento de falhas e nova tentativa | ✅ | ✅ | ✅ | só exceções disparam nova tentativa por padrão |
-| Limite de orçamento de custo | ✅ | ✅ | — | |
-| Avaliação contínua e métricas | ✅ | ✅ | ✅ | acurácia, custo, latência, p95, erros, recuperação, utilidade |
-| Log de auditoria (JSONL) | ✅ | ✅ | — | cada decisão com os scores de todos os candidatos |
-| Memória episódica persistente (SQLite) | ✅ | ✅ | — | armazenar ≠ aprender; ver [arquitetura](docs/ARQUITETURA.md) |
-| Snapshots de política e *rollback* | ✅ | ✅ | — | validação ainda é manual (`mark_validated`) |
-| Benchmark *Intelligence Routing Challenge* | ✅ | ✅ | ✅ | 4 cenários, 10 sementes, IC 95% |
-| Especialistas baseados em modelos reais (LLMs etc.) | ❌ | — | — | planejado (Fase 2+) |
-| Decomposição de problemas / interpretação de objetivos | ❌ | — | — | planejado |
-| Esquecimento catastrófico (medição) | ❌ | — | — | Fase 3 |
-| Grafos de conhecimento e raciocínio causal | ❌ | — | — | Fase 4 — apenas hipótese |
-| Execução assíncrona / paralela | ❌ | — | — | Fase 5 |
-| Demonstração interativa pública | ❌ | — | — | Fase 6 |
-
-**Importante:** os especialistas atuais são **simulados** — solucionadores
-determinísticos corretos com ruído calibrado (taxa de acerto, falhas, custo,
-latência). Eles servem para medir algoritmos de roteamento sob condições
-controladas e reprodutíveis. Nenhum resultado aqui deve ser lido como
-evidência sobre modelos de IA reais.
+![Página inicial](docs/figures/home.png)
 
 ---
 
-## Resultados atuais (resumo)
+## Estado real (classificação por funcionalidade)
 
-Gerados por `python -m maestro.benchmark --seeds 10 --ablation --out benchmarks/results`.
-Tabelas completas em [`benchmarks/results/RESULTS.md`](benchmarks/results/RESULTS.md).
-Utilidade por tarefa: `U = acerto − 0,05·custo − 0,1·latência`. Média ± IC 95% (10 sementes).
+Legenda das classificações:
 
-| Cenário | A. modelo único | B. regras | C. adaptativo | Oráculo (limite) | C − B (pareado) |
-|---|---|---|---|---|---|
-| estacionário | 0,569 | **0,894** | 0,891 | 0,894 | −0,004 ± 0,003 |
-| deriva (especialista degrada) | 0,559 | 0,718 | **0,766** | 0,803 | **+0,049 ± 0,008** |
-| categoria inédita | 0,573 | **0,893** | 0,889 | 0,893 | −0,004 ± 0,002 |
-| falhas (10%, 2 tentativas) | 0,538 | **0,853** | 0,840 | 0,853 | −0,013 ± 0,007 |
+| Classificação | Significado |
+|---|---|
+| IMPLEMENTADA | O código existe |
+| TESTADA | Há testes automatizados |
+| VALIDADA EXPERIMENTALMENTE | Há benchmark reproduzível com teste estatístico |
+| PARCIAL | Só parte da funcionalidade existe |
+| EXPERIMENTAL | Funciona, mas o escopo é mínimo |
+| PLANEJADA | Ainda não existe |
+| BLOQUEADA | Depende de algo indisponível |
 
-Leitura honesta:
+| Funcionalidade | Classificação |
+|---|---|
+| Núcleo: candidatos, roteamento, execução isolada, avaliação, nova tentativa | TESTADA |
+| Timeout, circuit breaker, orçamento com custo observado, requisitos por tarefa | TESTADA |
+| Verificador de produção separado do gabarito | TESTADA |
+| Roteador adaptativo (Thompson sampling descontado + compartilhamento hierárquico) | VALIDADA EXPERIMENTALMENTE |
+| Detecção de mudança de regime (Page-Hinkley) | VALIDADA EXPERIMENTALMENTE |
+| Reaquecimento do roteador a partir da memória (H9) | VALIDADA EXPERIMENTALMENTE |
+| Memória SQLite v2: migração, cadeia de hash, namespaces, backup, expiração, concorrência | TESTADA |
+| Portão de validação de políticas e rollback | TESTADA |
+| Base de conhecimento epistêmica e diagnóstico intervencional de alarmes | EXPERIMENTAL |
+| Ferramentas exatas (`ToolSpecialist`) | TESTADA |
+| Adaptadores OpenAI-compatível e Anthropic | TESTADA (contra servidor local) |
+| Uso de modelos reais | BLOQUEADA (sem credenciais neste ambiente) |
+| Comparação com cascata estilo FrugalGPT | PARCIAL (inspirada, não a original) |
+| Comparação com RouteLLM | PLANEJADA |
+| Decomposição de objetivos em subtarefas | PLANEJADA |
+| Grafos causais estruturais e inferência probabilística | PLANEJADA |
+| Isolamento por processo/sandbox | PLANEJADA |
+| Site com laboratório executando o código real | TESTADA (Chromium, celular, CSP de produção) |
 
-* O roteador por regras foi configurado com o **melhor mapeamento verdadeiro inicial**.
-  Quando o mundo não muda, ele é ótimo por construção, e o adaptativo paga um
-  pequeno custo de exploração (estatisticamente significativo, mas pequeno).
-* Quando um especialista degrada, as regras continuam enviando tarefas a ele;
-  o adaptativo detecta e redireciona, recuperando ~56% da distância entre as regras e o oráculo.
-* No cenário de categoria inédita, regras por prefixo de domínio já resolvem;
-  o compartilhamento hierárquico do adaptativo apenas empata.
-* Ambas as estratégias multi-especialista superam amplamente o modelo único
-  generalista neste ambiente, principalmente por custo.
+**Os especialistas do benchmark e da demonstração são simulados**: solucionadores exatos que injetam erros de propósito. Os números abaixo medem algoritmos de roteamento sob condições controladas. Eles não medem modelos de IA reais.
 
-Ou seja: **a hipótese "o maestro adaptativo é melhor" não está comprovada em
-geral**. O que os dados sustentam, neste ambiente simulado, é: *roteamento
-adaptativo supera regras estáticas quando o desempenho dos especialistas muda
-ao longo do tempo, e custa pouco quando não muda.*
+---
+
+## Resultados (10 sementes, IC 95%, teste de permutação + Holm)
+
+Utilidade por tarefa: `U = acerto − 0,05·custo − 0,1·latência`. Tabelas completas em [`benchmarks/results/RESULTS.md`](benchmarks/results/RESULTS.md).
+
+| Cenário | A. modelo único | B. regras | C. adaptativo | C+ adaptativo com detecção | Cascata | Oráculo |
+|---|---|---|---|---|---|---|
+| estacionário | 0,569 | **0,894** | 0,891 | 0,891 | 0,867 | 0,894 |
+| deriva abrupta | 0,559 | 0,718 | 0,766 | 0,782 | **0,788** | 0,803 |
+| deriva gradual | 0,567 | 0,765 | 0,790 | **0,805** | **0,805** | 0,817 |
+| queda e recuperação | 0,564 | 0,803 | 0,802 | 0,820 | **0,824** | 0,849 |
+| mudança de preço | 0,566 | **0,800** | 0,799 | 0,799 | **0,800** | 0,804 |
+| mudança de latência | 0,570 | 0,840 | **0,844** | **0,844** | 0,817 | 0,852 |
+| indisponibilidade | 0,566 | **0,869** | 0,866 | 0,864 | 0,845 | 0,869 |
+| categoria inédita | 0,573 | **0,893** | 0,889 | 0,889 | 0,864 | 0,893 |
+| falhas técnicas 10% | 0,538 | **0,853** | 0,840 | 0,841 | 0,816 | 0,853 |
+| orçamento limitado | 0,139 | **0,698** | 0,676 | 0,676 | 0,444 | 0,698 |
+| feedback ruidoso | 0,565 | 0,722 | 0,761 | 0,776 | **0,789** | 0,810 |
+
+### C+ (adaptativo com detecção) contra B (regras), diferença pareada na utilidade geral
+
+| Resultado | Cenários (diferença; p ajustado por Holm) |
+|---|---|
+| **Vence** | deriva abrupta (+0,064; 0,02), deriva gradual (+0,041; 0,02), feedback ruidoso (+0,054; 0,02), recuperação (+0,016; 0,02) |
+| **Perde, pouco mas de forma significativa** | estacionário (−0,004), inédita (−0,005), indisponibilidade (−0,006), falhas (−0,012), orçamento (−0,022) |
+| **Sem diferença** | preço, latência |
+
+### Leitura honesta
+
+* As regras partem do **melhor mapeamento verdadeiro inicial**. Num mundo que não muda, elas são ótimas por construção, e o adaptativo paga pela exploração.
+* A vantagem do adaptativo é real e específica: **reagir quando o desempenho dos especialistas muda**. A detecção de mudança reforça essa vantagem de forma significativa (+0,015 a +0,018 em deriva, recuperação e feedback ruidoso).
+* **A cascata estilo FrugalGPT empata ou supera o C+ em deriva, recuperação e feedback ruidoso.** Ela paga por um verificador (90% de acerto, custo 0,1) e escala quando ele rejeita a resposta. Em compensação, perde nos cenários estacionário, de latência, de indisponibilidade, de categoria inédita, de falhas e de orçamento (−0,23 no orçamento).
+* **H9 sustentada.** Um roteador reaquecido a partir da memória episódica rende +0,041 ± 0,015 de utilidade nas primeiras 100 tarefas (p = 0,002). Aqui a memória muda o comportamento de forma mensurável.
+* **Diagnóstico intervencional.** Dos 24 alarmes de queda no cenário de deriva, 20 foram confirmados por sondagem controlada, 0 refutados e 4 ficaram indecisos. O cenário estacionário teve 0 alarmes.
+
+Conclusão: **não há vantagem geral demonstrada.** Há vantagem demonstrada, em ambiente simulado, sob mudança de desempenho. E há uma alternativa conhecida, a cascata com verificador, que compete de perto nesse mesmo regime.
 
 ---
 
 ## Instalação e uso
 
-Requer Python ≥ 3.10. Sem dependências de execução.
-
 ```bash
 pip install -e ".[dev]"
-pytest                                   # testes automatizados
-python -m maestro.benchmark --seeds 10 --ablation --out benchmarks/results
+pytest                                                           # 98 testes (+2 de navegador opcionais)
+python -m maestro.benchmark --seeds 10 --extras --out benchmarks/results
+python scripts/build_site.py && python scripts/serve_site.py      # site local
 ```
 
-Exemplo mínimo:
-
-```python
-from maestro import AdaptiveRouter, Coordinator, ExperienceStore, FunctionSpecialist, Task
-
-especialistas = [
-    FunctionSpecialist("soma", ("math",), lambda t: sum(t.payload), cost=0.5),
-    FunctionSpecialist("geral", ("*",), lambda t: sum(t.payload), cost=3.0),
-]
-with ExperienceStore("memoria.sqlite3") as memoria:
-    maestro = Coordinator(especialistas, AdaptiveRouter(), memory=memoria, max_attempts=2)
-    resultado = maestro.run(Task("t1", "math.sum", [1, 2, 3], expected=6))
-    print(resultado.specialist, resultado.success, resultado.cost)
-    memoria.save_snapshot(maestro.router, note="após primeira execução")
-```
-
----
+Exemplos de API, incluindo modelos de linguagem: [docs/API.md](docs/API.md).
 
 ## Documentação
 
-* [Documento-mestre](docs/DOCUMENTO_MESTRE.md) — visão, pilares e diretrizes.
-* [Arquitetura](docs/ARQUITETURA.md) — componentes, fluxo de execução, mapeamento para os 5 pilares.
-* [Modelos matemáticos](docs/MODELOS_MATEMATICOS.md) — função de seleção, desconto, compartilhamento hierárquico, métricas.
-* [Metodologia do benchmark](docs/BENCHMARK.md) — cenários, controles, limitações.
-* [Hipóteses](docs/HIPOTESES.md) — o que está comprovado, refutado ou em aberto.
-* [Trabalhos relacionados](docs/TRABALHOS_RELACIONADOS.md) — o que já existe e onde pode estar a contribuição.
-* [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Segurança](SECURITY.md) · [Contribuindo](CONTRIBUTING.md)
+* [Documento-mestre](docs/DOCUMENTO_MESTRE.md)
+* [Auditoria técnica](docs/AUDITORIA.md)
+* [Arquitetura](docs/ARQUITETURA.md)
+* [API e instalação](docs/API.md)
+* [Modelos matemáticos](docs/MODELOS_MATEMATICOS.md)
+* [Metodologia do benchmark](docs/BENCHMARK.md)
+* [Hipóteses](docs/HIPOTESES.md)
+* [Trabalhos relacionados](docs/TRABALHOS_RELACIONADOS.md)
+* [Implantação](docs/IMPLANTACAO.md)
+* [Segurança](SECURITY.md)
+* [Roadmap](ROADMAP.md)
+* [Changelog](CHANGELOG.md)
+* [Contribuindo](CONTRIBUTING.md)
+
+## Sobre
+
+O Maestro é uma das iniciativas de pesquisa e desenvolvimento tecnológico de uma organização que mantém outros projetos em andamento, não descritos aqui.
 
 ## Licença
 
-**Ainda não definida.** O documento-mestre pede que a licença seja escolhida
-conscientemente, considerando a futura exploração comercial. As opções e
-suas consequências estão em [docs/LICENCA.md](docs/LICENCA.md). Até a decisão,
-todos os direitos estão reservados ao autor.
+**Decisão pendente.** As opções estão em [docs/LICENCA.md](docs/LICENCA.md). Até a decisão, todos os direitos estão reservados ao autor.

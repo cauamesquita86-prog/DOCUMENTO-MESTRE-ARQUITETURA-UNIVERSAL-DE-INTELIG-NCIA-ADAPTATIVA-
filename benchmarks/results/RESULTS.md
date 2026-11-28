@@ -1,10 +1,78 @@
-# Resultados — The Intelligence Routing Challenge
+# Resultados — The Intelligence Routing Challenge (v2)
 
-Gerado automaticamente por `python -m maestro.benchmark` (maestro 0.1.0, Python 3.13.18, 10 sementes: 0..9).
+Gerado automaticamente por `python -m maestro.benchmark` (maestro 0.2.0, Python 3.13.18, 10 sementes: 0..9).
 
 Valores: média ± meia-largura do IC 95% (t de Student) entre sementes. Utilidade = acurácia − 0.05·custo − 0.1·latência.
 
-**Atenção:** os especialistas são simulados (solucionadores corretos + ruído calibrado). Estes números medem algoritmos de roteamento sob condições controladas, não a inteligência de modelos reais.
+**Atenção:** especialistas e verificador são SIMULADOS (solucionadores corretos + ruído calibrado). Estes números medem algoritmos de roteamento sob condições controladas, não a inteligência de modelos reais.
+
+## Testes estatísticos (utilidade geral, pareado por semente)
+
+Teste de permutação exato (inversão de sinais) e correção de Holm dentro de cada família de comparação.
+
+### adaptive_vs_rule_based
+
+| cenário | diferença média | IC 95% | p | p (Holm) | significativo |
+|---|---|---|---|---|---|
+| stationary | -0.0036 | ±0.0028 | 0.0137 | 0.0547 | não |
+| drift | +0.0488 | ±0.0084 | 0.0020 | 0.0215 | sim |
+| drift_gradual | +0.0254 | ±0.0062 | 0.0020 | 0.0215 | sim |
+| recovery | -0.0015 | ±0.0131 | 0.8320 | 1.0000 | não |
+| cost_shift | -0.0006 | ±0.0045 | 0.7461 | 1.0000 | não |
+| latency_shift | +0.0036 | ±0.0037 | 0.0566 | 0.1699 | não |
+| outage | -0.0033 | ±0.0013 | 0.0039 | 0.0215 | sim |
+| novel | -0.0045 | ±0.0016 | 0.0020 | 0.0215 | sim |
+| faults | -0.0128 | ±0.0073 | 0.0020 | 0.0215 | sim |
+| budget | -0.0220 | ±0.0123 | 0.0020 | 0.0215 | sim |
+| noisy_feedback | +0.0386 | ±0.0085 | 0.0020 | 0.0215 | sim |
+
+### adaptive_cd_vs_rule_based
+
+| cenário | diferença média | IC 95% | p | p (Holm) | significativo |
+|---|---|---|---|---|---|
+| stationary | -0.0036 | ±0.0028 | 0.0137 | 0.0410 | sim |
+| drift | +0.0644 | ±0.0093 | 0.0020 | 0.0215 | sim |
+| drift_gradual | +0.0406 | ±0.0081 | 0.0020 | 0.0215 | sim |
+| recovery | +0.0163 | ±0.0082 | 0.0020 | 0.0215 | sim |
+| cost_shift | -0.0007 | ±0.0045 | 0.7402 | 0.7402 | não |
+| latency_shift | +0.0036 | ±0.0037 | 0.0547 | 0.1094 | não |
+| outage | -0.0057 | ±0.0031 | 0.0039 | 0.0215 | sim |
+| novel | -0.0045 | ±0.0016 | 0.0020 | 0.0215 | sim |
+| faults | -0.0121 | ±0.0074 | 0.0020 | 0.0215 | sim |
+| budget | -0.0220 | ±0.0123 | 0.0020 | 0.0215 | sim |
+| noisy_feedback | +0.0539 | ±0.0063 | 0.0020 | 0.0215 | sim |
+
+### adaptive_cd_vs_adaptive
+
+| cenário | diferença média | IC 95% | p | p (Holm) | significativo |
+|---|---|---|---|---|---|
+| stationary | +0.0000 | ±0.0000 | 1.0000 | 1.0000 | não |
+| drift | +0.0155 | ±0.0078 | 0.0059 | 0.0469 | sim |
+| drift_gradual | +0.0152 | ±0.0077 | 0.0039 | 0.0391 | sim |
+| recovery | +0.0177 | ±0.0127 | 0.0020 | 0.0215 | sim |
+| cost_shift | -0.0000 | ±0.0001 | 1.0000 | 1.0000 | não |
+| latency_shift | -0.0000 | ±0.0001 | 1.0000 | 1.0000 | não |
+| outage | -0.0024 | ±0.0021 | 0.0195 | 0.1367 | não |
+| novel | +0.0000 | ±0.0000 | 1.0000 | 1.0000 | não |
+| faults | +0.0007 | ±0.0020 | 0.6250 | 1.0000 | não |
+| budget | +0.0000 | ±0.0000 | 1.0000 | 1.0000 | não |
+| noisy_feedback | +0.0153 | ±0.0087 | 0.0039 | 0.0391 | sim |
+
+### adaptive_cd_vs_cascade
+
+| cenário | diferença média | IC 95% | p | p (Holm) | significativo |
+|---|---|---|---|---|---|
+| stationary | +0.0234 | ±0.0063 | 0.0020 | 0.0215 | sim |
+| drift | -0.0062 | ±0.0078 | 0.1113 | 0.4453 | não |
+| drift_gradual | +0.0002 | ±0.0105 | 0.9805 | 1.0000 | não |
+| recovery | -0.0045 | ±0.0088 | 0.2715 | 0.8145 | não |
+| cost_shift | -0.0011 | ±0.0082 | 0.7578 | 1.0000 | não |
+| latency_shift | +0.0265 | ±0.0057 | 0.0020 | 0.0215 | sim |
+| outage | +0.0185 | ±0.0034 | 0.0020 | 0.0215 | sim |
+| novel | +0.0246 | ±0.0077 | 0.0020 | 0.0215 | sim |
+| faults | +0.0246 | ±0.0126 | 0.0078 | 0.0391 | sim |
+| budget | +0.2318 | ±0.0220 | 0.0020 | 0.0215 | sim |
+| noisy_feedback | -0.0135 | ±0.0059 | 0.0039 | 0.0234 | sim |
 
 ## Cenário `stationary`
 
@@ -12,56 +80,250 @@ Distribuição fixa de tarefas; perfis dos especialistas não mudam.
 
 ### overall
 
-| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | routing_overhead_us |
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
 |---|---|---|---|---|---|---|
-| single_model | 0.802 ± 0.010 | 3.000 ± 0.000 | 0.821 ± 0.005 | 0.569 ± 0.011 | 0.000 ± 0.000 | 0.4 ± 0.1 |
-| rule_based | 0.962 ± 0.007 | 0.959 ± 0.002 | 0.196 ± 0.002 | 0.894 ± 0.007 | 0.000 ± 0.000 | 0.8 ± 0.1 |
-| adaptive | 0.961 ± 0.007 | 0.991 ± 0.014 | 0.206 ± 0.004 | 0.891 ± 0.007 | 0.000 ± 0.000 | 8.1 ± 0.6 |
-| oracle | 0.962 ± 0.007 | 0.959 ± 0.002 | 0.196 ± 0.002 | 0.894 ± 0.007 | 0.000 ± 0.000 | 1.4 ± 0.1 |
+| single_model | 0.802 ± 0.010 | 3.000 ± 0.000 | 0.821 ± 0.005 | 0.569 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.962 ± 0.007 | 0.959 ± 0.002 | 0.196 ± 0.002 | 0.894 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.961 ± 0.007 | 0.991 ± 0.014 | 0.206 ± 0.004 | 0.891 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.961 ± 0.007 | 0.991 ± 0.014 | 0.206 ± 0.004 | 0.891 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.970 ± 0.006 | 1.449 ± 0.026 | 0.301 ± 0.005 | 0.867 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.962 ± 0.007 | 0.959 ± 0.002 | 0.196 ± 0.002 | 0.894 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
 
-Diferença pareada (adaptive − rule_based), geral: accuracy -0.001 ± 0.002, cost_per_task 0.032 ± 0.015, mean_latency 0.010 ± 0.005, utility -0.004 ± 0.003
+Eventos médios por execução — 
 
 ## Cenário `drift`
 
-No passo 300 o text_expert sofre regressão (acerto 0.95 -> 0.30).
+Mudança abrupta: no passo 300 o text_expert cai de 0,95 para 0,30 de acerto.
 
 ### overall
 
-| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | routing_overhead_us |
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
 |---|---|---|---|---|---|---|
-| single_model | 0.792 ± 0.007 | 3.000 ± 0.000 | 0.825 ± 0.004 | 0.559 ± 0.007 | 0.000 ± 0.000 | 0.4 ± 0.0 |
-| rule_based | 0.785 ± 0.009 | 0.960 ± 0.002 | 0.197 ± 0.002 | 0.718 ± 0.009 | 0.000 ± 0.000 | 0.6 ± 0.0 |
-| adaptive | 0.861 ± 0.011 | 1.295 ± 0.032 | 0.300 ± 0.011 | 0.766 ± 0.010 | 0.000 ± 0.000 | 6.1 ± 0.1 |
-| oracle | 0.914 ± 0.006 | 1.490 ± 0.018 | 0.361 ± 0.007 | 0.803 ± 0.007 | 0.000 ± 0.000 | 1.6 ± 0.3 |
+| single_model | 0.792 ± 0.007 | 3.000 ± 0.000 | 0.825 ± 0.004 | 0.559 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.785 ± 0.009 | 0.960 ± 0.002 | 0.197 ± 0.002 | 0.718 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.861 ± 0.011 | 1.295 ± 0.032 | 0.300 ± 0.011 | 0.766 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.885 ± 0.010 | 1.391 ± 0.027 | 0.330 ± 0.009 | 0.782 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.925 ± 0.006 | 1.891 ± 0.030 | 0.418 ± 0.009 | 0.788 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.914 ± 0.006 | 1.490 ± 0.018 | 0.361 ± 0.007 | 0.803 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
 
-### pre_drift
+### window
 
-| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | routing_overhead_us |
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
 |---|---|---|---|---|---|---|
-| single_model | 0.793 ± 0.013 | 3.000 ± 0.000 | 0.824 ± 0.005 | 0.560 ± 0.014 | 0.000 ± 0.000 | 0.4 ± 0.0 |
-| rule_based | 0.960 ± 0.006 | 0.960 ± 0.003 | 0.197 ± 0.002 | 0.893 ± 0.006 | 0.000 ± 0.000 | 0.6 ± 0.0 |
-| adaptive | 0.956 ± 0.007 | 0.995 ± 0.019 | 0.207 ± 0.006 | 0.886 ± 0.008 | 0.000 ± 0.000 | 6.0 ± 0.1 |
-| oracle | 0.960 ± 0.006 | 0.960 ± 0.003 | 0.197 ± 0.002 | 0.893 ± 0.006 | 0.000 ± 0.000 | 1.6 ± 0.3 |
+| single_model | 0.791 ± 0.008 | 3.000 ± 0.000 | 0.825 ± 0.006 | 0.558 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.698 ± 0.012 | 0.961 ± 0.002 | 0.197 ± 0.002 | 0.630 ± 0.012 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.814 ± 0.014 | 1.445 ± 0.047 | 0.346 ± 0.016 | 0.707 ± 0.012 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.849 ± 0.013 | 1.589 ± 0.043 | 0.391 ± 0.015 | 0.730 ± 0.012 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.901 ± 0.010 | 2.112 ± 0.045 | 0.476 ± 0.012 | 0.747 ± 0.012 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.890 ± 0.008 | 1.756 ± 0.026 | 0.443 ± 0.010 | 0.758 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
 
-### post_drift
+### window_affected
 
-| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | routing_overhead_us |
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
 |---|---|---|---|---|---|---|
-| single_model | 0.791 ± 0.008 | 3.000 ± 0.000 | 0.825 ± 0.006 | 0.558 ± 0.008 | 0.000 ± 0.000 | 0.4 ± 0.0 |
-| rule_based | 0.698 ± 0.012 | 0.961 ± 0.002 | 0.197 ± 0.002 | 0.630 ± 0.012 | 0.000 ± 0.000 | 0.6 ± 0.0 |
-| adaptive | 0.814 ± 0.014 | 1.445 ± 0.047 | 0.346 ± 0.016 | 0.707 ± 0.012 | 0.000 ± 0.000 | 6.2 ± 0.1 |
-| oracle | 0.890 ± 0.008 | 1.756 ± 0.026 | 0.443 ± 0.010 | 0.758 ± 0.009 | 0.000 ± 0.000 | 1.6 ± 0.3 |
+| single_model | 0.779 ± 0.015 | 3.000 ± 0.000 | 0.825 ± 0.012 | 0.546 ± 0.015 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.294 ± 0.020 | 1.000 ± 0.000 | 0.206 ± 0.004 | 0.224 ± 0.020 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.586 ± 0.028 | 2.220 ± 0.118 | 0.581 ± 0.038 | 0.417 ± 0.019 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.675 ± 0.028 | 2.581 ± 0.109 | 0.695 ± 0.036 | 0.476 ± 0.021 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.787 ± 0.022 | 3.122 ± 0.057 | 0.743 ± 0.014 | 0.557 ± 0.022 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.779 ± 0.015 | 3.000 ± 0.000 | 0.825 ± 0.012 | 0.546 ± 0.015 | 0.000 ± 0.000 | 0.000 ± 0.000 |
 
-### post_drift_affected
+Eventos médios por execução — adaptive_cd: mudanças de regime 2.8, circuitos abertos 0.0
 
-| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | routing_overhead_us |
+## Cenário `drift_gradual`
+
+Mudança gradual: o text_expert cai linearmente de 0,95 para 0,30 entre os passos 300 e 600.
+
+### overall
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
 |---|---|---|---|---|---|---|
-| single_model | 0.779 ± 0.015 | 3.000 ± 0.000 | 0.825 ± 0.012 | 0.546 ± 0.015 | 0.000 ± 0.000 | 0.3 ± 0.0 |
-| rule_based | 0.294 ± 0.020 | 1.000 ± 0.000 | 0.206 ± 0.004 | 0.224 ± 0.020 | 0.000 ± 0.000 | 0.6 ± 0.0 |
-| adaptive | 0.586 ± 0.028 | 2.220 ± 0.118 | 0.581 ± 0.038 | 0.417 ± 0.019 | 0.000 ± 0.000 | 6.2 ± 0.1 |
-| oracle | 0.779 ± 0.015 | 3.000 ± 0.000 | 0.825 ± 0.012 | 0.546 ± 0.015 | 0.000 ± 0.000 | 1.6 ± 0.3 |
+| single_model | 0.799 ± 0.009 | 3.000 ± 0.000 | 0.824 ± 0.005 | 0.567 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.832 ± 0.008 | 0.961 ± 0.001 | 0.195 ± 0.002 | 0.765 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.874 ± 0.009 | 1.163 ± 0.024 | 0.258 ± 0.008 | 0.790 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.897 ± 0.008 | 1.259 ± 0.023 | 0.289 ± 0.008 | 0.805 ± 0.006 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.934 ± 0.007 | 1.799 ± 0.028 | 0.392 ± 0.008 | 0.805 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.918 ± 0.006 | 1.371 ± 0.017 | 0.324 ± 0.005 | 0.817 ± 0.006 | 0.000 ± 0.000 | 0.000 ± 0.000 |
 
-Diferença pareada (adaptive − rule_based), geral: accuracy 0.076 ± 0.010, cost_per_task 0.335 ± 0.030, mean_latency 0.103 ± 0.010, utility 0.049 ± 0.008
+### window
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.794 ± 0.010 | 3.000 ± 0.000 | 0.823 ± 0.004 | 0.562 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.766 ± 0.009 | 0.961 ± 0.001 | 0.196 ± 0.001 | 0.699 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.831 ± 0.012 | 1.244 ± 0.039 | 0.284 ± 0.012 | 0.740 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.865 ± 0.011 | 1.389 ± 0.041 | 0.330 ± 0.014 | 0.763 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.916 ± 0.007 | 1.972 ± 0.032 | 0.439 ± 0.010 | 0.774 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.895 ± 0.008 | 1.576 ± 0.026 | 0.389 ± 0.007 | 0.778 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window_affected
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.782 ± 0.018 | 3.000 ± 0.000 | 0.829 ± 0.012 | 0.549 ± 0.018 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.464 ± 0.021 | 1.000 ± 0.000 | 0.206 ± 0.002 | 0.394 ± 0.021 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.624 ± 0.023 | 1.701 ± 0.099 | 0.423 ± 0.031 | 0.497 ± 0.019 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.710 ± 0.029 | 2.062 ± 0.104 | 0.538 ± 0.034 | 0.553 ± 0.024 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.837 ± 0.017 | 2.765 ± 0.059 | 0.649 ± 0.019 | 0.634 ± 0.021 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.785 ± 0.015 | 2.526 ± 0.035 | 0.684 ± 0.010 | 0.590 ± 0.015 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+Eventos médios por execução — adaptive_cd: mudanças de regime 2.8, circuitos abertos 0.0
+
+## Cenário `recovery`
+
+O text_expert cai para 0,30 no passo 300 e se recupera para 0,95 no passo 600.
+
+### overall
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.796 ± 0.007 | 3.000 ± 0.000 | 0.821 ± 0.006 | 0.564 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.871 ± 0.007 | 0.961 ± 0.002 | 0.197 ± 0.001 | 0.803 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.889 ± 0.012 | 1.197 ± 0.040 | 0.269 ± 0.013 | 0.802 ± 0.015 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.910 ± 0.006 | 1.245 ± 0.025 | 0.283 ± 0.008 | 0.820 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.945 ± 0.006 | 1.686 ± 0.023 | 0.362 ± 0.006 | 0.824 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.938 ± 0.006 | 1.228 ± 0.012 | 0.279 ± 0.003 | 0.849 ± 0.006 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.808 ± 0.011 | 3.000 ± 0.000 | 0.820 ± 0.011 | 0.576 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.961 ± 0.007 | 0.961 ± 0.003 | 0.197 ± 0.003 | 0.893 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.934 ± 0.015 | 1.287 ± 0.144 | 0.296 ± 0.046 | 0.840 ± 0.025 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.941 ± 0.012 | 1.209 ± 0.080 | 0.272 ± 0.024 | 0.854 ± 0.017 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.968 ± 0.008 | 1.478 ± 0.033 | 0.309 ± 0.008 | 0.863 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.961 ± 0.007 | 0.961 ± 0.003 | 0.197 ± 0.003 | 0.893 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window_affected
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.804 ± 0.023 | 3.000 ± 0.000 | 0.824 ± 0.015 | 0.571 ± 0.023 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.951 ± 0.011 | 1.000 ± 0.000 | 0.207 ± 0.003 | 0.880 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.885 ± 0.023 | 1.781 ± 0.317 | 0.443 ± 0.102 | 0.752 ± 0.046 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.903 ± 0.024 | 1.597 ± 0.192 | 0.389 ± 0.060 | 0.784 ± 0.039 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.969 ± 0.009 | 1.554 ± 0.068 | 0.327 ± 0.016 | 0.858 ± 0.013 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.951 ± 0.011 | 1.000 ± 0.000 | 0.207 ± 0.003 | 0.880 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+Eventos médios por execução — adaptive_cd: mudanças de regime 4.1, circuitos abertos 0.0
+
+## Cenário `cost_shift`
+
+Mudança de preço: no passo 300 o custo do math_expert sobe de 1 para 8.
+
+### overall
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.799 ± 0.008 | 3.000 ± 0.000 | 0.826 ± 0.005 | 0.566 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.961 ± 0.005 | 2.835 ± 0.061 | 0.196 ± 0.001 | 0.800 ± 0.005 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.939 ± 0.006 | 2.240 ± 0.140 | 0.275 ± 0.016 | 0.799 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.939 ± 0.006 | 2.241 ± 0.140 | 0.275 ± 0.016 | 0.799 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.969 ± 0.002 | 2.450 ± 0.035 | 0.458 ± 0.009 | 0.800 ± 0.003 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.915 ± 0.009 | 1.497 ± 0.017 | 0.364 ± 0.005 | 0.804 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.797 ± 0.012 | 3.000 ± 0.000 | 0.827 ± 0.004 | 0.564 ± 0.012 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.961 ± 0.005 | 3.772 ± 0.092 | 0.196 ± 0.001 | 0.753 ± 0.006 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.928 ± 0.007 | 2.862 ± 0.208 | 0.310 ± 0.024 | 0.754 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.928 ± 0.007 | 2.862 ± 0.207 | 0.310 ± 0.024 | 0.754 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.967 ± 0.006 | 2.942 ± 0.046 | 0.535 ± 0.008 | 0.766 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.892 ± 0.011 | 1.764 ± 0.027 | 0.447 ± 0.007 | 0.759 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window_affected
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.798 ± 0.023 | 3.000 ± 0.000 | 0.832 ± 0.008 | 0.565 ± 0.023 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.970 ± 0.009 | 8.000 ± 0.000 | 0.206 ± 0.002 | 0.550 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.889 ± 0.017 | 5.729 ± 0.471 | 0.489 ± 0.060 | 0.554 ± 0.016 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.889 ± 0.017 | 5.731 ± 0.470 | 0.489 ± 0.060 | 0.554 ± 0.017 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.967 ± 0.008 | 5.148 ± 0.109 | 0.884 ± 0.009 | 0.621 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.798 ± 0.023 | 3.000 ± 0.000 | 0.832 ± 0.008 | 0.565 ± 0.023 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+Eventos médios por execução — adaptive_cd: mudanças de regime 0.1, circuitos abertos 0.0
+
+## Cenário `latency_shift`
+
+No passo 300 a latência do logic_expert sobe de 0,15 s para 4 s.
+
+### overall
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.803 ± 0.010 | 3.000 ± 0.000 | 0.824 ± 0.006 | 0.570 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.960 ± 0.004 | 0.961 ± 0.002 | 0.715 ± 0.034 | 0.840 ± 0.005 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.947 ± 0.004 | 1.152 ± 0.054 | 0.455 ± 0.080 | 0.844 ± 0.005 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.947 ± 0.004 | 1.151 ± 0.054 | 0.456 ± 0.080 | 0.844 ± 0.005 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.973 ± 0.005 | 1.466 ± 0.034 | 0.824 ± 0.039 | 0.817 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.942 ± 0.003 | 1.248 ± 0.015 | 0.282 ± 0.004 | 0.852 ± 0.003 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.803 ± 0.009 | 3.000 ± 0.000 | 0.822 ± 0.008 | 0.571 ± 0.009 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.962 ± 0.006 | 0.961 ± 0.002 | 0.975 ± 0.051 | 0.816 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.945 ± 0.005 | 1.225 ± 0.079 | 0.577 ± 0.121 | 0.826 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.945 ± 0.005 | 1.224 ± 0.079 | 0.578 ± 0.120 | 0.826 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.973 ± 0.006 | 1.463 ± 0.041 | 1.081 ± 0.054 | 0.792 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.935 ± 0.006 | 1.390 ± 0.022 | 0.324 ± 0.006 | 0.833 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window_affected
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.824 ± 0.022 | 3.000 ± 0.000 | 0.813 ± 0.014 | 0.592 ± 0.023 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.957 ± 0.012 | 0.800 ± 0.000 | 4.141 ± 0.061 | 0.503 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.871 ± 0.024 | 2.149 ± 0.394 | 2.109 ± 0.611 | 0.553 ± 0.027 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.871 ± 0.024 | 2.142 ± 0.392 | 2.115 ± 0.610 | 0.553 ± 0.027 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.962 ± 0.015 | 1.315 ± 0.092 | 4.254 ± 0.064 | 0.471 ± 0.015 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.824 ± 0.022 | 3.000 ± 0.000 | 0.813 ± 0.014 | 0.592 ± 0.023 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+Eventos médios por execução — adaptive_cd: mudanças de regime 0.4, circuitos abertos 0.0
+
+## Cenário `outage`
+
+Indisponibilidade: o math_expert falha em 100% das chamadas entre os passos 300 e 450; até 2 tentativas.
+
+### overall
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.799 ± 0.013 | 3.000 ± 0.000 | 0.827 ± 0.006 | 0.566 ± 0.013 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.949 ± 0.006 | 1.116 ± 0.010 | 0.243 ± 0.004 | 0.869 ± 0.006 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.948 ± 0.006 | 1.137 ± 0.013 | 0.249 ± 0.005 | 0.866 ± 0.006 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.947 ± 0.005 | 1.150 ± 0.017 | 0.253 ± 0.006 | 0.864 ± 0.005 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.963 ± 0.004 | 1.641 ± 0.027 | 0.357 ± 0.009 | 0.845 ± 0.005 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.949 ± 0.006 | 1.116 ± 0.010 | 0.243 ± 0.004 | 0.869 ± 0.006 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.791 ± 0.026 | 3.000 ± 0.000 | 0.829 ± 0.014 | 0.558 ± 0.025 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.896 ± 0.018 | 1.830 ± 0.054 | 0.459 ± 0.021 | 0.759 ± 0.020 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.896 ± 0.018 | 1.830 ± 0.054 | 0.459 ± 0.022 | 0.759 ± 0.020 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.895 ± 0.016 | 1.827 ± 0.052 | 0.460 ± 0.021 | 0.758 ± 0.018 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.941 ± 0.010 | 2.453 ± 0.080 | 0.599 ± 0.021 | 0.758 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.896 ± 0.018 | 1.830 ± 0.054 | 0.459 ± 0.021 | 0.759 ± 0.020 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window_affected
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.794 ± 0.038 | 3.000 ± 0.000 | 0.836 ± 0.024 | 0.560 ± 0.037 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.798 ± 0.032 | 3.185 ± 0.013 | 0.866 ± 0.023 | 0.552 ± 0.031 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.798 ± 0.031 | 3.185 ± 0.013 | 0.867 ± 0.023 | 0.552 ± 0.030 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.796 ± 0.027 | 3.179 ± 0.016 | 0.870 ± 0.021 | 0.550 ± 0.027 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.891 ± 0.028 | 3.984 ± 0.105 | 1.055 ± 0.019 | 0.587 ± 0.028 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.798 ± 0.032 | 3.185 ± 0.013 | 0.866 ± 0.023 | 0.552 ± 0.031 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+Eventos médios por execução — rule_based: mudanças de regime 0.0, circuitos abertos 7.0; adaptive: mudanças de regime 0.0, circuitos abertos 7.0; adaptive_cd: mudanças de regime 2.1, circuitos abertos 6.6; cascade: mudanças de regime 0.0, circuitos abertos 7.0; oracle: mudanças de regime 0.0, circuitos abertos 7.0
 
 ## Cenário `novel`
 
@@ -69,42 +331,102 @@ A partir do passo 400 surge uma categoria inédita (text.vowels).
 
 ### overall
 
-| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | routing_overhead_us |
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
 |---|---|---|---|---|---|---|
-| single_model | 0.806 ± 0.013 | 3.000 ± 0.000 | 0.826 ± 0.004 | 0.573 ± 0.013 | 0.000 ± 0.000 | 0.4 ± 0.0 |
-| rule_based | 0.961 ± 0.007 | 0.961 ± 0.002 | 0.195 ± 0.001 | 0.893 ± 0.007 | 0.000 ± 0.000 | 0.8 ± 0.1 |
-| adaptive | 0.958 ± 0.007 | 0.985 ± 0.010 | 0.203 ± 0.003 | 0.889 ± 0.007 | 0.000 ± 0.000 | 9.4 ± 1.1 |
-| oracle | 0.961 ± 0.007 | 0.961 ± 0.002 | 0.195 ± 0.001 | 0.893 ± 0.007 | 0.000 ± 0.000 | 1.6 ± 0.1 |
+| single_model | 0.806 ± 0.013 | 3.000 ± 0.000 | 0.826 ± 0.004 | 0.573 ± 0.013 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.961 ± 0.007 | 0.961 ± 0.002 | 0.195 ± 0.001 | 0.893 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.958 ± 0.007 | 0.985 ± 0.010 | 0.203 ± 0.003 | 0.889 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.958 ± 0.007 | 0.985 ± 0.010 | 0.203 ± 0.003 | 0.889 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.967 ± 0.006 | 1.464 ± 0.049 | 0.302 ± 0.013 | 0.864 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.961 ± 0.007 | 0.961 ± 0.002 | 0.195 ± 0.001 | 0.893 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
 
 ### novel_only
 
-| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | routing_overhead_us |
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
 |---|---|---|---|---|---|---|
-| single_model | 0.793 ± 0.057 | 3.000 ± 0.000 | 0.818 ± 0.027 | 0.561 ± 0.059 | 0.000 ± 0.000 | 0.3 ± 0.0 |
-| rule_based | 0.956 ± 0.020 | 1.000 ± 0.000 | 0.207 ± 0.005 | 0.885 ± 0.020 | 0.000 ± 0.000 | 0.8 ± 0.1 |
-| adaptive | 0.956 ± 0.020 | 1.005 ± 0.011 | 0.208 ± 0.005 | 0.885 ± 0.019 | 0.000 ± 0.000 | 9.7 ± 1.8 |
-| oracle | 0.956 ± 0.020 | 1.000 ± 0.000 | 0.207 ± 0.005 | 0.885 ± 0.020 | 0.000 ± 0.000 | 1.5 ± 0.1 |
+| single_model | 0.793 ± 0.057 | 3.000 ± 0.000 | 0.818 ± 0.027 | 0.561 ± 0.059 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.956 ± 0.020 | 1.000 ± 0.000 | 0.207 ± 0.005 | 0.885 ± 0.020 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.956 ± 0.020 | 1.005 ± 0.011 | 0.208 ± 0.005 | 0.885 ± 0.019 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.956 ± 0.020 | 1.005 ± 0.011 | 0.208 ± 0.005 | 0.885 ± 0.019 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.969 ± 0.021 | 1.501 ± 0.103 | 0.312 ± 0.033 | 0.862 ± 0.025 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.956 ± 0.020 | 1.000 ± 0.000 | 0.207 ± 0.005 | 0.885 ± 0.020 | 0.000 ± 0.000 | 0.000 ± 0.000 |
 
-Diferença pareada (adaptive − rule_based), geral: accuracy -0.003 ± 0.001, cost_per_task 0.024 ± 0.010, mean_latency 0.008 ± 0.003, utility -0.004 ± 0.002
+Eventos médios por execução — adaptive_cd: mudanças de regime 0.1, circuitos abertos 0.0
 
 ## Cenário `faults`
 
-Cada chamada tem 10% de falha (exceção); até 2 tentativas por tarefa.
+Cada chamada tem 10% de falha técnica (exceção); até 2 tentativas por tarefa.
 
 ### overall
 
-| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | routing_overhead_us |
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
 |---|---|---|---|---|---|---|
-| single_model | 0.794 ± 0.015 | 3.298 ± 0.021 | 0.907 ± 0.008 | 0.538 ± 0.017 | 0.008 ± 0.002 | 0.4 ± 0.0 |
-| rule_based | 0.943 ± 0.007 | 1.247 ± 0.026 | 0.274 ± 0.007 | 0.853 ± 0.007 | 0.009 ± 0.002 | 0.9 ± 0.1 |
-| adaptive | 0.937 ± 0.010 | 1.332 ± 0.049 | 0.300 ± 0.015 | 0.840 ± 0.012 | 0.009 ± 0.002 | 9.4 ± 0.8 |
-| oracle | 0.943 ± 0.007 | 1.247 ± 0.026 | 0.274 ± 0.007 | 0.853 ± 0.007 | 0.009 ± 0.002 | 2.4 ± 0.3 |
+| single_model | 0.794 ± 0.015 | 3.298 ± 0.021 | 0.907 ± 0.008 | 0.538 ± 0.017 | 0.008 ± 0.002 | 0.000 ± 0.000 |
+| rule_based | 0.943 ± 0.007 | 1.247 ± 0.026 | 0.274 ± 0.007 | 0.853 ± 0.007 | 0.009 ± 0.002 | 0.000 ± 0.000 |
+| adaptive | 0.937 ± 0.010 | 1.332 ± 0.049 | 0.300 ± 0.015 | 0.840 ± 0.012 | 0.009 ± 0.002 | 0.000 ± 0.000 |
+| adaptive_cd | 0.937 ± 0.009 | 1.329 ± 0.050 | 0.299 ± 0.015 | 0.841 ± 0.012 | 0.009 ± 0.002 | 0.000 ± 0.000 |
+| cascade | 0.938 ± 0.007 | 1.699 ± 0.045 | 0.368 ± 0.013 | 0.816 ± 0.009 | 0.019 ± 0.003 | 0.000 ± 0.000 |
+| oracle | 0.943 ± 0.007 | 1.247 ± 0.026 | 0.274 ± 0.007 | 0.853 ± 0.007 | 0.009 ± 0.002 | 0.000 ± 0.000 |
 
-Diferença pareada (adaptive − rule_based), geral: accuracy -0.006 ± 0.005, cost_per_task 0.085 ± 0.037, mean_latency 0.026 ± 0.012, utility -0.013 ± 0.007
+Eventos médios por execução — adaptive_cd: mudanças de regime 0.9, circuitos abertos 0.0
 
-## Sensibilidade: fator de desconto γ do roteador adaptativo
+## Cenário `budget`
 
-γ = 0.98 é o padrão escolhido a priori; esta tabela não foi usada para ajustá-lo.
+Orçamento total de 0,75 por tarefa; tarefas não atendidas contam como falha.
+
+### overall
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.197 ± 0.005 | 0.750 ± 0.000 | 0.206 ± 0.004 | 0.139 ± 0.005 | 0.750 ± 0.000 | 0.750 ± 0.000 |
+| rule_based | 0.750 ± 0.005 | 0.749 ± 0.000 | 0.153 ± 0.001 | 0.698 ± 0.005 | 0.218 ± 0.002 | 0.218 ± 0.002 |
+| adaptive | 0.729 ± 0.015 | 0.749 ± 0.000 | 0.155 ± 0.002 | 0.676 ± 0.015 | 0.239 ± 0.011 | 0.239 ± 0.011 |
+| adaptive_cd | 0.729 ± 0.015 | 0.749 ± 0.000 | 0.155 ± 0.002 | 0.676 ± 0.015 | 0.239 ± 0.011 | 0.239 ± 0.011 |
+| cascade | 0.497 ± 0.020 | 0.749 ± 0.000 | 0.154 ± 0.002 | 0.444 ± 0.021 | 0.488 ± 0.020 | 0.488 ± 0.020 |
+| oracle | 0.750 ± 0.005 | 0.749 ± 0.000 | 0.153 ± 0.001 | 0.698 ± 0.005 | 0.218 ± 0.002 | 0.218 ± 0.002 |
+
+Eventos médios por execução — adaptive_cd: mudanças de regime 0.1, circuitos abertos 0.0
+
+## Cenário `noisy_feedback`
+
+Deriva abrupta (como em drift), mas o roteador adaptativo aprende de um verificador com 90% de acerto e custo 0,1 por verificação, não do gabarito.
+
+### overall
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.798 ± 0.011 | 3.000 ± 0.000 | 0.829 ± 0.003 | 0.565 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.789 ± 0.008 | 0.960 ± 0.003 | 0.196 ± 0.002 | 0.722 ± 0.008 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.861 ± 0.012 | 1.406 ± 0.037 | 0.303 ± 0.011 | 0.761 ± 0.012 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.884 ± 0.006 | 1.501 ± 0.033 | 0.331 ± 0.011 | 0.776 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.926 ± 0.006 | 1.893 ± 0.022 | 0.416 ± 0.007 | 0.789 ± 0.006 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.920 ± 0.006 | 1.485 ± 0.021 | 0.358 ± 0.007 | 0.810 ± 0.007 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.794 ± 0.012 | 3.000 ± 0.000 | 0.827 ± 0.006 | 0.561 ± 0.012 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.706 ± 0.014 | 0.960 ± 0.003 | 0.196 ± 0.002 | 0.638 ± 0.014 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.818 ± 0.019 | 1.526 ± 0.043 | 0.340 ± 0.013 | 0.708 ± 0.019 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.852 ± 0.011 | 1.668 ± 0.034 | 0.382 ± 0.011 | 0.731 ± 0.011 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.908 ± 0.007 | 2.098 ± 0.047 | 0.471 ± 0.013 | 0.756 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.901 ± 0.009 | 1.748 ± 0.031 | 0.439 ± 0.009 | 0.770 ± 0.010 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+### window_affected
+
+| estratégia | accuracy | cost_per_task | mean_latency | utility | error_rate | unserved_rate |
+|---|---|---|---|---|---|---|
+| single_model | 0.799 ± 0.018 | 3.000 ± 0.000 | 0.822 ± 0.010 | 0.567 ± 0.018 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| rule_based | 0.303 ± 0.024 | 1.000 ± 0.000 | 0.205 ± 0.003 | 0.233 ± 0.024 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive | 0.593 ± 0.032 | 2.256 ± 0.127 | 0.563 ± 0.037 | 0.424 ± 0.028 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| adaptive_cd | 0.677 ± 0.020 | 2.605 ± 0.067 | 0.667 ± 0.022 | 0.480 ± 0.019 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| cascade | 0.810 ± 0.014 | 3.142 ± 0.084 | 0.747 ± 0.020 | 0.579 ± 0.016 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+| oracle | 0.799 ± 0.018 | 3.000 ± 0.000 | 0.822 ± 0.010 | 0.567 ± 0.018 | 0.000 ± 0.000 | 0.000 ± 0.000 |
+
+Eventos médios por execução — adaptive_cd: mudanças de regime 4.2, circuitos abertos 0.0
+
+## Sensibilidade: fator de desconto γ (descritiva; não usada para ajuste)
 
 ### `stationary`
 
@@ -123,4 +445,21 @@ Diferença pareada (adaptive − rule_based), geral: accuracy -0.006 ± 0.005, c
 | 0.95 | 0.875 ± 0.008 | 1.354 ± 0.027 | 0.776 ± 0.008 |
 | 0.98 | 0.861 ± 0.011 | 1.295 ± 0.032 | 0.766 ± 0.010 |
 | 1.0 | 0.827 ± 0.016 | 1.138 ± 0.062 | 0.745 ± 0.012 |
+
+## H9 — reaquecimento a partir da memória episódica
+
+Após 600 tarefas registradas, um roteador novo resolve as 100 seguintes.
+
+* frio: utilidade 0.851 ± 0.020
+* reaquecido (`replay_into`): utilidade 0.891 ± 0.016
+* diferença pareada: +0.0406 ± 0.0150 (p = 0.0020)
+
+## Diagnóstico intervencional de alarmes
+
+Sondagem com o estado final dos especialistas (fim do episódio). Em 'drift' toda queda real é no text_expert; em 'stationary' não há mudança real, logo todo alarme é falso.
+
+| cenário | alarmes de queda | confirmados | refutados | indecisos |
+|---|---|---|---|---|
+| drift | 24 | 20 | 0 | 4 |
+| stationary | 0 | 0 | 0 | 0 |
 

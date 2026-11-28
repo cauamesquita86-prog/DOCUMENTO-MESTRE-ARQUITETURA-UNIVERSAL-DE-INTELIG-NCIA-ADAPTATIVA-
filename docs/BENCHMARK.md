@@ -1,5 +1,15 @@
 # The Intelligence Routing Challenge — metodologia
 
+> **v2 (Maestro 0.2):** 11 cenários (`stationary`, `drift`, `drift_gradual`, `recovery`, `cost_shift`, `latency_shift`, `outage`, `novel`, `faults`, `budget`, `noisy_feedback`) e 6 estratégias (`single_model`, `rule_based`, `adaptive`, `adaptive_cd`, `cascade`, `oracle`). As descrições exatas estão em `src/maestro/benchmark.py`, e a configuração completa vai em `results.json` → `meta`.
+>
+> A significância usa o teste de permutação pareado exato com correção de Holm. Os parâmetros do C+ (Page-Hinkley δ = 0,05, λ = 4) e o verificador simulado da cascata (90% de acerto, custo 0,1) foram fixados antes da primeira execução.
+>
+> Os ajustes futuros devem usar sementes de validação 100+ (`--seed-offset 100`), nunca as sementes 0..9.
+>
+> Comando: `python -m maestro.benchmark --seeds 10 --extras --out benchmarks/results`.
+>
+> As seções abaixo descrevem o ambiente base, que não mudou.
+
 Reprodução completa (≈ 6 s numa CPU comum):
 
 ```bash
@@ -68,7 +78,7 @@ pequenos especializados", mas os números são escolhas de projeto, não mediç�
    testada.
 5. **Escala pequena** (4 especialistas, 6 categorias). Comportamento com
    dezenas de especialistas não foi medido.
-6. **Sem comparação com bibliotecas externas** (ex.: RouteLLM). Planejado.
+6. **Comparação externa parcial:** uma cascata inspirada em FrugalGPT, com verificador simulado. RouteLLM exige modelos reais e roteadores treinados; está planejado.
 7. O overhead de roteamento é tempo de parede em Python puro e varia com a máquina.
 
 ## Critérios de aceitação desta versão

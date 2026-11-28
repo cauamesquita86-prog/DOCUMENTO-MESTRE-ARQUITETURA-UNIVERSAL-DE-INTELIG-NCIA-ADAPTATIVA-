@@ -1,45 +1,25 @@
 # Roadmap
 
-Cada item só é considerado concluído com especificação, implementação,
-testes e critério de aceitação objetivo.
+Cada item só é concluído com especificação, implementação, testes e critério de aceitação objetivo.
 
-## Fase 1 — Formalização ✅ (v0.1.0)
-- [x] Documentação da arquitetura e responsabilidades
-- [x] Interfaces (especialista, roteador, avaliador, memória)
-- [x] Modelo matemático de seleção e métricas
-- [x] Hipóteses formuladas e rastreadas (`docs/HIPOTESES.md`)
+## Concluído
+- [x] v0.1: formalização, núcleo, três estratégias, memória, benchmark com 4 cenários
+- [x] v0.2: auditoria e correções; resiliência; adaptadores; memória v2; portão de políticas; conhecimento epistêmico; benchmark com 11 cenários; site
 
-## Fase 2 — Prova de conceito ✅ parcial (v0.1.0)
-- [x] Núcleo coordenador
-- [x] Três especialistas (+ generalista) — **simulados**
-- [x] Roteamento A/B/C
-- [x] Testes automatizados e CI
-- [x] Benchmark com 4 cenários
-- [ ] Especialistas baseados em modelos reais (ao menos 2 provedores ou modelos locais)
-- [ ] Conjunto de tarefas público (ex.: subconjuntos de GSM8K, HumanEval, MMLU) com avaliadores
+## Próximo (v0.3)
+- [ ] **Validar adaptadores com modelos reais** (exige credenciais ou modelo local) e montar um conjunto de tarefas público (subconjuntos de GSM8K/HumanEval) com avaliadores
+- [ ] Comparação com RouteLLM nas mesmas tarefas reais
+- [ ] Isolamento de especialistas em subprocesso, com limites de CPU e memória
 - [ ] Decomposição de tarefas compostas em subtarefas
-- [ ] Timeout por especialista e execução em processo isolado
+- [ ] Reduzir a taxa de alarmes falsos do Page-Hinkley para especialistas ruidosos (ajuste em sementes de validação 100+)
+- [ ] Integrar um verificador ao roteador adaptativo, combinando os pontos fortes da cascata
 
-## Fase 3 — Memória e adaptação
-- [x] Memória episódica persistente (SQLite)
-- [x] Snapshots versionados e rollback
-- [ ] Validação automática antes de promover uma política (teste em *holdout*; promover só se não houver degradação significativa)
-- [ ] Experimento H9: roteador frio vs. reaquecido
-- [ ] Protocolo de medição de esquecimento catastrófico (aplicável quando houver componentes com pesos treináveis)
-- [ ] Memória semântica (fatos) separada da episódica
+## Médio prazo
+- [ ] Grafo causal estrutural com testes contrafactuais em dados sintéticos de causalidade conhecida
+- [ ] Execução assíncrona/paralela e agregação de múltiplos especialistas
+- [ ] Monitoramento do site (uptime e erros de JavaScript)
+- [ ] Reutilização da arquitetura em uma segunda aplicação distinta, como evidência de universalidade
 
-## Fase 4 — Inteligência contextual
-- [ ] Grafo de conhecimento mínimo com proveniência (fato observado / hipótese / inferência / desconhecido)
-- [ ] Representação de grafos causais (DAG) e testes contrafactuais em dados sintéticos com causalidade conhecida
-- [ ] Validação de hipóteses
-
-## Fase 5 — Otimização
-- [ ] Execução assíncrona e paralela (`asyncio`)
-- [ ] Roteamento para múltiplos especialistas e agregação (votação / verificação cruzada)
-- [ ] Perfil de latência e memória do núcleo em escala (100+ especialistas)
-
-## Fase 6 — Validação pública
-- [ ] Comparação com RouteLLM e cascata estilo FrugalGPT
-- [ ] Demonstração interativa que executa o código real (sem animações simuladas)
-- [ ] Publicação de metodologia e dados
-- [ ] Definição da licença (pré-requisito para contribuições externas)
+## Decisões pendentes do responsável
+- [ ] Licença ([docs/LICENCA.md](docs/LICENCA.md))
+- [ ] Domínio próprio

@@ -17,5 +17,26 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
       - run: pytest -q
-      - name: Benchmark (smoke, 2 sementes)
+      - name: Benchmark (fumaça, 2 sementes)
         run: python -m maestro.benchmark --seeds 2 > /dev/null
+      - name: Site gerado está atualizado
+        run: python scripts/build_site.py --check
+      - name: Auditoria de dependências
+        run: pip install pip-audit && pip-audit --skip-editable
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]" playwright && python -m playwright install --with-deps chromium
+      - name: Pyodide 0.26.4 (npm + sqlite3 da release oficial, hash verificado)
+        run: |
+          mkdir -p /tmp/pyo && cd /tmp/pyo
+          npm pack pyodide@0.26.4 --silent && tar xzf pyodide-0.26.4.tgz && mkdir full && cp package/* full/
+          curl -sSL https://github.com/pyodide/pyodide/releases/download/0.26.4/pyodide-0.26.4.tar.bz2 | tar xjf - --wildcards '*/sqlite3-1.0.0.zip'
+          cp pyodide/sqlite3-1.0.0.zip full/
+          echo "e05c4defc15eac256607c87c3533af267fc072f3a1749a4f6b8bfe074e1be7f6  full/sqlite3-1.0.0.zip" | sha256sum -c
+      - run: python scripts/build_site.py && PYODIDE_DIR=/tmp/pyo/full pytest -q tests/e2e

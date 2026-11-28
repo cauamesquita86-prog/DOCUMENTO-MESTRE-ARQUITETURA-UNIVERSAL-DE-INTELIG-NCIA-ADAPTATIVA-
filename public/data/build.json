@@ -1,0 +1,96 @@
+{
+ "version": "0.2.0",
+ "source_commit": "e7b3beb042972a5b627fd9bc980a9cba95f90c51",
+ "source_date": "2026-11-28T05:02:16+00:00",
+ "python_files": [
+  {
+   "path": "maestro/__init__.py",
+   "sha256": "e056b04fa819023cbff1b08cba49d1c5b41f0fc904b2fc1fdc0e5e6a107c8fdc",
+   "bytes": 1109
+  },
+  {
+   "path": "maestro/adapters.py",
+   "sha256": "d83f6af47381d81e1a7b39198e60d4c0a1d05d12ef334c34ae4045a31e5b3b9a",
+   "bytes": 9835
+  },
+  {
+   "path": "maestro/benchmark.py",
+   "sha256": "2af70f47471bf0959b292759740dbe25d2fbdceec29eda9cebde4f49cec9b406",
+   "bytes": 26410
+  },
+  {
+   "path": "maestro/coordinator.py",
+   "sha256": "fd78ae9059372e62ba6e02df0a7c4c6ee3d84874338f3fac2df3f69aa6baef48",
+   "bytes": 15180
+  },
+  {
+   "path": "maestro/demo.py",
+   "sha256": "3bb7ed351dc460fd099bfaa1ddc18380d8885915df2bbb494b49dfab5b01d624",
+   "bytes": 11971
+  },
+  {
+   "path": "maestro/evaluation.py",
+   "sha256": "677aea4ff1a9cbaa1cc36b301b5ea1c06477027685d4a2d2351fb078f8188a4b",
+   "bytes": 6020
+  },
+  {
+   "path": "maestro/knowledge.py",
+   "sha256": "9f0f72412e797638c52a933789e70419dcfbc6dcd89122a8053b828957d814c2",
+   "bytes": 5876
+  },
+  {
+   "path": "maestro/memory.py",
+   "sha256": "7fec30c747b8fd596e81ae0d712bcca36a2b433e968913e3201beddc48a10aa0",
+   "bytes": 16607
+  },
+  {
+   "path": "maestro/policy.py",
+   "sha256": "dcc50da55a737dd48bccd1951c0710563745d28877c10b9b66386f86f285e157",
+   "bytes": 5037
+  },
+  {
+   "path": "maestro/resilience.py",
+   "sha256": "b289b0cdb924a831dde2bde3c02b78bad2cf8b4b3f0a89628f64c05c33c0041c",
+   "bytes": 3306
+  },
+  {
+   "path": "maestro/routing.py",
+   "sha256": "fde2f41564f731af8c28a6891654d16e299e58a64d75820d4e2cc3d5ee28ccb0",
+   "bytes": 15750
+  },
+  {
+   "path": "maestro/specialists.py",
+   "sha256": "0f874ea31d38f4e778a9a3b8993590af458832ddfffaf22a46561628659fe2b8",
+   "bytes": 14389
+  },
+  {
+   "path": "maestro/tasks.py",
+   "sha256": "76af0c92c9cf022dd4ba2dc220e861f5429190a3a21eb6a442e7e477a474dced",
+   "bytes": 2437
+  },
+  {
+   "path": "maestro/types.py",
+   "sha256": "7696ff13e57bc1928b4a5c8f46762964a20045bfa528bb5fe8b3b0c76c57fb8e",
+   "bytes": 2624
+  }
+ ],
+ "docs": [
+  "README",
+  "DOCUMENTO_MESTRE",
+  "ARQUITETURA",
+  "API",
+  "MODELOS_MATEMATICOS",
+  "BENCHMARK",
+  "RESULTADOS",
+  "HIPOTESES",
+  "AUDITORIA",
+  "TRABALHOS_RELACIONADOS",
+  "SEGURANCA",
+  "IMPLANTACAO",
+  "ROADMAP",
+  "CHANGELOG",
+  "CONTRIBUINDO",
+  "LICENCA"
+ ],
+ "pyodide": "0.26.4"
+}
