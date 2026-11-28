@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
+<a href="#conteudo" class="skip">Pular para o conteúdo</a>
 <header class="top"><div class="wrap">
   <a class="brand" href="index.html"><img src="assets/logo.svg" alt=""> Maestro <small>v0.2</small></a>
   <nav class="main" aria-label="Principal">
@@ -21,9 +22,9 @@
 <section class="hero"><div class="wrap">
   <h1>Maestro: um núcleo que escolhe, mede e corrige.</h1>
   <p class="lead">Infraestrutura de coordenação para sistemas compostos de vários especialistas — modelos, ferramentas e serviços. O núcleo decide quem resolve cada tarefa com base em desempenho observado, incerteza, custo e latência; avalia o resultado; aprende; registra cada decisão; e só adota uma política nova depois de validá-la.</p>
-  <div class="cta"><a class="btn primary" href="lab.html">Abrir o laboratório</a><a class="btn" href="resultados.html">Ver resultados medidos</a><a class="btn" href="docs.html?doc=AUDITORIA">Ler a auditoria</a></div>
+  <div class="cta"><a class="btn primary" href="lab.html">Abrir o laboratório</a><a class="btn" href="resultados.html">Ver resultados medidos</a><a class="btn" href="docs.html?doc=AUDITORIA">Ler a auditoria</a><a class="btn" href="docs.html?doc=AUDITORIA_SEGURANCA">Segurança</a></div>
 </div></section>
-<main><div class="wrap">
+<main id="conteudo"><div class="wrap">
   <div class="banner"><strong>O que esta página é e não é.</strong> O Maestro v0.2 é uma prova de conceito de engenharia. Os especialistas usados na demonstração e no benchmark são <em>simulados</em> (solucionadores exatos com erros injetados de propósito), para medir algoritmos de roteamento sob condições controladas. A camada para modelos reais existe e é testada contra um servidor local, mas <strong>não foi validada com provedores reais</strong>.</div>
 
   <h2>Arquitetura</h2>
@@ -66,7 +67,7 @@
   </div>
 
   <h2>Sobre a iniciativa</h2>
-  <p>O Maestro é uma das iniciativas de pesquisa e desenvolvimento tecnológico de uma organização que mantém outros projetos em andamento, não descritos aqui. Este repositório segue uma regra: nenhuma capacidade é anunciada sem implementação, teste e, quando aplicável, experimento reproduzível.</p>
+  <p>O Maestro é uma das primeiras demonstrações públicas da <strong>TAKIMISHI</strong>, que mantém outros projetos de pesquisa e desenvolvimento em andamento, não descritos aqui. Este repositório segue uma regra: nenhuma capacidade é anunciada sem implementação, teste e, quando aplicável, experimento reproduzível.</p>
 </div></main>
 <footer><div class="wrap">
   <p>Maestro — Arquitetura Universal de Inteligência Adaptativa · prova de conceito v0.2.0. Todo processamento desta demonstração ocorre no seu navegador (Python via WebAssembly); nenhum dado é enviado a servidores.</p>

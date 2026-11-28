@@ -5,6 +5,18 @@ on:
   pull_request:
 
 jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks (todo o histórico)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar xz gitleaks
+          ./gitleaks git . --log-opts="--all" --redact --no-banner --config .gitleaks.toml
+          ./gitleaks dir public --redact --no-banner --config .gitleaks.toml
+
   test:
     runs-on: ubuntu-latest
     strategy:

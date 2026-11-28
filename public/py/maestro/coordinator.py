@@ -39,6 +39,7 @@ from .memory import Episode, ExperienceStore
 from .resilience import CircuitBreaker, SpecialistTimeout, run_with_timeout
 from .routing import Router
 from .specialists import InvalidInput, Specialist, UnsupportedTask
+from .redact import redact, secret_values_from_env
 from .types import Decision, Outcome, Task
 
 Verifier = Callable[[Task, Any], "float | bool | None"]
@@ -236,7 +237,7 @@ class Coordinator:
                 out = run_with_timeout(lambda: spec.solve(task, attempt), timeout)
                 cost, lat, value = out.cost, out.latency, out.value
             except Exception as exc:  # isolamento: falha local não derruba o núcleo
-                error, kind = f"{type(exc).__name__}: {exc}", classify_error(exc)
+                error, kind = redact(f"{type(exc).__name__}: {exc}", secret_values_from_env()), classify_error(exc)
                 cost = spec.nominal_cost
                 lat = timeout if kind == "timeout" and timeout else spec.nominal_latency
                 value = None

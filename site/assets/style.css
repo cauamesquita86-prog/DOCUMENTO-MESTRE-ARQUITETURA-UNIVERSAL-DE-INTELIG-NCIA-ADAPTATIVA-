@@ -143,3 +143,4 @@ footer { border-top: 1px solid var(--border); padding: 22px 0 40px; color: var(-
 .timeline > div { position: relative; margin-bottom: 16px; }
 .timeline > div::before { content: ""; position: absolute; left: -25px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
 details summary { cursor: pointer; font-weight: 600; }
+.skip { position: absolute; left: -9999px; } .skip:focus { left: 8px; top: 8px; z-index: 99; background: var(--surface); padding: 6px 10px; }

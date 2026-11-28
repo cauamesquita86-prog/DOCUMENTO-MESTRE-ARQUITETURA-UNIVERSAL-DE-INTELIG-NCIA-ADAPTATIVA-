@@ -1,7 +1,7 @@
 {
  "version": "0.2.0",
- "source_commit": "e7b3beb042972a5b627fd9bc980a9cba95f90c51",
- "source_date": "2026-11-28T05:02:16+00:00",
+ "source_commit": "ef8d22409cd6ec072b2f4ce9956b9122685c90b5",
+ "source_date": "2026-11-28T06:08:37+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",
@@ -19,9 +19,14 @@
    "bytes": 26410
   },
   {
+   "path": "maestro/config.py",
+   "sha256": "02187c218eb7e4f0ddcc6e58e70e5847a636fb1613a059134457c9db5efd0509",
+   "bytes": 1888
+  },
+  {
    "path": "maestro/coordinator.py",
-   "sha256": "fd78ae9059372e62ba6e02df0a7c4c6ee3d84874338f3fac2df3f69aa6baef48",
-   "bytes": 15180
+   "sha256": "999c99493edd2509c356f61b053fc656e06c492251032eb53e2361f08fd1da3c",
+   "bytes": 15265
   },
   {
    "path": "maestro/demo.py",
@@ -47,6 +52,11 @@
    "path": "maestro/policy.py",
    "sha256": "dcc50da55a737dd48bccd1951c0710563745d28877c10b9b66386f86f285e157",
    "bytes": 5037
+  },
+  {
+   "path": "maestro/redact.py",
+   "sha256": "49ab931e24834182c6bf5915aed028dcb6f559cedec3e77ef86d40d18c2c488c",
+   "bytes": 1658
   },
   {
    "path": "maestro/resilience.py",
@@ -86,6 +96,7 @@
   "AUDITORIA",
   "TRABALHOS_RELACIONADOS",
   "SEGURANCA",
+  "AUDITORIA_SEGURANCA",
   "IMPLANTACAO",
   "ROADMAP",
   "CHANGELOG",

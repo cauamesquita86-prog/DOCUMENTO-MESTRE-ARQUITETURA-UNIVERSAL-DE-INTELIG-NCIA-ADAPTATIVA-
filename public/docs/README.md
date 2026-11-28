@@ -118,14 +118,14 @@ Exemplos de API, incluindo modelos de linguagem: [docs/API.md](docs/API.md).
 * [Hipóteses](docs/HIPOTESES.md)
 * [Trabalhos relacionados](docs/TRABALHOS_RELACIONADOS.md)
 * [Implantação](docs/IMPLANTACAO.md)
-* [Segurança](SECURITY.md)
+* [Segurança](SECURITY.md) · [Auditoria de credenciais](docs/AUDITORIA_SEGURANCA.md)
 * [Roadmap](ROADMAP.md)
 * [Changelog](CHANGELOG.md)
 * [Contribuindo](CONTRIBUTING.md)
 
 ## Sobre
 
-O Maestro é uma das iniciativas de pesquisa e desenvolvimento tecnológico de uma organização que mantém outros projetos em andamento, não descritos aqui.
+O Maestro é uma das primeiras demonstrações públicas da TAKIMISHI, que mantém outros projetos de pesquisa e desenvolvimento em andamento, não descritos aqui.
 
 ## Licença
 

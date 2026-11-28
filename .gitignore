@@ -7,3 +7,24 @@ dist/
 .venv/
 *.sqlite3
 *.db
+
+# Segredos e configuração local — nunca versionar
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+*.crt
+secrets/
+credentials*.json
+.vercel/
+.claude/settings.local.json
+
+# Dados de execução (podem conter payloads)
+*.sqlite3-wal
+*.sqlite3-shm
+*.jsonl
+backups/
