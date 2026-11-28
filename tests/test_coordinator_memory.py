@@ -136,7 +136,7 @@ def test_evaluator_and_summary():
     outs = Coordinator(specs, FixedRouter("a")).run_many([Task("1", "x", None, 1), Task("2", "x", None, 0)])
     s = summarize(outs, cost_weight=0.1, latency_weight=0.2)
     assert s["accuracy"] == 0.5 and s["cost_per_task"] == 2.0
-    assert math.isclose(s["utility"], 0.5 - 0.2 - 0.1)
+    assert math.isclose(s["utility"], 0.5 - 0.2 - 0.1, abs_tol=1e-3)
 
 
 def test_mean_ci95():

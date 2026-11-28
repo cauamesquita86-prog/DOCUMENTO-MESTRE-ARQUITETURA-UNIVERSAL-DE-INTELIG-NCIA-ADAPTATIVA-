@@ -94,6 +94,7 @@ class Outcome:
     routing_overhead_s: float = 0.0
     first_attempt_success: bool = False
     evaluated: bool = False
+    error_kind: str | None = None  # timeout | error | invalid_input | unsupported | budget | no_candidate
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -64,7 +64,12 @@ def summarize(outcomes: Iterable[Outcome], cost_weight: float = 0.05, latency_we
     n = len(outs)
     if n == 0:
         return {"n": 0}
-    acc = sum(o.success for o in outs) / n
+    # Acurácia só conta tarefas avaliadas (correção da auditoria v0.1: tarefas
+    # sem gabarito eram contadas como acerto). Tarefas não executadas por
+    # orçamento/ausência de candidato contam como avaliadas e reprovadas.
+    judged = [o for o in outs if o.evaluated or o.error_kind in ("budget", "no_candidate", "timeout", "error",
+                                                                     "invalid_input", "unsupported", "router_declined")]
+    acc = sum(o.success for o in judged) / len(judged) if judged else float("nan")
     cost = sum(o.cost for o in outs)
     lat = [o.latency for o in outs]
     errors = sum(1 for o in outs if o.error) / n
@@ -72,6 +77,7 @@ def summarize(outcomes: Iterable[Outcome], cost_weight: float = 0.05, latency_we
     recovered = sum(1 for o in first_fail if o.success)
     return {
         "n": n,
+        "evaluated_n": len(judged),
         "accuracy": acc,
         "mean_quality": sum(o.quality for o in outs) / n,
         "cost_per_task": cost / n,
@@ -84,6 +90,8 @@ def summarize(outcomes: Iterable[Outcome], cost_weight: float = 0.05, latency_we
         "mean_attempts": sum(o.attempts for o in outs) / n,
         "utility": acc - cost_weight * (cost / n) - latency_weight * statistics.fmean(lat),
         "routing_overhead_us": 1e6 * sum(o.routing_overhead_s for o in outs) / n,
+        "timeout_rate": sum(1 for o in outs if o.error_kind == "timeout") / n,
+        "unserved_rate": sum(1 for o in outs if o.error_kind in ("budget", "no_candidate")) / n,
     }
 
 
@@ -103,3 +111,44 @@ def mean_ci95(values: Sequence[float]) -> tuple[float, float]:
         return m, float("nan")
     t = _T95[n - 2] if n - 1 <= len(_T95) else 1.96
     return m, t * statistics.stdev(values) / math.sqrt(n)
+
+
+def paired_permutation_test(diffs: Sequence[float], exact_limit: int = 16, n_resamples: int = 20000,
+                            seed: int = 0) -> float:
+    """p-valor bicaudal do teste de permutação pareado (inversão de sinais).
+
+    H0: a diferença média é zero (as duas estratégias são intercambiáveis por
+    semente). Exato para até ``exact_limit`` pares; Monte Carlo acima disso.
+    Não assume normalidade.
+    """
+    import itertools
+    import random
+
+    d = [float(x) for x in diffs]
+    n = len(d)
+    if n == 0:
+        return 1.0
+    obs = abs(sum(d))
+    if n <= exact_limit:
+        count = total = 0
+        for signs in itertools.product((1, -1), repeat=n):
+            total += 1
+            if abs(sum(s * x for s, x in zip(signs, d))) >= obs - 1e-12:
+                count += 1
+        return count / total
+    rng = random.Random(seed)
+    count = sum(1 for _ in range(n_resamples)
+                if abs(sum(x if rng.random() < 0.5 else -x for x in d)) >= obs - 1e-12)
+    return (count + 1) / (n_resamples + 1)
+
+
+def holm_correction(pvalues: dict[str, float]) -> dict[str, float]:
+    """Ajuste de Holm-Bonferroni para comparações múltiplas."""
+    items = sorted(pvalues.items(), key=lambda kv: kv[1])
+    m = len(items)
+    adjusted: dict[str, float] = {}
+    running = 0.0
+    for i, (k, p) in enumerate(items):
+        running = max(running, min(1.0, (m - i) * p))
+        adjusted[k] = running
+    return adjusted

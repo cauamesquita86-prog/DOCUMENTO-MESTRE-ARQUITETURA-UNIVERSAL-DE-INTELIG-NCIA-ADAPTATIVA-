@@ -16,6 +16,7 @@ import ast
 import hashlib
 import operator
 import random
+import time
 from abc import ABC, abstractmethod
 from typing import Any, Callable
 
@@ -54,9 +55,39 @@ def _eval_arith(node: ast.AST) -> int:
     raise SpecialistError(f"expressão aritmética não suportada: {ast.dump(node)}")
 
 
+# Limites de entrada: impedem estouro de recursão e consumo abusivo de CPU
+# (auditoria v0.1: expressão com 3000 termos causava RecursionError).
+MAX_EXPR_CHARS = 400
+MAX_LIST_LEN = 1000
+MAX_TEXT_CHARS = 10_000
+MAX_INT_DIGITS = 60
+
+
+class InvalidInput(SpecialistError):
+    """Entrada fora dos limites ou do formato aceito."""
+
+
+def _check_expr(expr: object) -> str:
+    if not isinstance(expr, str):
+        raise InvalidInput("expressão deve ser texto")
+    if len(expr) > MAX_EXPR_CHARS:
+        raise InvalidInput(f"expressão excede {MAX_EXPR_CHARS} caracteres")
+    return expr
+
+
+def _parse(expr: str) -> ast.AST:
+    try:
+        return ast.parse(_check_expr(expr), mode="eval")
+    except SyntaxError as exc:
+        raise InvalidInput(f"sintaxe inválida: {exc.msg}") from None
+
+
 def solve_arith(expr: str) -> int:
     """Avalia com segurança expressões inteiras com +, -, * (sem ``eval``)."""
-    return _eval_arith(ast.parse(expr, mode="eval"))
+    value = _eval_arith(_parse(expr))
+    if len(str(abs(value))) > MAX_INT_DIGITS:
+        raise InvalidInput("resultado excede o limite de dígitos")
+    return value
 
 
 def _eval_bool(node: ast.AST) -> bool:
@@ -74,10 +105,14 @@ def _eval_bool(node: ast.AST) -> bool:
 
 def solve_bool(expr: str) -> bool:
     """Avalia com segurança expressões com True/False/and/or/not."""
-    return _eval_bool(ast.parse(expr, mode="eval"))
+    return _eval_bool(_parse(expr))
 
 
 def solve_sort(values: list[int]) -> list[int]:
+    if not isinstance(values, list) or len(values) > MAX_LIST_LEN:
+        raise InvalidInput(f"esperada lista de até {MAX_LIST_LEN} inteiros")
+    if not all(type(v) is int and abs(v) < 10**MAX_INT_DIGITS for v in values):
+        raise InvalidInput("a lista deve conter apenas inteiros")
     # Ordenação por inserção: implementação própria, independente de sorted().
     out: list[int] = []
     for v in values:
@@ -88,12 +123,18 @@ def solve_sort(values: list[int]) -> list[int]:
     return out
 
 
+def _text(s: object) -> str:
+    if not isinstance(s, str) or len(s) > MAX_TEXT_CHARS:
+        raise InvalidInput(f"esperado texto de até {MAX_TEXT_CHARS} caracteres")
+    return s
+
+
 SOLVERS: dict[str, Callable[[Any], Any]] = {
     "math.arith": solve_arith,
     "math.sort": solve_sort,
-    "text.reverse": lambda s: "".join(reversed(s)),
-    "text.upper": lambda s: s.upper(),
-    "text.vowels": lambda s: sum(1 for ch in s.lower() if ch in "aeiou"),
+    "text.reverse": lambda s: "".join(reversed(_text(s))),
+    "text.upper": lambda s: _text(s).upper(),
+    "text.vowels": lambda s: sum(1 for ch in _text(s).lower() if ch in "aeiou"),
     "logic.bool": solve_bool,
 }
 
@@ -135,15 +176,58 @@ def stable_rng(*parts: Any) -> random.Random:
 
 
 class Specialist(ABC):
-    """Interface mínima que todo especialista deve respeitar."""
+    """Interface mínima que todo especialista deve respeitar.
 
-    def __init__(self, name: str, domains: tuple[str, ...], nominal_cost: float, nominal_latency: float):
+    Metadados obrigatórios (``describe()``): identificador, capacidades,
+    versão, tipo, disponibilidade, limites, custo e latência estimados.
+
+    ``kind`` classifica a natureza do componente, para que nenhum resultado
+    de um componente simulado seja confundido com o de um modelo real:
+
+    * ``"simulated"`` — ruído injetado artificialmente (benchmark);
+    * ``"tool"``      — componente determinístico real (solucionador);
+    * ``"llm"``       — modelo de linguagem acessado por adaptador;
+    * ``"function"``  — função Python arbitrária fornecida pelo usuário.
+    """
+
+    kind: str = "function"
+
+    def __init__(
+        self,
+        name: str,
+        domains: tuple[str, ...],
+        nominal_cost: float,
+        nominal_latency: float,
+        version: str = "0",
+        timeout: float | None = None,
+        limits: dict[str, Any] | None = None,
+    ):
         if not name:
             raise ValueError("especialista precisa de nome")
+        if nominal_cost < 0 or nominal_latency < 0:
+            raise ValueError("custo e latência nominais não podem ser negativos")
         self.name = name
         self.domains = tuple(domains)
         self.nominal_cost = float(nominal_cost)
         self.nominal_latency = float(nominal_latency)
+        self.version = version
+        self.timeout = timeout
+        self.limits = dict(limits or {})
+        self._available = True
+
+    def available(self) -> bool:
+        """Disponibilidade declarada (adaptadores podem sobrescrever com health-check)."""
+        return self._available
+
+    def set_available(self, value: bool) -> None:
+        self._available = bool(value)
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "id": self.name, "kind": self.kind, "version": self.version, "capabilities": list(self.domains),
+            "available": self.available(), "limits": dict(self.limits), "timeout_s": self.timeout,
+            "estimated_cost": self.nominal_cost, "estimated_latency_s": self.nominal_latency,
+        }
 
     def can_handle(self, category: str) -> bool:
         """Verdadeiro se algum domínio declarado cobre a categoria.
@@ -165,7 +249,10 @@ class Specialist(ABC):
 
 
 class SimulatedSpecialist(Specialist):
-    """Especialista simulado com confiabilidade, custo, latência e falhas.
+    """Especialista **simulado** com confiabilidade, custo, latência e falhas.
+
+    Não representa um modelo real: usa o solucionador correto e corrompe a
+    resposta com probabilidade ``1 − confiabilidade``.
 
     O ruído é uma função determinística de ``(seed, nome, task.id, attempt)``:
     a mesma tarefa enviada ao mesmo especialista produz o mesmo resultado em
@@ -181,8 +268,9 @@ class SimulatedSpecialist(Specialist):
         latency: float,
         failure_rate: float = 0.0,
         seed: int = 0,
+        version: str = "sim-1",
     ):
-        super().__init__(name, domains, cost, latency)
+        super().__init__(name, domains, cost, latency, version=version)
         for k, p in reliability.items():
             if not 0.0 <= p <= 1.0:
                 raise ValueError(f"confiabilidade inválida para {k}: {p}")
@@ -199,11 +287,37 @@ class SimulatedSpecialist(Specialist):
             return self._reliability[dom]
         return self._reliability.get("*", 0.0)
 
+    kind = "simulated"
+
     def set_reliability(self, key: str, value: float) -> None:
         """Altera a confiabilidade (usado para simular deriva/degradação)."""
         if not 0.0 <= value <= 1.0:
             raise ValueError(value)
         self._reliability[key] = value
+
+    def reliability_table(self) -> dict[str, float]:
+        return dict(self._reliability)
+
+    def set_cost(self, value: float) -> None:
+        if value < 0:
+            raise ValueError(value)
+        self.nominal_cost = float(value)
+
+    def set_latency(self, value: float) -> None:
+        if value < 0:
+            raise ValueError(value)
+        self.nominal_latency = float(value)
+
+    def set_failure_rate(self, value: float) -> None:
+        if not 0.0 <= value <= 1.0:
+            raise ValueError(value)
+        self.failure_rate = value
+
+    def describe(self) -> dict[str, Any]:
+        d = super().describe()
+        d["simulated_reliability"] = self.reliability_table()
+        d["simulated_failure_rate"] = self.failure_rate
+        return d
 
     def solve(self, task: Task, attempt: int = 0) -> SpecialistOutput:
         if not self.can_handle(task.category):
@@ -222,11 +336,46 @@ class SimulatedSpecialist(Specialist):
 
 
 class FunctionSpecialist(Specialist):
-    """Adapta qualquer função Python como especialista (sem ruído)."""
+    """Adapta qualquer função Python como especialista (sem ruído).
 
-    def __init__(self, name: str, domains: tuple[str, ...], fn: Callable[[Task], Any], cost: float = 1.0, latency: float = 0.0):
-        super().__init__(name, domains, cost, latency)
+    A latência reportada é a medida (tempo de parede) somada à nominal.
+    """
+
+    kind = "function"
+
+    def __init__(self, name: str, domains: tuple[str, ...], fn: Callable[[Task], Any], cost: float = 1.0,
+                 latency: float = 0.0, version: str = "0", timeout: float | None = None):
+        super().__init__(name, domains, cost, latency, version=version, timeout=timeout)
         self._fn = fn
 
     def solve(self, task: Task, attempt: int = 0) -> SpecialistOutput:
-        return SpecialistOutput(value=self._fn(task), cost=self.nominal_cost, latency=self.nominal_latency)
+        t0 = time.perf_counter()
+        value = self._fn(task)
+        return SpecialistOutput(value=value, cost=self.nominal_cost,
+                                latency=self.nominal_latency + (time.perf_counter() - t0))
+
+
+class ToolSpecialist(Specialist):
+    """Componente determinístico **real**: executa os solucionadores exatos.
+
+    Não há ruído injetado. Útil como especialista confiável de baixo custo e
+    como verificador independente em produção.
+    """
+
+    kind = "tool"
+
+    def __init__(self, name: str = "exact_tools", domains: tuple[str, ...] = ("math", "text", "logic"),
+                 cost: float = 0.1, version: str = "1"):
+        super().__init__(name, domains, cost, 0.0, version=version,
+                         limits={"max_expr_chars": MAX_EXPR_CHARS, "max_list_len": MAX_LIST_LEN,
+                                 "max_text_chars": MAX_TEXT_CHARS})
+
+    def solve(self, task: Task, attempt: int = 0) -> SpecialistOutput:
+        if not self.can_handle(task.category):
+            raise UnsupportedTask(f"{self.name} não cobre {task.category}")
+        solver = SOLVERS.get(task.category)
+        if solver is None:
+            raise UnsupportedTask(f"sem solucionador para {task.category}")
+        t0 = time.perf_counter()
+        value = solver(task.payload)
+        return SpecialistOutput(value=value, cost=self.nominal_cost, latency=time.perf_counter() - t0)
