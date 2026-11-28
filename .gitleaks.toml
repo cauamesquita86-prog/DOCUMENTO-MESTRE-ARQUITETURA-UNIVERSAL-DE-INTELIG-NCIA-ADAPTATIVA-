@@ -4,3 +4,8 @@ useDefault = true
 [allowlist]
 description = "Manifesto de build: SHA-256 dos arquivos publicados (não são segredos)"
 paths = ['''public/data/build\.json''']
+# Valores fictícios dos testes da plataforma: chaves "sim-*" só são aceitas pelo SIMULADOR LOCAL
+# (maestro/platform/simulator.py); "senha-forte-123" é senha de conta de teste descartável.
+# Exceção estreita: casa somente estes literais (o segredo detectado), não arquivos inteiros.
+regexes = ['''^sim-(key|bad|429|slow)-[A-Za-z0-9-]{4,40}$''', '''^senha-forte-123$''']
+

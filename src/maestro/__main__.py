@@ -190,7 +190,7 @@ def main(argv=None) -> int:
     sv = sub.add_parser("serve", help="vitrine web interativa (local por padrão)")
     add_arguments(sv)
     pl = sub.add_parser("platform", help="plataforma multimodelo (BYOK; requer o extra [platform])")
-    from .platform.app import add_arguments as platform_args
+    from .platform.cli import add_arguments as platform_args
     platform_args(pl)
     b = sub.add_parser("bench", help="benchmark (argumentos de maestro-bench)", add_help=False)
     b.add_argument("rest", nargs=argparse.REMAINDER)
@@ -204,7 +204,11 @@ def main(argv=None) -> int:
     if a.cmd == "scenario":
         return scenario(a.names, a.json)
     if a.cmd == "platform":
-        from .platform.app import main as platform_main
+        try:
+            from .platform.app import main as platform_main
+        except ImportError as exc:
+            _print(f"{exc}")
+            return 2
         return platform_main(a)
     if a.cmd == "serve":
         from .server import serve
