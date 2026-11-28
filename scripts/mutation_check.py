@@ -1,0 +1,57 @@
+"""Teste de mutação dirigido: introduz um defeito de cada vez nos controles críticos e verifica se a suíte o detecta.
+
+    python scripts/mutation_check.py          # ~2–3 min
+
+Cada mutação reproduz um defeito plausível (controle de segurança removido, timeout que não mata, etc.).
+"Morta" = algum teste falhou (bom). "Sobrevivente" = nenhum teste percebeu (lacuna de teste).
+O arquivo original é sempre restaurado, inclusive em caso de interrupção.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MUTANTS = [
+    ("server.py", 'if self.headers.get("X-Maestro-Request") != "1":', 'if False:', "tests/test_server.py", "sem cabeçalho anti-CSRF"),
+    ("server.py", "if origin and origin.split", "if False and origin.split", "tests/test_server.py", "sem verificação de Origin"),
+    ("server.py", "if not 0 <= length <= MAX_BODY:", "if not 0 <= length <= MAX_BODY * 1000:", "tests/test_server.py", "sem limite de corpo"),
+    ("server.py", "if len(q) >= limit:", "if len(q) >= limit * 1000:", "tests/test_server.py", "sem limite de requisições"),
+    ("server.py", "if not self.conn_slots.acquire(blocking=False):", "if False:", "tests/test_server.py", "sem teto de conexões"),
+    ("server.py", "while len(mine) >= MAX_SESSIONS_PER_CLIENT:", "while False:", "tests/test_server.py", "sem cota de sessões por cliente"),
+    ("server.py", "if not sem.acquire(blocking=False):", "if not sem.acquire(blocking=True):", "tests/test_server.py", "sem 503 quando ocupado"),
+    ("isolation.py", '            self._kill(reason="execution_timeout")\n', "", "tests/test_isolation.py", "timeout que não mata o processo"),
+    ("isolation.py", "    _watch_parent()\n    try:", "    try:", "tests/test_isolation.py", "filho sem vigia do pai (órfão)"),
+    ("isolation.py", "t_wait = time.monotonic()\n        if not self._lock.acquire(timeout=timeout):", "t_wait = time.monotonic()\n        if not self._lock.acquire():", "tests/test_isolation.py", "fila sem prazo"),
+    ("coordinator.py", "                self._reserved += per_call\n", "", "tests/test_concurrency.py", "sem reserva atômica de orçamento"),
+    ("coordinator.py", 'return "busy"', 'return "timeout"', "tests/test_isolation.py", "ocupado tratado como defeito"),
+    ("memory.py", "            if prev != expected_prev or _row_digest(prev, *r[1:14]) != h:",
+     "            if False:", "tests/test_persistence.py tests/test_showcase.py", "cadeia de hash não verificada"),
+    ("resilience.py", "self.failures >= self.failure_threshold", "self.failures > self.failure_threshold",
+     "tests/test_properties.py tests/test_isolation.py", "circuito abre uma falha tarde"),
+]
+
+
+def main() -> int:
+    survivors = 0
+    for fname, old, new, tests, label in MUTANTS:
+        path = ROOT / "src" / "maestro" / fname
+        src = path.read_text(encoding="utf-8")
+        if src.count(old) != 1:
+            print(f"[ERRO ] {label}: trecho não encontrado exatamente uma vez em {fname}")
+            survivors += 1
+            continue
+        path.write_text(src.replace(old, new), encoding="utf-8")
+        try:
+            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *tests.split()],
+                               cwd=ROOT, capture_output=True, text=True, timeout=600)
+        finally:
+            path.write_text(src, encoding="utf-8")
+        killed = r.returncode != 0
+        survivors += not killed
+        print(f"[{'morta' if killed else 'VIVA '}] {label}  ({fname}; {tests})")
+    print(f"\n{len(MUTANTS) - survivors}/{len(MUTANTS)} mutações detectadas")
+    return 1 if survivors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

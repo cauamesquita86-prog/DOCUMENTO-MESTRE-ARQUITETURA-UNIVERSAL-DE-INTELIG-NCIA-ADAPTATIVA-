@@ -1,0 +1,37 @@
+name: Avaliação externa
+description: Relato de quem seguiu o protocolo de avaliação (EVALUATION.md)
+labels: [avaliacao]
+body:
+  - type: markdown
+    attributes:
+      value: "Obrigado por avaliar o Maestro. **Não inclua segredos nem dados pessoais.** Vulnerabilidades: use Security → Report a vulnerability."
+  - type: input
+    id: env
+    attributes: {label: Ambiente, description: "SO, versão do Python, commit (git rev-parse --short HEAD)"}
+    validations: {required: true}
+  - type: checkboxes
+    id: steps
+    attributes:
+      label: Etapas concluídas
+      options:
+        - label: "1. Instalação e `python -m maestro doctor`"
+        - label: "2. `python -m maestro scenario all`"
+        - label: "3. Vitrine (`python -m maestro serve`) em desktop"
+        - label: "4. Vitrine no celular / tela pequena"
+        - label: "5. `pytest -q`"
+        - label: "6. Leitura de limitações (README §11, PUBLIC_DEMO.md)"
+  - type: textarea
+    id: worked
+    attributes: {label: O que funcionou como documentado}
+  - type: textarea
+    id: problems
+    attributes: {label: Problemas encontrados, description: "Comando, saída e o que você esperava. Inclua o código de requisição mostrado na interface, se houver."}
+  - type: dropdown
+    id: clarity
+    attributes:
+      label: Ficou claro o que é real, determinístico e simulado?
+      options: ["Sim", "Parcialmente", "Não"]
+    validations: {required: true}
+  - type: textarea
+    id: suggestions
+    attributes: {label: Sugestões técnicas}
