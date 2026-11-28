@@ -66,7 +66,9 @@ TECHNICAL_FAILURES = ("timeout", "error", "crash", "ipc", "startup_timeout", "un
 
 def classify_error(exc: BaseException) -> str:
     """Distingue tipos de falha técnica (nenhum deles é 'resposta errada')."""
-    from .isolation import ProcessCrashed, ProtocolError, StartupTimeout, WorkerUnavailable
+    from .isolation import ProcessCrashed, ProtocolError, StartupTimeout, WorkerBusy, WorkerUnavailable
+    if isinstance(exc, WorkerBusy):
+        return "busy"  # capacidade, não defeito: não abre circuito nem ensina qualidade 0; tenta outro
     if isinstance(exc, StartupTimeout):
         return "startup_timeout"
     if isinstance(exc, ProcessCrashed):
@@ -104,6 +106,7 @@ class Coordinator:
         clock: Callable[[], float] = time.monotonic,
         knowledge: Any = None,
         verifier_cost: float = 0.0,
+        max_history: int | None = None,
     ):
         if max_attempts < 1:
             raise ValueError("max_attempts deve ser >= 1")
@@ -135,6 +138,8 @@ class Coordinator:
         self.default_timeout = default_timeout
         self.knowledge = knowledge
         self.verifier_cost = verifier_cost
+        # None = guarda tudo (padrão, compatível); um inteiro limita decisions/events em processos longos
+        self.max_history = max_history
         self.decisions: list[Decision] = []
         self.events: list[dict[str, Any]] = []
         self._observed_cost: dict[str, float] = {}
@@ -287,6 +292,8 @@ class Coordinator:
                 self._reserved += per_call
                 self.counters["attempts"] += 1
                 self.decisions.append(Decision(task.id, task.category, self.router.name, spec.name, scores, attempt))
+                if self.max_history is not None and len(self.decisions) > self.max_history:
+                    del self.decisions[: len(self.decisions) - self.max_history]
 
             attempts += 1
             tried.add(spec.name)
@@ -306,7 +313,7 @@ class Coordinator:
                 cost, lat, value = out.cost, out.latency, out.value
             except Exception as exc:  # isolamento: falha local não derruba o núcleo
                 error, kind = redact(f"{type(exc).__name__}: {exc}", secret_values_from_env()), classify_error(exc)
-                cost = spec.nominal_cost
+                cost = 0.0 if kind == "busy" else spec.nominal_cost
                 lat = timeout if kind == "timeout" and timeout else max(spec.nominal_latency, time.perf_counter() - t_call)
                 value = None
             if error is not None:
@@ -402,6 +409,8 @@ class Coordinator:
         ev.setdefault("run_id", self.run_id)
         with self._lock:
             self.events.append(ev)
+            if self.max_history is not None and len(self.events) > self.max_history:
+                del self.events[: len(self.events) - self.max_history]
         logger.info("evento %s", ev.get("type"), extra={"maestro_event": ev})
         if self.memory is not None:
             self.memory.record_event(ev.get("type", "event"), ev)

@@ -14,7 +14,7 @@ Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou servi�
 
 O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
-> **Versão 0.4.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
+> **Versão 0.5.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
 
 ## Experimente em 2 minutos
@@ -34,7 +34,7 @@ linguagem é usado. Guia: [DEMO_GUIDE.md](DEMO_GUIDE.md) · Segurança da vitrin
 
 ![Vitrine do Maestro](docs/figures/vitrine.png)
 
-Comece por: [QUICKSTART](QUICKSTART.md) · [ARCHITECTURE](ARCHITECTURE.md) · [INSTALLATION](INSTALLATION.md) ·
+Comece por: [QUICKSTART](QUICKSTART.md) · [EVALUATION](EVALUATION.md) (protocolo de avaliação externa) · [ARCHITECTURE](ARCHITECTURE.md) · [INSTALLATION](INSTALLATION.md) ·
 [TROUBLESHOOTING](TROUBLESHOOTING.md) · [FAQ](FAQ.md) · [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md)
 
 ---
