@@ -1,0 +1,9 @@
+.git
+.venv
+**/__pycache__
+public
+site
+benchmarks
+docs
+tests
+*.sqlite3

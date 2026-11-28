@@ -3,6 +3,22 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.4.0] — 2026-11-28
+
+### Adicionado
+- **Vitrine interativa** (`python -m maestro serve`): servidor HTTP só com biblioteca padrão, interface web
+  responsiva (`maestro/web`), API JSON (`/api/info`, `/api/scenario`, `/api/task`, `/api/metrics`, `/api/reset`).
+- **7 cenários demonstrativos reais** (`maestro.showcase`, `python -m maestro scenario all`): execução normal,
+  simultaneidade, falha, timeout, circuit breaker, recuperação e memória — todos com processos reais.
+- Segurança da API: escuta local por padrão, lista branca de ações, validação e limite de corpo, proteção CSRF,
+  limite de requisições, limite de cenários simultâneos, sessões isoladas, CSP restrita, erros genéricos.
+- `Dockerfile` (usuário sem privilégios, healthcheck) e `scripts/load_web.py` (carga local).
+- Documentos para visitantes: QUICKSTART, DEMO_GUIDE, INSTALLATION, ARCHITECTURE, PUBLIC_DEMO, TROUBLESHOOTING, FAQ.
+- Testes: `test_showcase.py`, `test_server.py` (API e segurança contra servidor real), `test_web_ui.py` (Chromium).
+
+### Alterado
+- SECURITY.md atualizado para a v0.3+/0.4 (isolamento por processo e vitrine).
+
 ## [0.3.0] — 2026-11-28
 
 ### Adicionado
