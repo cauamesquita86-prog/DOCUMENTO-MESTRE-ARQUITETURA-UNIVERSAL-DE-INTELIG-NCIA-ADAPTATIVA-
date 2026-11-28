@@ -130,3 +130,79 @@ def test_forwarded_for_ignored_by_default(srv, monkeypatch):
     monkeypatch.setitem(S.RATE, "api", (2, 60.0))
     codes = [req(srv, "GET", "/api/health", headers={"X-Forwarded-For": f"10.0.0.{i}"})[0] for i in range(3)]
     assert codes[-1] == 429  # trocar o cabeçalho não contorna o limite
+
+
+# -- regressões da auditoria v0.5 ------------------------------------------------
+
+def test_regression_idle_connections_are_closed_and_capped(monkeypatch):
+    """Antes: 300 conexões ociosas = 300 threads presas para sempre (slowloris)."""
+    import socket
+    import time
+    monkeypatch.setattr(S, "MAX_CONNECTIONS", 8)
+    monkeypatch.setattr(S.Handler, "timeout", 0.5)
+    s = S.MaestroServer(("127.0.0.1", 0))
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        port = s.server_address[1]
+        idle = []
+        for _ in range(20):
+            c = socket.create_connection(("127.0.0.1", port))
+            c.sendall(b"GET /api/health HTTP/1.1\r\n")  # nunca termina o cabeçalho
+            idle.append(c)
+        time.sleep(0.3)
+        assert threading.active_count() < 8 + 20  # sem uma thread por conexão acima do teto
+        assert s.rejected_connections >= 12
+        time.sleep(1.0)  # ociosas expiram e liberam vagas
+        st = req(s, "GET", "/api/health")[0]
+        assert st == 200
+        for c in idle:
+            c.close()
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_regression_protocol_errors_are_json_with_security_headers(srv):
+    st, h, js, _ = req(srv, "PUT", "/api/task")
+    assert st == 501 and js["ok"] is False and "default-src 'self'" in h["Content-Security-Policy"]
+    assert h["Content-Type"].startswith("application/json")
+
+
+def test_regression_get_without_cookie_does_not_create_sessions(srv):
+    for _ in range(30):
+        st, h, js, _ = req(srv, "GET", "/api/metrics")
+        assert st == 200 and js["session"] is False and "Set-Cookie" not in h
+    assert len(srv.sessions) == 0
+
+
+def test_regression_one_client_cannot_evict_everyone(srv, monkeypatch):
+    monkeypatch.setitem(S.RATE, "api", (10**6, 60.0))
+    victim = cookie(req(srv, "POST", "/api/task", {"category": "text.upper", "payload": "a"})[1])
+    srv.sessions._s[victim.split("=", 1)[1]].owner = "outro-cliente"
+    for _ in range(S.MAX_SESSIONS_PER_CLIENT * 3):
+        req(srv, "POST", "/api/task", {"category": "text.upper", "payload": "b"})
+    m = req(srv, "GET", "/api/metrics", headers={"Cookie": victim})[2]
+    assert m.get("session") is not False and len(m["history"]) == 1
+    assert len(srv.sessions) == S.MAX_SESSIONS_PER_CLIENT + 1
+
+
+def test_request_id_in_errors_and_headers(srv):
+    st, h, js, _ = req(srv, "POST", "/api/task", {"category": "x", "payload": "y"})
+    assert st == 400 and len(js["request_id"]) == 12 and h["X-Request-Id"] == js["request_id"]
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_fuzz_api_never_500_nor_leaks(srv, seed, monkeypatch):
+    import random
+    monkeypatch.setitem(S.RATE, "api", (10**6, 60.0))
+    rng = random.Random(seed)
+    junk = [None, 0, -1, 1e308, True, [], {}, "", "\x00", "💥" * 50, "'; DROP TABLE x;--", "../../etc/passwd",
+            "{{7*7}}", "<script>alert(1)</script>", "__import__('os').system('id')", "9" * 399, "(" * 200]
+    body = {rng.choice(["category", "payload", "name", "x"]): rng.choice(junk) for _ in range(rng.randint(0, 4))}
+    if rng.random() < 0.5:
+        body["category"] = rng.choice(["math.arith", "math.sort", "text.reverse", "text.upper", "text.vowels", "logic.bool"])
+        body["payload"] = rng.choice([j for j in junk if isinstance(j, str)])
+    raw = json.dumps(body).encode() if rng.random() < 0.8 else bytes(rng.getrandbits(8) for _ in range(rng.randint(0, 300)))
+    st, _, js, payload = req(srv, "POST", "/api/task", raw=raw)
+    assert st in (200, 400, 413), (st, payload[:200])
+    assert b"Traceback" not in payload and b"/home/" not in payload and b"site-packages" not in payload
