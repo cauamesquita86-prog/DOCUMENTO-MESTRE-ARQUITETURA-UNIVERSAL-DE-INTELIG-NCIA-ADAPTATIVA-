@@ -119,7 +119,7 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
   instavel  qualidade média=0.86 incerteza=0.110 utilidade esperada=0.853
 ```
 
-O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. O resultado esperado de `pytest` é `183 passed, 1 skipped` (Linux; em Windows/macOS alguns testes específicos de POSIX são ignorados). O teste ignorado é o de navegador, que é opcional.
+O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. Resultado esperado de `pytest` numa instalação limpa com `.[dev]` (Linux): `181 passed, 2 skipped`; os dois ignorados são os de navegador, que exigem `.[e2e]` e Chromium. Com Playwright e Chromium instalados: `183 passed, 1 skipped` (o restante é o teste Pyodide, que exige os arquivos do Pyodide). No Windows/macOS alguns testes específicos de POSIX também são ignorados.
 
 ## 3. Arquitetura
 

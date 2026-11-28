@@ -125,3 +125,24 @@ jobs:
       - run: python scripts/build_site.py && PYODIDE_DIR=/tmp/pyo/full pytest -q tests/e2e
       - name: Vitrine no navegador (Chromium, desktop e celular)
         run: pytest -q tests/test_web_ui.py
+
+  container:
+    name: Contêiner da vitrine (build + fumaça)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t maestro-vitrine .
+      - name: Executar com recursos limitados e sistema de arquivos somente leitura
+        run: |
+          docker run -d --name mv -p 8000:8000 --memory 512m --cpus 1 --pids-limit 128 --read-only --tmpfs /tmp maestro-vitrine
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8000/ | grep -q "<title>Maestro"
+          for s in normal concurrent failure timeout circuit recovery memory; do
+            curl -sf -H "Content-Type: application/json" -H "X-Maestro-Request: 1" -d "{\"name\":\"$s\"}" http://127.0.0.1:8000/api/scenario | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'], d; print('$s ok', d['elapsed_ms'], 'ms')"
+            sleep 8
+          done
+          test "$(docker exec mv id -u)" = "10001"
+          docker logs mv | tail -5
+          docker rm -f mv
