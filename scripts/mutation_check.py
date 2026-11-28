@@ -21,7 +21,10 @@ MUTANTS = [
     ("server.py", "if not sem.acquire(blocking=False):", "if not sem.acquire(blocking=True):", "tests/test_server.py", "sem 503 quando ocupado"),
     ("isolation.py", '            self._kill(reason="execution_timeout")\n', "", "tests/test_isolation.py", "timeout que não mata o processo"),
     ("isolation.py", "    _watch_parent()\n    try:", "    try:", "tests/test_isolation.py", "filho sem vigia do pai (órfão)"),
-    ("isolation.py", "t_wait = time.monotonic()\n        if not self._lock.acquire(timeout=timeout):", "t_wait = time.monotonic()\n        if not self._lock.acquire():", "tests/test_isolation.py", "fila sem prazo"),
+    # o defeito original (v0.4) tinha as DUAS ausências; remover só uma delas é quase equivalente (a outra ainda protege)
+    ("isolation.py", "t_wait = time.monotonic()\n        if not self._lock.acquire(timeout=timeout):", "t_wait = time.monotonic()\n        if not self._lock.acquire():",
+     "tests/test_isolation.py", "fila sem prazo",
+     [("return self._solve_locked(task, attempt, timeout - (time.monotonic() - t_wait))", "return self._solve_locked(task, attempt, timeout)")]),
     ("coordinator.py", "                self._reserved += per_call\n", "", "tests/test_concurrency.py", "sem reserva atômica de orçamento"),
     ("coordinator.py", 'return "busy"', 'return "timeout"', "tests/test_isolation.py", "ocupado tratado como defeito"),
     ("memory.py", "            if prev != expected_prev or _row_digest(prev, *r[1:14]) != h:",
@@ -33,14 +36,18 @@ MUTANTS = [
 
 def main() -> int:
     survivors = 0
-    for fname, old, new, tests, label in MUTANTS:
+    for fname, old, new, tests, label, *extra in MUTANTS:
         path = ROOT / "src" / "maestro" / fname
         src = path.read_text(encoding="utf-8")
-        if src.count(old) != 1:
+        pairs = [(old, new), *(extra[0] if extra else [])]
+        if any(src.count(o) != 1 for o, _ in pairs):
             print(f"[ERRO ] {label}: trecho não encontrado exatamente uma vez em {fname}")
             survivors += 1
             continue
-        path.write_text(src.replace(old, new), encoding="utf-8")
+        mutated = src
+        for o, n in pairs:
+            mutated = mutated.replace(o, n)
+        path.write_text(mutated, encoding="utf-8")
         try:
             r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *tests.split()],
                                cwd=ROOT, capture_output=True, text=True, timeout=600)

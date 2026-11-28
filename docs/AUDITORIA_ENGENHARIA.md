@@ -101,7 +101,9 @@ limitado por `max_attempts`).
   enquanto houver elegível não tentado; máquina de estados do circuit breaker.
 * **Fuzz da API** (40 corpos aleatórios/malformados por execução): nunca 500, nunca vaza caminho ou pilha.
 * **Teste de mutação dirigido** (`scripts/mutation_check.py`, também na CI): 14 defeitos plausíveis inseridos nos
-  controles críticos; resultado local: 14/14 detectados em 3 de 4 execuções e 13/14 em uma (o sobrevivente daquela
-  execução não foi registrado; o teste de fila foi então tornado determinístico com barreira).
+  controles críticos; a primeira execução na CI deixou viva a mutação "fila sem prazo": ela removia só uma das duas barreiras
+  (a espera com prazo) e a outra (o prazo restante) ainda produzia `WorkerBusy` — mutante quase equivalente.
+  O mutante passou a reproduzir o defeito original completo (sem as duas barreiras); depois disso, 14/14 em 3
+  execuções locais seguidas. O resultado da CI vale como fonte final.
 * **CI:** cobertura mínima de 80% (medida: 85%), instalação limpa por *wheel* fora do repositório em Linux/Windows/macOS,
   CodeQL (Python e JavaScript), Dependabot (pip, GitHub Actions, Docker).
