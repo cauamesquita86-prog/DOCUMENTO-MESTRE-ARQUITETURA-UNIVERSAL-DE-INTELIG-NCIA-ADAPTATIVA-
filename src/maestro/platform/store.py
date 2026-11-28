@@ -37,7 +37,31 @@ CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, user_id INTEGER NOT NU
     spec TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT NOT NULL, detail TEXT,
     created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS ratings (user_id INTEGER NOT NULL, call_id INTEGER NOT NULL, score REAL NOT NULL, created REAL NOT NULL,
+    PRIMARY KEY (user_id, call_id));
+CREATE TABLE IF NOT EXISTS plans (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, prompt TEXT NOT NULL, plan TEXT NOT NULL,
+    status TEXT NOT NULL, run_id INTEGER, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS workflows (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL,
+    created REAL NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS wf_runs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, workflow_id INTEGER NOT NULL, input TEXT NOT NULL,
+    state TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL,
+    retention_days INTEGER, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL, text TEXT NOT NULL,
+    source TEXT NOT NULL, run_id INTEGER, created REAL NOT NULL, expires REAL);
+CREATE INDEX IF NOT EXISTS idx_mem ON memories(user_id, project_id);
+CREATE TABLE IF NOT EXISTS model_prefs (user_id INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '[]', excluded INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, provider, model));
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
+SCHEMA_VERSION = 2
+MIGRATIONS = {
+    # v1 -> v2: 2FA, versão de senha (invalida sessões ao trocar), sessões com criação
+    2: ["ALTER TABLE users ADD COLUMN totp_secret BLOB", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE sessions ADD COLUMN created REAL NOT NULL DEFAULT 0",
+        "ALTER TABLE calls ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE calls ADD COLUMN cost_known INTEGER NOT NULL DEFAULT 1"],
+}
 SESSION_TTL = 7 * 24 * 3600
 
 
@@ -64,8 +88,40 @@ class Store:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA foreign_keys=ON")
             self._db.executescript(SCHEMA)
+            self._migrate()
         if path != ":memory:" and os.name == "posix":
             os.chmod(path, 0o600)
+
+    def _migrate(self) -> None:
+        row = self._db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
+        cur = int(row[0]) if row else 1
+        for v in range(cur + 1, SCHEMA_VERSION + 1):
+            self._db.execute("BEGIN")
+            try:
+                for stmt in MIGRATIONS[v]:
+                    try:
+                        self._db.execute(stmt)
+                    except sqlite3.OperationalError as exc:
+                        if "duplicate column" not in str(exc):
+                            raise
+                self._db.execute("INSERT INTO meta VALUES ('schema', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                                 (str(v),))
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    def backup(self, dest: str) -> None:
+        with self._lock:
+            d = sqlite3.connect(dest)
+            try:
+                self._db.backup(d)
+            finally:
+                d.close()
 
     def q(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
         with self._lock:
@@ -95,9 +151,28 @@ class Store:
 
     def new_session(self, user_id: int) -> str:
         tok = secrets.token_urlsafe(32)
-        self.x("INSERT INTO sessions VALUES (?,?,?)", (hashlib.sha256(tok.encode()).hexdigest(), user_id,
-                                                       time.time() + SESSION_TTL))
+        now = time.time()
+        self.x("DELETE FROM sessions WHERE expires < ?", (now,))  # limpeza: a tabela não cresce sem limite
+        old = self.q("SELECT token_hash FROM sessions WHERE user_id=? ORDER BY created DESC LIMIT -1 OFFSET 19", (user_id,))
+        for r in old:  # no máximo 20 sessões ativas por conta
+            self.x("DELETE FROM sessions WHERE token_hash=?", (r["token_hash"],))
+        self.x("INSERT INTO sessions(token_hash, user_id, expires, created) VALUES (?,?,?,?)",
+               (hashlib.sha256(tok.encode()).hexdigest(), user_id, now + SESSION_TTL, now))
         return tok
+
+    def end_all_sessions(self, user_id: int) -> None:
+        self.x("DELETE FROM sessions WHERE user_id=?", (user_id,))
+
+    def set_password(self, user_id: int, pw: str) -> None:
+        self.x("UPDATE users SET pw=? WHERE id=?", (hash_password(pw), user_id))
+        self.end_all_sessions(user_id)  # troca de senha derruba todas as sessões
+
+    def delete_user(self, user_id: int) -> None:
+        with self._lock:
+            for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
+                      "workflows", "wf_runs", "projects", "memories", "model_prefs"):
+                self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
+            self._db.execute("DELETE FROM users WHERE id=?", (user_id,))
 
     def session_user(self, tok: str | None) -> int | None:
         if not tok or len(tok) > 100:
@@ -111,7 +186,7 @@ class Store:
         self.x("DELETE FROM sessions WHERE token_hash = ?", (hashlib.sha256(tok.encode()).hexdigest(),))
 
     def user(self, user_id: int) -> dict[str, Any]:
-        return self.q("SELECT id, email, plan, created FROM users WHERE id = ?", (user_id,))[0]
+        return self.q("SELECT id, email, plan, created, totp_enabled FROM users WHERE id = ?", (user_id,))[0]
 
     # orçamento e preços
     def budget(self, user_id: int) -> dict[str, Any]:
@@ -122,6 +197,10 @@ class Store:
         self.x("INSERT INTO budgets VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET per_run=excluded.per_run, "
                "daily=excluded.daily, monthly=excluded.monthly, confirm_unknown_cost=excluded.confirm_unknown_cost",
                (user_id, per_run, daily, monthly, int(confirm_unknown)))
+
+    def unknown_cost_calls_since(self, user_id: int, since: float) -> int:
+        return self.q("SELECT COUNT(*) AS n FROM calls WHERE user_id=? AND created>=? AND status='ok' AND cost_known=0",
+                      (user_id, since))[0]["n"]
 
     def spent_since(self, user_id: int, since: float) -> float:
         return self.q("SELECT COALESCE(SUM(cost_est), 0) AS s FROM calls WHERE user_id = ? AND created >= ?",

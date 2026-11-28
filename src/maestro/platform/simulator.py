@@ -45,9 +45,17 @@ def _arith(text: str) -> str | None:
 
 
 def _answer(model: str, system: str, prompt: str) -> str:
+    if "Responda SOMENTE com JSON" in prompt:  # planejador: plano determinístico com dependência
+        return json.dumps({"subtasks": [
+            {"id": "s1", "title": "levantamento", "instructions": "Liste os fatos: 17 * 23 + 4", "role": "pesquisador",
+             "depends_on": []},
+            {"id": "s2", "title": "análise", "instructions": "Analise o levantamento", "role": "analista", "depends_on": ["s1"]},
+            {"id": "s3", "title": "riscos", "instructions": "Liste riscos", "role": "auditor", "depends_on": []}]})
     task = prompt.split("<<<DADO", 1)[0].strip()
     first = task.splitlines()[-1] if task else ""
     calc = _arith(task)
+    if calc is None and "entrada do usuário" in prompt:  # entrada de workflow chega como DADO delimitado
+        calc = _arith(prompt.split("entrada do usuário", 1)[1].split("<<<FIM", 1)[0])
     bias = "" if model.endswith("-a") else " (variante b: arredondei de propósito)"
     if calc is not None and model.endswith("-b"):
         calc = str(int(calc) + 1)
