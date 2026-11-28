@@ -219,6 +219,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/workflow-runs/(\d{1,12})", path)
             if m:
                 return self._json(200, {"ok": True, "run": p.wf_run(uid, m.group(1))})
+            if path == "/api/jobs":
+                return self._json(200, {"ok": True, "jobs": p.jobs(uid)})
+            m = re.fullmatch(r"/api/jobs/([0-9a-f]{16})", path)
+            if m:
+                return self._json(200, {"ok": True, "job": p.job(uid, m.group(1)).view()})
             if path == "/api/account/export":
                 return self._json(200, {"ok": True, "export": p.export_data(uid)})
         except PlatformError as exc:
@@ -290,6 +295,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                            body.get("confirm_unknown_cost", True))})
             if path == "/api/run":
                 return self._json(200, {"ok": True, "run": p.run(uid, body)})
+            if path == "/api/jobs":  # mesma requisição de /api/run, em segundo plano, com streaming e cancelamento
+                return self._json(200, {"ok": True, "job": p.submit_run(uid, body)})
+            m = re.fullmatch(r"/api/jobs/([0-9a-f]{16})/cancel", path)
+            if m:
+                return self._json(200, {"ok": True, "job": p.cancel_job(uid, m.group(1))})
             if path == "/api/teams":
                 return self._json(200, {"ok": True, "team": p.save_team(uid, body.get("name"), body.get("spec"),
                                                                         body.get("id"))})
@@ -310,6 +320,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "proposal": p.propose_plan(uid, body)})
             m = re.fullmatch(r"/api/plans/(\d{1,12})/execute", path)
             if m:
+                if body.get("background"):
+                    return self._json(200, {"ok": True, "job": p.submit_plan(uid, m.group(1), body)})
                 return self._json(200, {"ok": True, "run": p.execute_plan(uid, m.group(1), body)})
             if path == "/api/projects":
                 return self._json(200, {"ok": True, "project": p.create_project(uid, body.get("name"), body.get("retention_days"))})
@@ -330,11 +342,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if m.group(2) == "run":
                     return self._json(200, {"ok": True, "run": p.start_workflow(uid, m.group(1), body.get("input"),
                                                                                 {"confirm_unknown_cost": bool(body.get("confirm_unknown_cost")),
-                                                                                 "auto": body.get("auto")})})
+                                                                                 "auto": body.get("auto"),
+                                                                                 "background": bool(body.get("background"))})})
                 if m.group(2) == "duplicate":
                     return self._json(200, {"ok": True, "workflow": p.duplicate_workflow(uid, m.group(1))})
                 p.delete_workflow(uid, m.group(1))
                 return self._json(200, {"ok": True})
+            m = re.fullmatch(r"/api/workflow-runs/(\d{1,12})/resume", path)
+            if m:
+                return self._json(200, {"ok": True, "run": p.resume_workflow(uid, m.group(1), bool(body.get("background")))})
             m = re.fullmatch(r"/api/workflow-runs/(\d{1,12})/(approve|reject|cancel)", path)
             if m:
                 return self._json(200, {"ok": True, "run": p.decide_workflow(uid, m.group(1), m.group(2))})

@@ -134,8 +134,8 @@ $("#runform").addEventListener("submit", async (ev) => {
   else body.targets = picked();
   if (f.project_id) { body.project_id = +f.project_id; body.use_memory = !!ev.target.use_memory.checked; body.remember = !!ev.target.remember.checked; }
   if (f.consolidator !== "" && f.consolidator !== undefined && MODELS[+f.consolidator]) { const m = MODELS[+f.consolidator]; body.consolidator = { credential_id: m.credential_id, model: m.model, role: "consolidador" }; }
-  $("#runbtn").disabled = true; out.replaceChildren(el("p", { class: "muted", textContent: "Executando chamadas aos provedores…" }));
-  const d = await api("/api/run", body); $("#runbtn").disabled = false;
+  $("#runbtn").disabled = true; out.replaceChildren(el("p", { class: "muted", textContent: "Enviando…" }));
+  const d = await runJob("/api/jobs", body, out); $("#runbtn").disabled = false;
   if (!d.ok) {
     out.replaceChildren(el("p", { class: "err", role: "alert", textContent: "Erro: " + d.error + (d.request_id ? ` (código ${d.request_id})` : "") }),
       d.needs_confirmation ? el("p", { textContent: "Modelos sem preço: " + d.detail.unknown_price.join(", ") + ". Cadastre o preço ou marque a caixa de aceite." }) : null);
@@ -143,6 +143,26 @@ $("#runform").addEventListener("submit", async (ev) => {
   }
   renderRun(out, d.run); refreshAll();
 });
+
+// Execução em segundo plano: mostra o texto chegando (streaming) e permite cancelar.
+async function runJob(path, body, out) {
+  const start = await api(path, body);
+  if (!start.ok) return start;
+  const jid = start.job.id;
+  const cancel = btn("Cancelar execução", async () => { cancel.disabled = true; cancel.textContent = "Cancelando…"; await api(`/api/jobs/${jid}/cancel`, {}); });
+  const live = el("div", { class: "live", ariaLive: "polite" });
+  out.replaceChildren(el("p", { class: "note", textContent: "Respostas chegando ao vivo. Cancelar interrompe o recebimento; o provedor pode ainda cobrar o que já processou." }), cancel, live);
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 400));
+    const j = await api(`/api/jobs/${jid}`);
+    if (!j.ok) return j;
+    live.replaceChildren(...j.job.streams.map((s) => el("div", { class: "panel" }, el("h4", { textContent: `${s.step} — ${s.label}` }), el("pre", { className: "answer", textContent: s.text || "…" }))));
+    if (j.job.finished) {
+      if (j.job.result) return { ok: true, run: j.job.result };
+      return { ok: false, error: j.job.error || j.job.status };
+    }
+  }
+}
 
 function renderRun(out, r) {
   const parts = [el("h3", { textContent: `Execução #${r.run_id} · ${r.mode}${r.team ? " · " + r.team : ""} · ${r.status || ""} · ${r.elapsed_s}s` })];
@@ -218,7 +238,8 @@ $("#planform").addEventListener("submit", async (ev) => {
   const ta = el("textarea", { rows: 12, value: JSON.stringify(d.proposal.plan, null, 2), spellcheck: false, ariaLabel: "plano editável" });
   const go = btn("Aprovar e executar", async () => {
     let plan; try { plan = JSON.parse(ta.value); } catch { return alert("JSON inválido"); }
-    go.disabled = true; const r = await api(`/api/plans/${d.proposal.plan_id}/execute`, { plan, confirm_unknown_cost: !!ev.target.confirm_unknown_cost.checked });
+    go.disabled = true; const o0 = $("#runout"); o0.hidden = false; location.hash = "orquestrador";
+    const r = await runJob(`/api/plans/${d.proposal.plan_id}/execute`, { plan, background: true, confirm_unknown_cost: !!ev.target.confirm_unknown_cost.checked }, o0);
     go.disabled = false;
     if (!r.ok) return out.append(el("p", { class: "err", textContent: "Erro: " + r.error }));
     const o = $("#runout"); o.hidden = false; renderRun(o, r.run); location.hash = "orquestrador"; refreshAll();
@@ -245,8 +266,10 @@ async function loadWorkflows() {
   const d = await api("/api/workflows"); WFS = d.ok ? d.workflows : [];
   $("#wflist").replaceChildren(table(WFS, [["name", "workflow"], [(w) => w.spec.steps.map((s) => `${s.id}(${s.type})`).join(" → "), "etapas"],
     [(w) => el("span", {}, btn("Executar", async () => { const inp = prompt("Entrada do workflow:"); if (!inp) return;
-      const r = await api(`/api/workflows/${w.id}/run`, { input: inp, confirm_unknown_cost: confirm("Aceitar modelos sem preço cadastrado?") });
-      msg($("#wfmsg"), r, r.ok ? `Execução #${r.run.id}: ${r.run.status}` : ""); loadWorkflows(); }), " ",
+      const r = await api(`/api/workflows/${w.id}/run`, { input: inp, background: true, confirm_unknown_cost: confirm("Aceitar modelos sem preço cadastrado?") });
+      msg($("#wfmsg"), r, r.ok ? `Execução #${r.run.id} iniciada em segundo plano` : "");
+      if (r.ok && r.run.job_id) { for (let i = 0; i < 600; i++) { await new Promise((x) => setTimeout(x, 500)); const j = await api(`/api/jobs/${r.run.job_id}`); if (!j.ok || j.job.finished) break; } }
+      loadWorkflows(); }), " ",
       btn("Editar", () => { $("#wfform").name.value = w.name; $("#wfspec").value = JSON.stringify(w.spec, null, 2); location.hash = "workflows"; }), " ",
       btn("Duplicar", async () => { await api(`/api/workflows/${w.id}/duplicate`, {}); loadWorkflows(); }), " ",
       btn("Remover", async () => { if (confirm(`Remover "${w.name}"?`)) { await api(`/api/workflows/${w.id}/delete`, {}); loadWorkflows(); } })), "ações"]]));
@@ -254,7 +277,8 @@ async function loadWorkflows() {
   $("#wfruns").replaceChildren(el("h3", { textContent: "Execuções de workflows" }), table(rr.ok ? rr.runs : [], [["id", "#"], ["workflow_id", "workflow"], ["status", "estado"],
     [(r) => r.log.map((l) => `${l.step || "-"}: ${l.result}`).join(" | "), "rastro"],
     [(r) => r.status === "aguardando aprovação" ? el("span", {}, btn("Aprovar", async () => { await api(`/api/workflow-runs/${r.id}/approve`, {}); loadWorkflows(); }), " ",
-      btn("Rejeitar", async () => { await api(`/api/workflow-runs/${r.id}/reject`, {}); loadWorkflows(); })) : "—", "decisão"]]));
+      btn("Rejeitar", async () => { await api(`/api/workflow-runs/${r.id}/reject`, {}); loadWorkflows(); }))
+      : r.status === "interrompida" ? btn("Retomar", async () => { const x = await api(`/api/workflow-runs/${r.id}/resume`, {}); msg($("#wfmsg"), x, x.ok ? `Retomada: ${x.run.status}` : ""); loadWorkflows(); }) : "—", "decisão"]]));
 }
 
 // -- projetos e memória ------------------------------------------------------------------------------

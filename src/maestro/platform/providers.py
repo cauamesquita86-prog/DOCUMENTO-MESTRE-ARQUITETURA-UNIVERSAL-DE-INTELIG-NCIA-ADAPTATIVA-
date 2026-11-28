@@ -95,13 +95,13 @@ class Reply:
     raw_finish: str | None = None
 
 
-def _request(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str) -> dict:
+def _open(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str):
+    """Abre a requisição e traduz erros HTTP/rede; devolve a resposta aberta (quem chama fecha)."""
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"content-type": "application/json", "user-agent": "maestro-platform", **headers})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read(MAX_RESPONSE_BYTES + 1)
+        return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
@@ -125,12 +125,61 @@ def _request(method: str, url: str, headers: dict[str, str], body: dict | None, 
         raise ProviderError(f"falha de rede: {redact(str(exc.reason), (secret,))[:200]}") from None
     except OSError as exc:
         raise ProviderError(f"falha de rede: {type(exc).__name__}") from None
+
+
+def _request(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str) -> dict:
+    resp = _open(method, url, headers, body, timeout, secret)
+    try:
+        raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    except TimeoutError:
+        raise ProviderTimeout(f"sem resposta em {timeout:.0f}s") from None
+    except OSError as exc:
+        raise ProviderError(f"falha de rede: {type(exc).__name__}") from None
+    finally:
+        resp.close()
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ProviderError("resposta grande demais")
     try:
         return json.loads(raw)
     except ValueError:
         raise ProviderError("resposta não é JSON") from None
+
+
+class Cancelled(ProviderError):
+    kind = "cancelled"
+
+
+def _sse(resp, cancel, timeout: float):
+    """Itera os objetos JSON de um fluxo SSE (linhas ``data: ...``). Verifica o cancelamento a cada linha
+    e fecha a conexão ao cancelar (o provedor deixa de enviar; não há garantia de que parou de processar)."""
+    total = 0
+    try:
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled("cancelado pelo usuário durante a resposta")
+            try:
+                line = resp.readline(1_000_000)
+            except TimeoutError:
+                raise ProviderTimeout(f"fluxo parado por mais de {timeout:.0f}s") from None
+            except OSError as exc:
+                raise ProviderError(f"fluxo interrompido: {type(exc).__name__}") from None
+            if not line:
+                return
+            total += len(line)
+            if total > MAX_RESPONSE_BYTES:
+                raise ProviderError("resposta grande demais")
+            line = line.strip()
+            if not line.startswith(b"data:"):
+                continue
+            payload = line[5:].strip()
+            if payload == b"[DONE]":
+                return
+            try:
+                yield json.loads(payload)
+            except ValueError:
+                continue
+    finally:
+        resp.close()
 
 
 class Provider:
@@ -232,3 +281,72 @@ class Provider:
                          time.monotonic() - t0, cand.get("finishReason"))
         except (KeyError, TypeError, AttributeError, IndexError):
             raise ProviderError("formato inesperado em generateContent") from None
+
+    def chat_stream(self, model: str, system: str, prompt: str, on_delta, max_tokens: int = 1024, timeout: float = 60.0,
+                    cancel=None, temperature: float | None = None) -> Reply:
+        """Como ``chat``, mas chama ``on_delta(texto_parcial_novo)`` à medida que o provedor envia (SSE).
+        Em cancelamento levanta ``Cancelled`` com o texto já recebido em ``exc.partial``."""
+        if not isinstance(model, str) or not _MODEL_RE.fullmatch(model) or ".." in model:
+            raise ProviderError("identificador de modelo inválido")
+        t0, f, parts = time.monotonic(), self.spec.family, []
+        tin = tout = finish = None
+        got = model
+
+        def emit(txt):
+            if txt:
+                parts.append(txt)
+                on_delta(txt)
+        try:
+            if f == "openai":
+                body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "stream": True,
+                                        "stream_options": {"include_usage": True},
+                                        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+                if temperature is not None:
+                    body["temperature"] = temperature
+                resp = _open("POST", f"{self.base}/chat/completions", self._h(), body, timeout, self.key)
+                for ev in _sse(resp, cancel, timeout):
+                    got = ev.get("model", got)
+                    for ch in ev.get("choices") or []:
+                        emit(((ch.get("delta") or {}).get("content")) or "")
+                        finish = ch.get("finish_reason") or finish
+                    u = ev.get("usage")
+                    if u:
+                        tin, tout = u.get("prompt_tokens"), u.get("completion_tokens")
+            elif f == "anthropic":
+                body = {"model": model, "max_tokens": max_tokens, "system": system, "stream": True,
+                        "messages": [{"role": "user", "content": prompt}]}
+                if temperature is not None:
+                    body["temperature"] = temperature
+                resp = _open("POST", f"{self.base}/v1/messages", self._h(), body, timeout, self.key)
+                for ev in _sse(resp, cancel, timeout):
+                    t = ev.get("type")
+                    if t == "message_start":
+                        m = ev.get("message") or {}
+                        got, tin = m.get("model", got), (m.get("usage") or {}).get("input_tokens")
+                    elif t == "content_block_delta":
+                        emit((ev.get("delta") or {}).get("text") or "")
+                    elif t == "message_delta":
+                        tout = (ev.get("usage") or {}).get("output_tokens", tout)
+                        finish = (ev.get("delta") or {}).get("stop_reason") or finish
+                    elif t == "error":
+                        raise ProviderError(f"erro no fluxo: {str((ev.get('error') or {}).get('type'))[:80]}")
+            else:
+                body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                        "systemInstruction": {"parts": [{"text": system}]},
+                        "generationConfig": {"maxOutputTokens": max_tokens,
+                                             **({"temperature": temperature} if temperature is not None else {})}}
+                resp = _open("POST", f"{self.base}/models/{urllib.parse.quote(model, safe='-._')}:streamGenerateContent?alt=sse",
+                             self._h(), body, timeout, self.key)
+                for ev in _sse(resp, cancel, timeout):
+                    for cand in ev.get("candidates") or []:
+                        for p in ((cand.get("content") or {}).get("parts") or []):
+                            if isinstance(p, dict):
+                                emit(p.get("text") or "")
+                        finish = cand.get("finishReason") or finish
+                    u = ev.get("usageMetadata")
+                    if u:
+                        tin, tout = u.get("promptTokenCount", tin), u.get("candidatesTokenCount", tout)
+        except Cancelled as exc:
+            exc.partial = "".join(parts)
+            raise
+        return Reply("".join(parts), tin, tout, got, time.monotonic() - t0, finish)

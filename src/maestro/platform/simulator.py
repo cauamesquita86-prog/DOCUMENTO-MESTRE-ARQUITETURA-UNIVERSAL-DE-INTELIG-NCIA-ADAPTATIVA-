@@ -7,7 +7,7 @@ Anthropic (/v1/models, /v1/messages) e Gemini (/models, :generateContent). Serve
 * experimentar a interface sem chaves (modo ``--simulator``; a interface rotula tudo como SIMULADO).
 
 Chaves aceitas: qualquer uma que comece com ``sim-``; ``sim-bad...`` devolve 401, ``sim-slow...``
-demora 3 s, ``sim-429...`` devolve 429. As respostas são determinísticas e não inteligentes:
+demora 3 s, ``sim-429...`` devolve 429, ``sim-drip...`` transmite devagar (0,3 s por palavra). As respostas são determinísticas e não inteligentes:
 ecoam a tarefa e calculam aritmética simples quando a encontram.
 """
 
@@ -120,6 +120,8 @@ class _H(BaseHTTPRequestHandler):
         if not self._guard():
             return
         fam = self._fam()
+        if body.get("stream") or "streamGenerateContent" in self.path:
+            return self._stream(fam, body)
         if fam == "anthropic":
             text = _answer(body["model"], body.get("system", ""), body["messages"][-1]["content"])
             self._reply(200, {"content": [{"type": "text", "text": text}], "model": body["model"], "stop_reason": "end_turn",
@@ -136,6 +138,47 @@ class _H(BaseHTTPRequestHandler):
             self._reply(200, {"model": body["model"], "choices": [{"message": {"role": "assistant", "content": text},
                                                                     "finish_reason": "stop"}],
                               "usage": {"prompt_tokens": len(json.dumps(msgs)) // 4, "completion_tokens": len(text) // 4}})
+
+
+    def _stream(self, fam: str, body: dict) -> None:
+        if fam == "anthropic":
+            model, prompt = body["model"], body["messages"][-1]["content"]
+        elif fam == "gemini":
+            model, prompt = self.path.split("/models/")[1].split(":")[0], body["contents"][-1]["parts"][0]["text"]
+        else:
+            model, prompt = body["model"], body["messages"][-1]["content"]
+        text = _answer(model, "", prompt)
+        words = [w + " " for w in text.split(" ")]
+        pause = 0.3 if self._key().startswith("sim-drip") else 0.01
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+
+        def send(obj):
+            self.wfile.write(b"data: " + json.dumps(obj).encode() + b"\n\n")
+            self.wfile.flush()
+        try:
+            if fam == "anthropic":
+                send({"type": "message_start", "message": {"model": model, "usage": {"input_tokens": len(prompt) // 4}}})
+            for w in words:
+                time.sleep(pause)
+                if fam == "anthropic":
+                    send({"type": "content_block_delta", "delta": {"type": "text_delta", "text": w}})
+                elif fam == "gemini":
+                    send({"candidates": [{"content": {"parts": [{"text": w}]}}]})
+                else:
+                    send({"model": model, "choices": [{"delta": {"content": w}, "finish_reason": None}]})
+            if fam == "anthropic":
+                send({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": len(text) // 4}})
+                send({"type": "message_stop"})
+            elif fam == "gemini":
+                send({"candidates": [{"content": {"parts": []}, "finishReason": "STOP"}],
+                      "usageMetadata": {"promptTokenCount": len(prompt) // 4, "candidatesTokenCount": len(text) // 4}})
+            else:
+                send({"model": model, "choices": [], "usage": {"prompt_tokens": len(prompt) // 4, "completion_tokens": len(text) // 4}})
+                self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            return  # cliente cancelou e fechou a conexão
 
 
 class Simulator:

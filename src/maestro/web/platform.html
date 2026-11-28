@@ -168,7 +168,9 @@
     </section>
 
     <section id="roadmap"><h2>Limitações conhecidas</h2>
-      <ul><li>Respostas chegam inteiras (sem streaming) e uma execução em andamento não pode ser cancelada pela interface.</li>
+      <ul><li>Cancelar interrompe o recebimento da resposta; não há garantia de que o provedor parou de processar (e cobrar).</li>
+        <li>Execuções em segundo plano vivem no processo: se o MAESTRO for fechado, a execução de orquestração em andamento
+          se perde (o que já terminou fica no histórico); workflows ficam "interrompidos" e podem ser retomados.</li>
         <li>Qualidade "observada" vem só das suas notas (👍/👎); sem notas, a qualidade é desconhecida e vale neutra no roteador.</li>
         <li>Recuperação de senha é pelo terminal da máquina (<code>python -m maestro platform-admin reset-password</code>): não há e-mail.</li>
         <li>Integração com provedores reais depende das suas chaves; o simulador não é IA.</li>

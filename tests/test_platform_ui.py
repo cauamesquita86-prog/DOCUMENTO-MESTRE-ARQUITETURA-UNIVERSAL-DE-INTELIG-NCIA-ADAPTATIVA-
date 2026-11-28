@@ -136,3 +136,30 @@ def test_v07_flows_in_browser(browser, url):
     assert "sim-key" not in page.content()
     assert not errors, errors
     page.close()
+
+
+def test_live_stream_and_cancel_in_browser(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(url)
+    page.wait_for_selector("#simbanner:not([hidden])")
+    page.fill("#register input[name=email]", "cancel@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    page.select_option("#prov", "openai")
+    page.fill("#connect input[name=api_key]", "sim-drip-111111")  # simulador transmite devagar
+    page.check("#connect input[name=use_simulator]")
+    page.click("#connect button")
+    page.wait_for_selector("#connmsg:has-text('Conexão salva')")
+    page.wait_for_selector(".pickrow")
+    page.select_option("#mode", "single")
+    page.locator(".pk").first.check()
+    page.check("#runform input[name=confirm_unknown_cost]")
+    page.click("#runbtn")
+    page.wait_for_selector("#runout .live pre:has-text('SIMULADO')")  # texto parcial apareceu ao vivo
+    page.click("#runout button:has-text('Cancelar execução')")
+    page.wait_for_selector("#runout h3:has-text('cancelada')", timeout=20000)
+    assert not errors, errors
+    page.close()

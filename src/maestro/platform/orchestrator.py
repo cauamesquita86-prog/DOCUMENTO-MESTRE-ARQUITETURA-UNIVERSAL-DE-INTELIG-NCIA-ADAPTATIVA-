@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from ..redact import redact
-from .providers import PROVIDERS, AuthError, Provider, ProviderError, ProviderTimeout, RateLimited
+from .providers import PROVIDERS, AuthError, Cancelled, Provider, ProviderError, ProviderTimeout, RateLimited
 from .store import Store
 from .vault import Vault, VaultError, hint
 
@@ -108,6 +108,7 @@ def compare(answers: list[dict[str, Any]]) -> dict[str, Any]:
 
 class Platform:
     def __init__(self, data_dir: str, allow_custom_base_url: bool = False):
+        self._jobs_by_run: dict[int, Any] = {}
         self.vault = Vault(data_dir)
         self.store = Store(f"{data_dir}/platform.sqlite3")
         self.allow_custom_base_url = allow_custom_base_url
@@ -254,13 +255,21 @@ class Platform:
               max_tokens: int) -> dict[str, Any]:
         prov, c = self._provider(user_id, int(target["credential_id"]))
         label = f"{c['label']}·{target['model']}"
+        job = self._jobs_by_run.get(run_id)
         t0 = time.time()
         attempts = 0
         try:
             while True:  # retentativa só para 429/5xx/timeout, no máximo RETRIES vezes, com espera crescente
+                if job is not None and job.cancel.is_set():
+                    raise Cancelled("cancelado antes do envio (o provedor não foi chamado)")
                 attempts += 1
                 try:
-                    r = prov.chat(target["model"], system, prompt, max_tokens=max_tokens, timeout=CALL_TIMEOUT)
+                    if job is None:
+                        r = prov.chat(target["model"], system, prompt, max_tokens=max_tokens, timeout=CALL_TIMEOUT)
+                    else:  # execução em segundo plano: transmite e permite cancelar no meio
+                        key = job.open_stream(label, step)
+                        r = prov.chat_stream(target["model"], system, prompt, lambda t, k=key: job.delta(k, t),
+                                             max_tokens=max_tokens, timeout=CALL_TIMEOUT, cancel=job.cancel)
                     break
                 except (RateLimited, ProviderTimeout, ProviderError) as exc:
                     transient = isinstance(exc, (RateLimited, ProviderTimeout)) or " HTTP 5" in str(exc)
@@ -279,6 +288,11 @@ class Platform:
                    "status": getattr(exc, "kind", "error"), "error": redact(str(exc), (prov.key,))[:400],
                    "latency_s": round(time.time() - t0, 3), "tokens_in": None, "tokens_out": None, "cost_usd": None,
                    "attempts": attempts}
+            if isinstance(exc, Cancelled):
+                res["text"] = getattr(exc, "partial", "")
+                if attempts:
+                    res["error"] += ("; o provedor pode ter concluído e cobrado a chamada mesmo assim — custo desconhecido, "
+                                     "não zero")
         res["call_id"] = self.store.x(
             "INSERT INTO calls(run_id, user_id, step, provider, model, status, error, latency, tokens_in, "
             "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -368,6 +382,7 @@ class Platform:
         prompt, extra = self._prepare_prompt(user_id, req, prompt)
         run_id = self.store.x("INSERT INTO runs(user_id, mode, prompt, status, created) VALUES (?,?,?,?,?)",
                               (user_id, mode, original_prompt, "executando", time.time()))
+        self._bind_job(run_id, req)
         steps: list[dict] = []
         t0 = time.time()
         system = BASE_SYSTEM
@@ -425,7 +440,10 @@ class Platform:
                                                 "note": "custo calculado com tokens informados pelo provedor × preço cadastrado "
                                                         "pelo usuário; não é a fatura do provedor"},
                       "elapsed_s": round(time.time() - t0, 3), **extra}
-            status = "concluída" if any(c["status"] == "ok" for c in calls) else "falhou"
+            if any(c["status"] == "cancelled" for c in calls):
+                status = "cancelada"
+            else:
+                status = "concluída" if any(c["status"] == "ok" for c in calls) else "falhou"
         except PlatformError:
             self.store.x("UPDATE runs SET status='falhou', finished=? WHERE id=?", (time.time(), run_id))
             raise
@@ -436,6 +454,12 @@ class Platform:
                       sum(c.get("tokens_in") or 0 for c in calls), sum(c.get("tokens_out") or 0 for c in calls), run_id, user_id))
         self._after_run(user_id, req, result, status)
         return result | {"status": status}
+
+    def _bind_job(self, run_id: int, req: dict) -> None:
+        job = req.get("_job")
+        if job is not None and hasattr(job, "cancel") and hasattr(job, "delta"):  # só objetos Job internos (JSON não cria)
+            self._jobs_by_run[run_id] = job
+            job.run_ids.append(run_id)
 
     # ganchos (sobrescritos por services.Maestro)
     def _prepare_prompt(self, user_id: int, req: dict, prompt: str) -> tuple[str, dict]:
