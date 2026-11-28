@@ -114,9 +114,11 @@ class _H(BaseHTTPRequestHandler):
             self._reply(200, {"data": [{"id": m, "object": "model"} for m in MODELS["openai"]]})
 
     def do_POST(self):
+        # lê o corpo ANTES de responder: responder 401/429 com corpo não lido faz o Windows reiniciar a conexão
+        # (o cliente veria "erro de rede" em vez do código HTTP) — achado na CI do Windows
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
         if not self._guard():
             return
-        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
         fam = self._fam()
         if fam == "anthropic":
             text = _answer(body["model"], body.get("system", ""), body["messages"][-1]["content"])
