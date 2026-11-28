@@ -234,7 +234,7 @@ class Coordinator:
                 timeout = timeout_cap if timeout is None else min(timeout, timeout_cap)
             error = kind = None
             try:
-                out = run_with_timeout(lambda: spec.solve(task, attempt), timeout)
+                out = run_with_timeout(lambda s=spec, a=attempt: s.solve(task, a), timeout)
                 cost, lat, value = out.cost, out.latency, out.value
             except Exception as exc:  # isolamento: falha local não derruba o núcleo
                 error, kind = redact(f"{type(exc).__name__}: {exc}", secret_values_from_env()), classify_error(exc)

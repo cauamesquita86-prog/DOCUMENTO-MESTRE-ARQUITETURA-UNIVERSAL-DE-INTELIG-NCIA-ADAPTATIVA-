@@ -3,6 +3,21 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Corrigido
+- CI: `pip-audit` falhava em 3 execuções seguidas por CVEs em `filelock`/`setuptools` do ambiente do runner. Agora roda em venv isolado só com o Maestro.
+- Teste de vazão da memória reprovava no Windows (284 episódios/s medidos; limite reduzido para 100/s, documentado).
+- Closures de timeout/relógio capturavam variáveis de laço (ruff B023).
+- `ExperienceStore` passa a fechar conexões esquecidas na coleta de lixo.
+- `public/` desatualizado em relação ao código; detectado pela própria verificação da CI.
+
+### Adicionado
+- README reescrito para visitantes externos; `docs/INSTALACAO.md`, `CONFIGURACAO.md`, `EXECUCAO.md`, `TESTES.md`, `SOLUCAO_DE_PROBLEMAS.md` e `FAQ.md`.
+- `examples/quickstart.py` (componentes reais, sem rede) com teste.
+- Marcadores pytest por categoria; ruff; cobertura; CI em Linux/Windows/macOS com permissões mínimas.
+- `CODE_OF_CONDUCT.md`, modelos de issue e de PR, contato privado de vulnerabilidades.
+
 ## [0.2.0] — 2026-11-28
 
 ### Corrigido (auditoria: docs/AUDITORIA.md)

@@ -355,7 +355,15 @@ class ExperienceStore:
 
     def close(self) -> None:
         with self._lock:
-            self._db.close()
+            if self._db is not None:
+                self._db.close()
+                self._db = None  # type: ignore[assignment]
+
+    def __del__(self):  # rede de segurança: fecha conexões esquecidas
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def __enter__(self):
         return self

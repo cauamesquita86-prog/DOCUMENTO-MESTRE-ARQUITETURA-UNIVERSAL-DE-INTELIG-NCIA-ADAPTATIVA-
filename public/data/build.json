@@ -1,7 +1,7 @@
 {
  "version": "0.2.0",
- "source_commit": "a3ec2cdad12b05780a1a7567a9282b03a876655b",
- "source_date": "2026-11-28T06:16:01+00:00",
+ "source_commit": "e52275e370035bec15842e6d2ca88d1f30d5b19a",
+ "source_date": "2026-11-28T15:58:53+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",
@@ -15,8 +15,8 @@
   },
   {
    "path": "maestro/benchmark.py",
-   "sha256": "2af70f47471bf0959b292759740dbe25d2fbdceec29eda9cebde4f49cec9b406",
-   "bytes": 26410
+   "sha256": "a26a193115f5b684db6a9f362f032e398de7ff49dea479a2a076122e5de47908",
+   "bytes": 26408
   },
   {
    "path": "maestro/config.py",
@@ -25,13 +25,13 @@
   },
   {
    "path": "maestro/coordinator.py",
-   "sha256": "999c99493edd2509c356f61b053fc656e06c492251032eb53e2361f08fd1da3c",
-   "bytes": 15265
+   "sha256": "3b476bb3cfbdefb7ba7cfa7914ed5758dfba4770d52f9237827c7789ec017d1e",
+   "bytes": 15274
   },
   {
    "path": "maestro/demo.py",
-   "sha256": "3bb7ed351dc460fd099bfaa1ddc18380d8885915df2bbb494b49dfab5b01d624",
-   "bytes": 11971
+   "sha256": "fd53596b49bdad10397ac65ca2d813a3f0f0e0134e9d0e194e7a35986bd2feef",
+   "bytes": 11936
   },
   {
    "path": "maestro/evaluation.py",
@@ -45,8 +45,8 @@
   },
   {
    "path": "maestro/memory.py",
-   "sha256": "7fec30c747b8fd596e81ae0d712bcca36a2b433e968913e3201beddc48a10aa0",
-   "bytes": 16607
+   "sha256": "e0763fd79e840b4e561d36aa4f40cde47ceaeed1244e551fc7f03dbb05d758b9",
+   "bytes": 16863
   },
   {
    "path": "maestro/policy.py",

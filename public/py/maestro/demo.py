@@ -20,12 +20,11 @@ from . import __version__
 from .benchmark import (COST_WEIGHT, KNOWN_CATEGORIES, LATENCY_WEIGHT, SCENARIOS, STRATEGIES, Environment,
                         build_coordinator, default_roster, task_stream)
 from .coordinator import Coordinator
-from .evaluation import summarize
 from .knowledge import KnowledgeBase
 from .memory import ExperienceStore
 from .policy import PolicyGate
 from .routing import AdaptiveRouter
-from .specialists import MAX_EXPR_CHARS, MAX_LIST_LEN, SOLVERS, InvalidInput, ToolSpecialist
+from .specialists import MAX_EXPR_CHARS, MAX_LIST_LEN, InvalidInput, ToolSpecialist
 from .tasks import make_task
 from .types import Task
 
@@ -93,8 +92,8 @@ def run_experiment(scenario: str, strategies: list[str], seed: int = 0, n_tasks:
         roster = default_roster(seed, sc.failure_rate)
         env = Environment(sc, roster)
         step = {"t": 0}
-        mem = ExperienceStore(namespace=f"demo-{st}", clock=lambda: float(step["t"]))
-        coord = build_coordinator(sc, st, seed, roster, clock=lambda: float(step["t"]), memory=mem)
+        mem = ExperienceStore(namespace=f"demo-{st}", clock=lambda s=step: float(s["t"]))
+        coord = build_coordinator(sc, st, seed, roster, clock=lambda s=step: float(s["t"]), memory=mem)
         timeline, audit = [], []
         for t, task in enumerate(tasks):
             step["t"] = t

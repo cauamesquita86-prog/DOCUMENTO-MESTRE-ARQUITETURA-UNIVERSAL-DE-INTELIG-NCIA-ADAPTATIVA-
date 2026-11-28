@@ -1,5 +1,11 @@
 # Implantação
 
+> **Decisão do proprietário (2026-11-28): o Maestro não será hospedado.** O GitHub é o ponto de acesso ao projeto, e a demonstração roda apenas localmente (`scripts/serve_site.py`).
+>
+> O `vercel.json` permanece só como fonte dos cabeçalhos de segurança que o servidor local aplica. Nenhum deploy foi feito.
+>
+> O conteúdo abaixo documenta a arquitetura da demonstração caso a decisão mude.
+
 ## Arquitetura de produção
 
 Site **estático** (`public/`, gerado por `scripts/build_site.py`). O código Python do Maestro roda **no navegador do visitante**, via Pyodide 0.26.4 (Python 3.12 em WebAssembly), carregado do CDN oficial `cdn.jsdelivr.net/pyodide`.

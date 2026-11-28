@@ -1,7 +1,6 @@
 # Contribuindo
 
-> Antes de aceitar contribuições externas é preciso definir a licença
-> (ver [docs/LICENCA.md](docs/LICENCA.md)).
+> **Atenção:** o projeto ainda não tem licença ([docs/LICENCA.md](docs/LICENCA.md)). Issues e discussões são bem-vindas; Pull Requests de código só poderão ser incorporados depois que a licença for definida.
 
 ## Diretriz fundamental
 
@@ -21,11 +20,20 @@ substituir validação por argumentos promocionais. Na prática:
 
 ## Fluxo
 
+1. Abra uma issue com o modelo adequado (bug ou funcionalidade) antes de trabalhos grandes.
+2. Faça um fork e crie uma branch a partir de `claude/adaptive-intelligence-architecture-u7zuhm`.
+3. Ambiente: [docs/INSTALACAO.md](docs/INSTALACAO.md).
+4. Antes do PR:
+
 ```bash
-pip install -e ".[dev]"
 pytest
-python -m maestro.benchmark --seeds 10 --ablation --out benchmarks/results
+ruff check src tests scripts examples
+python -m maestro.benchmark --seeds 10 --extras --out benchmarks/results   # só se mexeu em roteamento/benchmark
 ```
+
+5. Abra o Pull Request seguindo o modelo. **Nenhuma contribuição é incorporada sem revisão humana e CI verde.**
+
+Para reproduzir um bug, informe os comandos exatos, a semente (se envolver o benchmark), o sistema operacional, a versão do Python e o commit. Remova segredos e dados pessoais da saída.
 
 * Código e identificadores em inglês; documentação em português.
 * Sem dependências de execução novas sem discussão prévia.
