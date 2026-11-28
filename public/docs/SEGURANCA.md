@@ -4,41 +4,38 @@
 
 | Versão | Suporte |
 |---|---|
-| 0.2.x | ✅ (prova de conceito — não usar em produção) |
-| 0.1.x | ❌ |
+| 0.4.x | ✅ prova de conceito — não usar em produção |
+| 0.3.x | ⚠️ apenas correções críticas |
+| ≤ 0.2.x | ❌ |
 
 ## Relatando vulnerabilidades
 
-Não abra issue pública para vulnerabilidades. Use o recurso
-**Security → Report a vulnerability** (GitHub Private Vulnerability Reporting)
-deste repositório. Resposta inicial esperada em até 7 dias.
+Não abra issue pública para vulnerabilidades. Use **Security → Report a vulnerability**
+(GitHub Private Vulnerability Reporting) deste repositório. Resposta inicial esperada em até 7 dias.
 
-## Modelo de ameaça atual
+## Modelo de ameaça da biblioteca
 
-Especialistas são código executado **no mesmo processo** do núcleo, com as
-mesmas permissões. Portanto:
+* Especialistas comuns rodam **no processo do núcleo**, com as mesmas permissões: só registre código confiável.
+  O timeout por thread devolve o controle, mas não interrompe a thread.
+* `IsolatedSpecialist` executa o especialista em **outro processo**: timeout efetivo (SIGTERM → SIGKILL),
+  reinício com limite, mensagens **JSON (nunca pickle)** e, no POSIX, limites de memória e CPU.
+  Isso contém travamentos e quedas; **não é um sandbox** contra código malicioso (o filho tem as permissões do usuário).
+* O orçamento limita custo declarado/observado, não recursos do sistema.
+* SQLite e log de auditoria guardam payloads em texto; proteja esses arquivos. A cadeia de hash **detecta**
+  adulteração, não a impede.
+* Expressões são avaliadas por AST com lista branca, nunca com `eval`.
+* Segredos só por variáveis de ambiente; mensagens de erro e logs passam por mascaramento.
 
-* **Só registre especialistas de origem confiável.** Não há sandbox.
-* Exceções são isoladas, e um timeout devolve o controle ao núcleo. Mas a thread
-  do especialista **não é interrompida**: laços infinitos e consumo excessivo de memória
-  continuam possíveis (não há isolamento de processo).
-* O orçamento (`budget`) limita custo declarado/observado, não recursos do sistema.
-* O banco SQLite e o log de auditoria guardam payloads e scores em texto;
-  não grave dados sensíveis sem proteger esses arquivos.
-* Os solucionadores simulados avaliam expressões via AST com lista branca,
-  nunca com `eval`.
+## Vitrine (`python -m maestro serve`)
 
-## Site público
+Controles, testes e recomendações de implantação: [PUBLIC_DEMO.md](PUBLIC_DEMO.md). Resumo: escuta local por padrão;
+nenhuma rota executa código, comando ou arquivo do visitante; entradas validadas e limitadas; proteção CSRF;
+limite de requisições e de processos simultâneos; sessões isoladas; CSP `default-src 'self'`; erros genéricos.
 
-* Totalmente estático. O código do visitante roda na aba dele, via WebAssembly, e não há execução em servidor.
-* CSP restrita, `nosniff`, `frame-ancestors 'none'`, HSTS e `Permissions-Policy` (ver `vercel.json`).
-* Os arquivos Python publicados são verificados por SHA-256 no navegador antes de executar.
-* Todas as entradas da API de demonstração (`maestro.demo`) são validadas e limitadas; a função de entrada aceita só nomes da lista branca.
-* Testado em `tests/test_demo.py` (entradas maliciosas) e `tests/e2e/test_site.py` (navegador real).
+A demonstração antiga em Pyodide (`site/`, `public/`, `vercel.json`) é estática e roda no navegador do visitante;
+não está hospedada.
 
-## Controles implementados na v0.2
+## Verificações automáticas (CI)
 
-Timeout por especialista, circuit breaker, orçamento, limites de entrada, credenciais lidas só de variáveis de ambiente e nunca registradas, carregamento de snapshot validado, cadeia de hash contra adulteração da memória.
-
-Controles planejados (ROADMAP): execução
-em subprocesso, permissões por especialista e interrupção externa.
+Gitleaks no histórico completo, `pip-audit` das dependências declaradas, ruff, testes de segurança
+(`pytest -m security`), incluindo os da API da vitrine.

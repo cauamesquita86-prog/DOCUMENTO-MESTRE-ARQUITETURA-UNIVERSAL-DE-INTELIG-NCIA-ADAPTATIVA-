@@ -2,6 +2,8 @@
 
     python -m maestro demo      # demonstração real: especialistas isolados, falhas reais, decisões do roteador
     python -m maestro doctor    # diagnóstico do ambiente
+    python -m maestro scenario all   # os 7 cenários demonstrativos (normal, concurrent, failure, ...)
+    python -m maestro serve     # vitrine interativa em http://127.0.0.1:8000/
     python -m maestro bench ... # benchmark (mesmo que maestro-bench)
 
 Nenhum comando usa rede, credenciais ou serviços pagos.
@@ -147,6 +149,31 @@ def demo(tasks: int = 40, seed: int = 0, show: int = 15) -> int:
     return 0
 
 
+def scenario(names: list[str], as_json: bool = False) -> int:
+    import json
+
+    from . import showcase
+    if names == ["all"]:
+        names = list(showcase.SCENARIOS)
+    bad = [n for n in names if n not in showcase.SCENARIOS]
+    if bad:
+        _print(f"cenário desconhecido: {', '.join(bad)}; opções: all, {', '.join(showcase.SCENARIOS)}")
+        return 2
+    ok = True
+    for n in names:
+        r = showcase.run(n)
+        ok = ok and r["ok"]
+        if as_json:
+            _print(json.dumps(r, ensure_ascii=False, default=str))
+            continue
+        _print(f"\n=== {r['title']} ({r['elapsed_ms']:.0f} ms) ===")
+        _print(f"natureza: {r['nature']}")
+        for st in r["steps"]:
+            _print(f"  {st['t_ms']:>8.1f} ms  [{st['kind']:8s}] {st['text']}")
+        _print(f"  métricas: {json.dumps(r['metrics'], ensure_ascii=False, default=str)}")
+    return 0 if ok else 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m maestro", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -155,6 +182,12 @@ def main(argv=None) -> int:
     d.add_argument("--tasks", type=int, default=40)
     d.add_argument("--seed", type=int, default=0)
     sub.add_parser("doctor", help="diagnóstico do ambiente")
+    sc = sub.add_parser("scenario", help="cenários demonstrativos reais (all ou nomes)")
+    sc.add_argument("names", nargs="+")
+    sc.add_argument("--json", action="store_true")
+    from .server import add_arguments
+    sv = sub.add_parser("serve", help="vitrine web interativa (local por padrão)")
+    add_arguments(sv)
     b = sub.add_parser("bench", help="benchmark (argumentos de maestro-bench)", add_help=False)
     b.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
@@ -164,6 +197,11 @@ def main(argv=None) -> int:
         return demo(a.tasks, a.seed)
     if a.cmd == "doctor":
         return doctor()
+    if a.cmd == "scenario":
+        return scenario(a.names, a.json)
+    if a.cmd == "serve":
+        from .server import serve
+        return serve(a.host, a.port, a.trust_proxy, a.secure_cookie)
     from .benchmark import main as bench_main
     return bench_main(a.rest)
 

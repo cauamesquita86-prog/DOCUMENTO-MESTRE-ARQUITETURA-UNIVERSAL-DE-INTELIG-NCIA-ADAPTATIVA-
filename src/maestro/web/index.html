@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro — vitrine interativa</title>
+<meta name="description" content="Núcleo de coordenação adaptativa de especialistas: demonstração local com componentes reais.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip" href="#demo">Pular para a demonstração</a>
+<header class="top">
+  <div class="wrap bar">
+    <strong class="brand">Maestro <span id="ver" class="muted"></span></strong>
+    <nav aria-label="Seções">
+      <a href="#sobre">Sobre</a><a href="#arquitetura">Arquitetura</a><a href="#demo">Demonstração</a>
+      <a href="#tarefa">Tarefa</a><a href="#monitor">Monitoramento</a><a href="#instalar">Instalação</a>
+      <a href="#avaliar">Avaliar</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+<section id="sobre" class="hero">
+  <h1>Coordenação adaptativa de especialistas, com falhas de verdade</h1>
+  <p class="lead">O Maestro recebe tarefas, escolhe qual especialista deve resolvê-las, executa cada especialista
+    em um processo separado, interrompe o que trava, isola o que falha repetidamente e registra tudo numa memória
+    verificável. Esta página conversa com um servidor Python local que executa o código real.</p>
+  <div class="cards" id="nature" aria-live="polite"></div>
+  <p class="note">Status: prova de conceito <b>v0.3</b>, pronta para testes públicos com limitações. Não é um produto
+    de produção. Não há modelo de linguagem envolvido nesta demonstração.</p>
+</section>
+
+<section id="arquitetura">
+  <h2>Arquitetura</h2>
+  <svg class="diagram" viewBox="0 0 760 250" role="img" aria-labelledby="dtitle">
+    <title id="dtitle">Fluxo: tarefa, coordenador, roteador, circuit breaker, processos isolados, avaliador e memória</title>
+    <g class="box"><rect x="10" y="95" width="100" height="56" rx="8"/><text x="60" y="128">Tarefa</text></g>
+    <g class="box hi"><rect x="150" y="80" width="150" height="86" rx="8"/><text x="225" y="112">Coordinator</text>
+      <text x="225" y="134" class="sm">tentativas · orçamento</text><text x="225" y="150" class="sm">thread-safe</text></g>
+    <g class="box"><rect x="150" y="10" width="150" height="48" rx="8"/><text x="225" y="39">Roteador adaptativo</text></g>
+    <g class="box"><rect x="150" y="190" width="150" height="48" rx="8"/><text x="225" y="219">Circuit breaker</text></g>
+    <g class="box hi"><rect x="350" y="70" width="180" height="106" rx="8"/><text x="440" y="98">Processos isolados</text>
+      <text x="440" y="120" class="sm">spawn · JSON por pipe</text><text x="440" y="138" class="sm">timeout → SIGTERM → SIGKILL</text>
+      <text x="440" y="156" class="sm">reinício automático</text></g>
+    <g class="box"><rect x="580" y="40" width="170" height="48" rx="8"/><text x="665" y="69">Avaliador</text></g>
+    <g class="box"><rect x="580" y="150" width="170" height="60" rx="8"/><text x="665" y="176">Memória SQLite</text>
+      <text x="665" y="196" class="sm">WAL · cadeia de hash</text></g>
+    <g class="arrows"><path d="M110 123H150"/><path d="M225 80V58"/><path d="M225 166V190"/><path d="M300 123H350"/>
+      <path d="M530 100L580 70"/><path d="M530 150L580 175"/><path d="M665 88V150"/></g>
+  </svg>
+  <p>Detalhes em <a href="https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/blob/main/ARCHITECTURE.md">ARCHITECTURE.md</a>.</p>
+</section>
+
+<section id="demo">
+  <h2>Demonstração interativa: 7 cenários</h2>
+  <p>Cada botão inicia processos de sistema operacional reais no servidor e mostra a linha do tempo medida.
+    Os especialistas desses cenários são <b>determinísticos</b>; as falhas são <b>injetadas de propósito</b>.</p>
+  <div class="buttons" id="scenarios"></div>
+  <div id="scen-out" class="panel" aria-live="polite"><p class="muted">Escolha um cenário.</p></div>
+</section>
+
+<section id="tarefa">
+  <h2>Envie uma tarefa</h2>
+  <p>A tarefa vai para o núcleo da <b>sua sessão</b>, com roteador adaptativo que aprende a cada envio. Os especialistas
+    aqui são os <b>simulados</b> do benchmark (erram de propósito) mais uma ferramenta exata real.</p>
+  <form id="task-form" class="form">
+    <label>Categoria <select id="cat" name="category"></select></label>
+    <label class="grow">Entrada <input id="payload" name="payload" maxlength="2000" required value="6 * 7 - 2"></label>
+    <button type="submit">Executar</button>
+  </form>
+  <div id="task-out" class="panel" aria-live="polite"></div>
+</section>
+
+<section id="monitor">
+  <h2>Monitoramento da sua sessão</h2>
+  <div class="row"><button id="refresh" type="button" class="ghost">Atualizar</button>
+    <button id="reset" type="button" class="ghost">Limpar histórico</button></div>
+  <div class="grid">
+    <div class="panel"><h3>Contadores</h3><div id="counters"></div></div>
+    <div class="panel"><h3>Memória</h3><div id="mem"></div></div>
+  </div>
+  <div class="panel"><h3>Especialistas e circuitos</h3><div id="specs" class="scroll"></div></div>
+  <div class="panel"><h3>Histórico</h3><div id="hist" class="scroll"></div></div>
+</section>
+
+<section id="instalar">
+  <h2>Instalação local</h2>
+  <pre><code>git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro
+cd maestro
+python -m venv .venv &amp;&amp; . .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -e .
+python -m maestro doctor
+python -m maestro scenario all
+python -m maestro serve                          # esta página em http://127.0.0.1:8000/</code></pre>
+  <p>Requisitos: Python 3.10+. Nenhuma dependência externa, chave de API ou serviço pago.</p>
+</section>
+
+<section id="avaliar">
+  <h2>Testes, métricas e contribuição</h2>
+  <ul>
+    <li>Testes: <code>pip install -e ".[dev]" &amp;&amp; pytest -q</code> (CI em Linux, Windows e macOS, Python 3.10–3.13).</li>
+    <li>Benchmarks reproduzíveis e limitações: <code>benchmarks/results/</code> e <code>docs/AUDITORIA_ENGENHARIA.md</code>.</li>
+    <li>Roadmap: <code>ROADMAP.md</code>. Segurança: <code>SECURITY.md</code>. Contribuição: <code>CONTRIBUTING.md</code>.</li>
+    <li>Problemas: abra uma issue no GitHub com a saída de <code>python -m maestro doctor</code>.</li>
+  </ul>
+  <p class="muted">Todos os números desta página vêm da execução que você acabou de disparar, nesta máquina.</p>
+</section>
+</main>
+<footer class="wrap muted">Maestro — prova de conceito. Licença ainda não definida pelo autor.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

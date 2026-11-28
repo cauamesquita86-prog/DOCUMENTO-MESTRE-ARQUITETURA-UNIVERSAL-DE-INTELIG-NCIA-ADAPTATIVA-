@@ -14,8 +14,28 @@ Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou servi�
 
 O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
-> **Versão 0.3.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
+> **Versão 0.4.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
+
+## Experimente em 2 minutos
+
+```bash
+git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro && cd maestro
+python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -e .
+python -m maestro scenario all                   # 7 cenários reais no terminal
+python -m maestro serve                          # vitrine interativa em http://127.0.0.1:8000/
+```
+
+Sem chave de API, conta ou dependência externa. A vitrine mostra o núcleo **real** coordenando especialistas em
+**processos reais**: roteamento explicado, execução paralela, falha, timeout que mata o processo, circuit breaker,
+reinício e memória que detecta adulteração. Os especialistas são **determinísticos ou simulados**: nenhum modelo de
+linguagem é usado. Guia: [DEMO_GUIDE.md](DEMO_GUIDE.md) · Segurança da vitrine e hospedagem: [PUBLIC_DEMO.md](PUBLIC_DEMO.md).
+
+![Vitrine do Maestro](docs/figures/vitrine.png)
+
+Comece por: [QUICKSTART](QUICKSTART.md) · [ARCHITECTURE](ARCHITECTURE.md) · [INSTALLATION](INSTALLATION.md) ·
+[TROUBLESHOOTING](TROUBLESHOOTING.md) · [FAQ](FAQ.md) · [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md)
 
 ---
 
@@ -51,7 +71,8 @@ Cada funcionalidade tem uma classificação explícita:
 | **Isolamento de especialistas em processo**: timeout efetivo (terminate → kill), reinício com limite, heartbeat, mensagens JSON, limites de memória/CPU (POSIX) | IMPLEMENTADO e testado com processos reais | [`isolation.py`](src/maestro/isolation.py) |
 | **Núcleo seguro para várias threads** (mesma instância) | IMPLEMENTADO e testado (2–100 threads) | [`coordinator.py`](src/maestro/coordinator.py) |
 | Logs estruturados (JSON) com mascaramento de segredos; `status()` do núcleo | IMPLEMENTADO e testado | [`observability.py`](src/maestro/observability.py) |
-| CLI: `python -m maestro demo`, `doctor`, `bench` | IMPLEMENTADO e testado | [`__main__.py`](src/maestro/__main__.py) |
+| CLI: `python -m maestro demo`, `doctor`, `scenario`, `serve`, `bench` | IMPLEMENTADO e testado | [`__main__.py`](src/maestro/__main__.py) |
+| **Vitrine interativa local**: 7 cenários reais, API HTTP protegida, interface web | IMPLEMENTADO e testado (API, segurança, Chromium desktop/celular); **não hospedada** | [`showcase.py`](src/maestro/showcase.py), [`server.py`](src/maestro/server.py), [PUBLIC_DEMO](PUBLIC_DEMO.md) |
 | Verificador de produção separado do gabarito (nova tentativa e aprendizado sem resposta correta conhecida) | IMPLEMENTADO e testado | [`coordinator.py`](src/maestro/coordinator.py) |
 | Roteamento adaptativo: Thompson sampling descontado, compartilhamento hierárquico, penalização de custo e latência | IMPLEMENTADO, testado e **validado experimentalmente** (simulação) | [`routing.py`](src/maestro/routing.py) |
 | Detecção de mudança de desempenho (Page-Hinkley escalado pela variância de cada especialista) | IMPLEMENTADO, testado e **validado experimentalmente** (simulação) | [`routing.py`](src/maestro/routing.py), [avaliação](benchmarks/results/DETECTOR.md) |
@@ -62,13 +83,13 @@ Cada funcionalidade tem uma classificação explícita:
 | Adaptadores para APIs no formato OpenAI e Anthropic | PARCIAL: testados só contra um servidor local que imita os protocolos | [`adapters.py`](src/maestro/adapters.py) |
 | Base de conhecimento epistêmica (fato, hipótese, inferência) e teste intervencional de alarmes | EXPERIMENTAL: escopo mínimo | [`knowledge.py`](src/maestro/knowledge.py) |
 | Mascaramento de segredos em erros e logs; validação de configuração | IMPLEMENTADO e testado | [`redact.py`](src/maestro/redact.py), [`config.py`](src/maestro/config.py) |
-| Demonstração local no navegador (Pyodide) | EXPERIMENTAL: só local, não hospedada | [`site/`](site/), [`scripts/serve_site.py`](scripts/serve_site.py) |
+| Demonstração antiga no navegador (Pyodide, sem isolamento por processo) | EXPERIMENTAL: só local, não hospedada | [`site/`](site/), [`scripts/serve_site.py`](scripts/serve_site.py) |
 | Uso com modelos de IA reais | PLANEJADO; sem validação por falta de credenciais | [ROADMAP](ROADMAP.md) |
 | Decomposição de objetivos em subtarefas | PLANEJADO | [ROADMAP](ROADMAP.md) |
 | Grafos causais estruturais e inferência probabilística | PLANEJADO | [ROADMAP](ROADMAP.md) |
 | Comparação com RouteLLM e com o FrugalGPT original | PLANEJADO | [docs/TRABALHOS_RELACIONADOS.md](docs/TRABALHOS_RELACIONADOS.md) |
 
-**O Maestro não é um modelo de IA**, não interpreta linguagem natural e não é um serviço web. É uma biblioteca que você chama do seu código.
+**O Maestro não é um modelo de IA**, não interpreta linguagem natural e não é um serviço web hospedado. É uma biblioteca (com uma vitrine web local opcional) que você chama do seu código.
 
 ## 2. Primeiros passos
 
@@ -98,7 +119,7 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
   instavel  qualidade média=0.86 incerteza=0.110 utilidade esperada=0.853
 ```
 
-O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. O resultado esperado de `pytest` é `157 passed, 1 skipped` (Linux; em Windows/macOS alguns testes específicos de POSIX são ignorados). O teste ignorado é o de navegador, que é opcional.
+O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. Resultado esperado de `pytest` numa instalação limpa com `.[dev]` (Linux): `181 passed, 2 skipped`; os dois ignorados são os de navegador, que exigem `.[e2e]` e Chromium. Com Playwright e Chromium instalados: `183 passed, 1 skipped` (o restante é o teste Pyodide, que exige os arquivos do Pyodide). No Windows/macOS alguns testes específicos de POSIX também são ignorados.
 
 ## 3. Arquitetura
 
@@ -379,7 +400,10 @@ Histórico de versões: [CHANGELOG.md](CHANGELOG.md).
 | [docs/SOLUCAO_DE_PROBLEMAS.md](docs/SOLUCAO_DE_PROBLEMAS.md) | erros comuns |
 | [docs/FAQ.md](docs/FAQ.md) | perguntas frequentes |
 | [docs/DOCUMENTO_MESTRE.md](docs/DOCUMENTO_MESTRE.md) | visão e diretrizes originais |
-| [docs/IMPLANTACAO.md](docs/IMPLANTACAO.md) | arquitetura da demonstração (não hospedada) |
+| [docs/IMPLANTACAO.md](docs/IMPLANTACAO.md) | arquitetura da demonstração antiga em Pyodide (não hospedada) |
+| [PUBLIC_DEMO.md](PUBLIC_DEMO.md) | segurança da vitrine e opções de hospedagem |
+| [DEMO_GUIDE.md](DEMO_GUIDE.md) | os 7 cenários e o que é real ou controlado |
+| [benchmarks/results/WEB_LOAD.md](benchmarks/results/WEB_LOAD.md) | carga medida na API da vitrine |
 
 ## 16. Licença
 

@@ -26,6 +26,9 @@ FILE_MARKERS = {
     "test_concurrency.py": ["concurrency"],
     "test_persistence.py": ["integration", "recovery"],
     "test_cli_observability.py": ["ux"],
+    "test_showcase.py": ["integration", "isolation", "ux"],
+    "test_server.py": ["web", "security"],
+    "test_web_ui.py": ["web", "e2e"],
 }
 NAME_MARKERS = {"regression": ["regression"], "inject": ["security"], "safe": ["security"], "tamper": ["security"],
                 "secret": ["security"], "validation": ["security"], "snapshot": ["security"]}

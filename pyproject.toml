@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "maestro-adaptativo"
-version = "0.3.0"
+version = "0.4.0"
 description = "Maestro: núcleo de coordenação adaptativa para especialistas modulares (prova de conceito)."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,9 @@ maestro = "maestro.__main__:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+maestro = ["web/*.html", "web/*.js", "web/*.css"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
@@ -35,6 +38,7 @@ markers = [
     "isolation: processos reais isolados (timeout efetivo, falhas, reinício)",
     "concurrency: várias threads sobre a mesma instância do núcleo",
     "recovery: interrupção abrupta, corrupção e restauração",
+    "web: servidor da vitrine e API HTTP (rede local)",
     "ux: comandos de linha de comando e experiência do visitante",
 ]
 
