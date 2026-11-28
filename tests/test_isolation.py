@@ -208,3 +208,70 @@ def test_14_no_orphans_after_close():
         with pytest.raises(OSError):
             os.kill(pid, 0)  # processo não existe mais
     assert_dead(w)
+
+
+def test_15_queued_callers_respect_their_own_deadline():
+    """Regressão (auditoria v0.5): três chamadas simultâneas ao MESMO processo travado levavam 0,5/1,1/1,7 s
+    com prazo de 0,5 s, porque esperavam na fila sem prazo. Agora quem espera desiste no prazo (WorkerBusy)."""
+    from maestro.isolation import WorkerBusy
+    with iso("hang", timeout=0.5, grace=0.3) as w:
+        res = []
+        gate = threading.Barrier(3)
+
+        def call():
+            gate.wait(10)  # os três chegam juntos: dois precisam esperar na fila
+            t0 = time.monotonic()
+            try:
+                w.solve(T)
+            except Exception as e:
+                res.append((type(e), time.monotonic() - t0))
+
+        ths = [threading.Thread(target=call) for _ in range(3)]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join(30)
+        kinds = [k.__name__ for k, _ in res]
+        assert set(kinds) <= {"ExecutionTimeout", "WorkerBusy"} and "ExecutionTimeout" in kinds, kinds
+        assert "WorkerBusy" in kinds, kinds  # sem prazo na fila, todos esperariam e estourariam em série
+        assert all(d < 0.5 + 1.0 for k, d in res if k.__name__ == "WorkerBusy"), res  # desiste no próprio prazo
+        assert all(d < 0.5 + 0.3 + MARGIN for _, d in res)
+        assert issubclass(WorkerBusy, WorkerUnavailable)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGKILL do pai e verificação de PID via os.kill(pid, 0)")
+def test_16_child_dies_when_parent_is_killed_mid_call(tmp_path):
+    """Regressão (auditoria v0.5): pai morto por SIGKILL durante uma chamada travada deixava o filho
+    órfão a 100% de CPU para sempre. O filho agora vigia o pai e sai."""
+    import subprocess
+    script = tmp_path / "pai.py"
+    script.write_text(
+        "import os, sys, threading, time\n"
+        f"sys.path.insert(0, {os.path.abspath('src')!r})\n"
+        "from maestro.isolation import IsolatedSpecialist\n"
+        "from maestro.types import Task\n"
+        "if __name__ == '__main__':\n"
+        "    w = IsolatedSpecialist('maestro.faults:hang', timeout=60)\n"
+        "    print(w.status()['pid'], flush=True)\n"
+        "    threading.Thread(target=lambda: w.solve(Task('t', 'math.arith', '1+1', 2)), daemon=True).start()\n"
+        "    time.sleep(0.5)\n"
+        "    os.kill(os.getpid(), 9)\n")
+    out = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60)
+    child = int(out.stdout.split()[0])
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(child, 0)
+        except OSError:
+            return
+        time.sleep(0.1)
+    os.kill(child, 9)
+    pytest.fail("processo filho continuou vivo após a morte do pai")
+
+
+def test_17_busy_is_not_a_defect_for_breaker_or_learning():
+    from maestro.coordinator import classify_error
+    from maestro.isolation import WorkerBusy
+    assert classify_error(WorkerBusy("x")) == "busy"
+    from maestro.coordinator import TECHNICAL_FAILURES
+    assert "busy" not in TECHNICAL_FAILURES
