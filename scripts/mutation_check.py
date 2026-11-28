@@ -29,6 +29,11 @@ MUTANTS = [
     ("coordinator.py", 'return "busy"', 'return "timeout"', "tests/test_isolation.py", "ocupado tratado como defeito"),
     ("memory.py", "            if prev != expected_prev or _row_digest(prev, *r[1:14]) != h:",
      "            if False:", "tests/test_persistence.py tests/test_showcase.py", "cadeia de hash não verificada"),
+    ("platform/vault.py", 'if d.get("u") != user_id:', "if False:", "tests/test_platform.py", "cofre sem amarração ao dono"),
+    ("platform/orchestrator.py", 'rows = self.store.q("SELECT * FROM credentials WHERE id = ? AND user_id = ?", (cred_id, user_id))',
+     'rows = self.store.q("SELECT * FROM credentials WHERE id = ?", (cred_id,))', "tests/test_platform.py", "credencial de outro usuário utilizável"),
+    ("platform/orchestrator.py", 'clean = str(text).replace("<<<", "‹‹‹").replace(">>>", "›››")', "clean = str(text)",
+     "tests/test_platform.py", "marcadores de dado não neutralizados"),
     ("resilience.py", "self.failures >= self.failure_threshold", "self.failures > self.failure_threshold",
      "tests/test_properties.py tests/test_isolation.py", "circuito abre uma falha tarde"),
 ]

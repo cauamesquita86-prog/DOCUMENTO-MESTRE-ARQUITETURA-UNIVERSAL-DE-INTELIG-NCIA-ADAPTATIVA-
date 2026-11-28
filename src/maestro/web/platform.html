@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro Platform</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Pular para o conteúdo</a>
+<header class="top">
+  <div class="wrap bar">
+    <strong class="brand">Maestro Platform <span id="ver" class="muted"></span></strong>
+    <nav aria-label="Seções" id="nav" hidden>
+      <a href="#painel">Painel</a><a href="#conexoes">Conexões</a><a href="#modelos">Modelos</a>
+      <a href="#orquestrador">Orquestrador</a><a href="#equipes">Equipes</a><a href="#consumo">Consumo</a>
+      <a href="#historico">Histórico</a><a href="#roadmap">Em desenvolvimento</a>
+    </nav>
+    <span id="who" class="muted"></span>
+    <button id="logout" type="button" class="ghost" hidden>Sair</button>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <div id="simbanner" class="panel" hidden role="note"><b>Simulador local ativo.</b> Conexões marcadas “SIMULADOR” usam um
+    servidor falso nesta máquina: as respostas não vêm de nenhuma IA real. Use-as só para conhecer a interface.</div>
+
+  <section id="auth">
+    <h1>Uma interface para coordenar várias IAs</h1>
+    <p class="lead">Conecte suas próprias chaves de API (OpenAI, Anthropic, Google Gemini, DeepSeek, xAI), escolha modelos e
+      execute a mesma tarefa em vários deles: individualmente, em paralelo, em sequência, com revisão cruzada ou consolidação.</p>
+    <div class="grid">
+      <form id="login" class="panel form-col"><h2>Entrar</h2>
+        <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
+        <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Entrar</button><p class="msg" aria-live="polite"></p></form>
+      <form id="register" class="panel form-col"><h2>Criar conta</h2>
+        <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
+        <label>Senha (mín. 10 caracteres) <input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+        <button type="submit">Criar conta</button><p class="msg" aria-live="polite"></p></form>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+    <section id="painel"><h2>Painel</h2><div class="cards" id="kpis"></div></section>
+
+    <section id="conexoes"><h2>Conexões (BYOK)</h2>
+      <p class="note">A chave é cifrada no servidor e nunca volta ao navegador; só os 4 últimos caracteres aparecem.
+        Assinaturas de chat (ex.: ChatGPT Plus) não dão acesso à API: é preciso uma chave de API do provedor.</p>
+      <form id="connect" class="form">
+        <label>Provedor <select name="provider" id="prov"></select></label>
+        <label>Nome <input name="label" maxlength="60" required value="principal"></label>
+        <label class="grow">Chave de API <input name="api_key" type="password" autocomplete="off" required></label>
+        <label id="simwrap" hidden><span><input type="checkbox" name="use_simulator"> usar simulador local</span></label>
+        <button type="submit">Conectar e testar</button>
+      </form>
+      <p id="connmsg" class="msg" aria-live="polite"></p>
+      <div id="creds" class="scroll"></div>
+    </section>
+
+    <section id="modelos"><h2>Modelos</h2>
+      <p class="note">Lista vinda da API de cada provedor. Preços não são inventados: cadastre o preço do seu contrato para
+        o MAESTRO estimar custos. Campos vazios = desconhecido.</p>
+      <div id="models" class="scroll"></div>
+      <form id="price" class="form"><label>Modelo <select name="key" id="pricemodel"></select></label>
+        <label>US$ / 1M tokens entrada <input name="in_per_1m" type="number" min="0" step="any" required></label>
+        <label>US$ / 1M tokens saída <input name="out_per_1m" type="number" min="0" step="any" required></label>
+        <button type="submit">Salvar preço</button></form><p id="pricemsg" class="msg" aria-live="polite"></p>
+    </section>
+
+    <section id="orquestrador"><h2>Orquestrador</h2>
+      <form id="runform" class="form-col panel">
+        <label>Modo <select name="mode" id="mode">
+          <option value="single">Individual — um modelo</option>
+          <option value="parallel" selected>Paralelo — mesma tarefa, vários modelos, comparação</option>
+          <option value="sequential">Sequencial — cada etapa recebe a anterior</option>
+          <option value="review">Revisão cruzada — modelos criticam uns aos outros</option>
+          <option value="consolidate">Consolidação — paralelo + síntese com divergências</option>
+          <option value="team">Equipe salva</option></select></label>
+        <fieldset id="picker"><legend>Modelos (marque e, se quiser, dê um papel)</legend><div id="pick"></div></fieldset>
+        <label id="teamwrap" hidden>Equipe <select name="team_id" id="teamsel"></select></label>
+        <label id="conswrap">Consolidador (opcional) <select name="consolidator" id="cons"></select></label>
+        <label>Tarefa <textarea name="prompt" rows="5" maxlength="20000" required>Quanto é 17 * 23 + 4? Explique em uma frase.</textarea></label>
+        <div class="row"><label>Máx. tokens de saída <input name="max_tokens" type="number" min="16" max="4096" value="512"></label>
+          <label><span><input type="checkbox" name="confirm_unknown_cost"> aceito executar modelos sem preço cadastrado</span></label></div>
+        <button type="submit" id="runbtn">Executar</button>
+      </form>
+      <div id="runout" class="panel" aria-live="polite" hidden></div>
+    </section>
+
+    <section id="equipes"><h2>Equipes</h2>
+      <p class="note">Monte a equipe marcando modelos e papéis no Orquestrador acima, depois salve aqui.</p>
+      <form id="teamform" class="form"><label>Nome <input name="name" maxlength="60" required placeholder="Equipe de pesquisa"></label>
+        <label>Fluxo <select name="flow"><option value="sequential">sequencial</option><option value="parallel">paralelo</option></select></label>
+        <button type="submit">Salvar equipe com os modelos marcados</button></form>
+      <p id="teammsg" class="msg" aria-live="polite"></p><div id="teams" class="scroll"></div>
+    </section>
+
+    <section id="consumo"><h2>Consumo e orçamento</h2>
+      <div id="usage" class="scroll"></div>
+      <form id="budget" class="form"><label>Por execução (US$) <input name="per_run" type="number" min="0" step="any"></label>
+        <label>Diário (US$) <input name="daily" type="number" min="0" step="any"></label>
+        <label>Mensal (US$) <input name="monthly" type="number" min="0" step="any"></label>
+        <label><span><input type="checkbox" name="confirm_unknown_cost" checked> pedir confirmação quando o preço for desconhecido</span></label>
+        <button type="submit">Salvar limites</button></form><p id="budgetmsg" class="msg" aria-live="polite"></p>
+    </section>
+
+    <section id="historico"><h2>Histórico</h2><div id="runs" class="scroll"></div></section>
+
+    <section id="roadmap"><h2>Em desenvolvimento (ainda não funciona)</h2>
+      <ul><li>Divisão automática de tarefas em subtarefas (hoje: você define as etapas da equipe).</li>
+        <li>Workflows com condições e aprovações; agendamento.</li>
+        <li>Roteamento automático por qualidade medida (hoje: seleção manual; o histórico de latência e falhas já é registrado).</li>
+        <li>Memória compartilhada entre execuções e recuperação seletiva de contexto.</li>
+        <li>Planos pagos, organizações e permissões por equipe.</li></ul>
+    </section>
+  </div>
+</main>
+<script src="/static/platform.js"></script>
+</body>
+</html>

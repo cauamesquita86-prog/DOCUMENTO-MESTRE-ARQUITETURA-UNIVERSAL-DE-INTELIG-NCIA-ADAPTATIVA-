@@ -124,7 +124,7 @@ jobs:
           echo "e05c4defc15eac256607c87c3533af267fc072f3a1749a4f6b8bfe074e1be7f6  full/sqlite3-1.0.0.zip" | sha256sum -c
       - run: python scripts/build_site.py && PYODIDE_DIR=/tmp/pyo/full pytest -q tests/e2e
       - name: Vitrine no navegador (Chromium, desktop e celular)
-        run: pytest -q tests/test_web_ui.py
+        run: pytest -q tests/test_web_ui.py tests/test_platform_ui.py
 
   container:
     name: Contêiner da vitrine (build + fumaça)
