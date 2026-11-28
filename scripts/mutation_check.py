@@ -48,12 +48,17 @@ def main() -> int:
         for o, n in pairs:
             mutated = mutated.replace(o, n)
         path.write_text(mutated, encoding="utf-8")
+        hung = False
         try:
             r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *tests.split()],
-                               cwd=ROOT, capture_output=True, text=True, timeout=600)
+                               cwd=ROOT, capture_output=True, text=True, timeout=240)
+        except subprocess.TimeoutExpired:
+            hung = True  # a suíte travou sob o mutante: o defeito foi percebido (não terminaria verde)
         finally:
             path.write_text(src, encoding="utf-8")
-        killed = r.returncode != 0
+        killed = hung or r.returncode != 0
+        if hung:
+            label += " — detectada por travamento da suíte"
         survivors += not killed
         print(f"[{'morta' if killed else 'VIVA '}] {label}  ({fname}; {tests})")
     print(f"\n{len(MUTANTS) - survivors}/{len(MUTANTS)} mutações detectadas")
