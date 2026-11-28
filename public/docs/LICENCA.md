@@ -27,4 +27,33 @@ Para publicar o site **não é preciso escolher a licença agora**: o site expõ
 * Cada projeto da TAKIMISHI pode ter licença própria. A escolha do Maestro não obriga as demais.
 * Dependências: nenhuma de execução. O Pyodide (MPL-2.0) é carregado do CDN pelo navegador e não é redistribuído. Nada aqui é incompatível com qualquer das opções.
 
+## Análise e recomendação (2026-11-28)
+
+| Critério | MIT | Apache-2.0 | GPL-3.0 | AGPL-3.0 | Proprietária / BSL |
+|---|---|---|---|---|---|
+| Quem detém o direito autoral | autor (sempre) | autor | autor | autor | autor |
+| Uso comercial por terceiros | sim | sim | sim | sim | não / com prazo |
+| Redistribuição | livre, com aviso | livre, com aviso e NOTICE | código aberto obrigatório | código aberto obrigatório | proibida ou restrita |
+| Obras derivadas | qualquer licença | qualquer licença | GPL | AGPL | definido por você |
+| Atribuição | aviso de copyright | aviso + NOTICE + mudanças | aviso + fonte | aviso + fonte | — |
+| Patentes | silêncio (risco) | concessão + retaliação | concessão | concessão | definido por você |
+| Protege contra SaaS concorrente fechado | não | não | **não** | **sim** | sim |
+| Vender licenças comerciais depois | difícil (já é livre) | difícil | possível (licença dupla) | **possível (licença dupla)** | sim |
+| Atrai contribuição e adoção corporativa | máxima | máxima | média | baixa a média | baixa |
+
+**Fatos relevantes para o Maestro:**
+
+* **Uma licença permissiva é irreversível para as versões já publicadas sob ela.** Quem baixou sob MIT ou Apache mantém esses direitos para sempre.
+* **AGPL e proprietária podem ser afrouxadas depois.** O caminho inverso não é possível.
+* O proprietário é hoje o único autor humano das decisões, e o código foi produzido em sessões de IA a seu pedido. Isso simplifica uma licença dupla, mas **não é aconselhamento jurídico**: a titularidade de código gerado com IA deve ser confirmada com um advogado.
+
+**Recomendação técnica:**
+
+* Se o objetivo principal é **vitrine técnica + futura exploração comercial**, a opção mais conservadora é **AGPL-3.0 com licença comercial dupla**. Ela preserva a possibilidade de vender licenças e impede SaaS concorrente fechado.
+* Outra opção é manter **todos os direitos reservados** (situação atual) até haver clareza comercial.
+* Se o objetivo é **adoção máxima**, escolha **Apache-2.0**, ciente de que concorrentes poderão usar comercialmente.
+* **Evite MIT**: ela não traz proteção de patentes, o que é uma desvantagem frente à Apache-2.0 sem nenhum ganho.
+
+Para aceitar contribuições externas, em qualquer opção que não seja permissiva, adote um CLA (acordo de cessão de direitos do contribuidor).
+
 Isto não é aconselhamento jurídico. Para a decisão final, recomenda-se um advogado de propriedade intelectual.

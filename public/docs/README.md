@@ -8,11 +8,11 @@
 Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou serviços que sabem resolver tipos de tarefa. Para cada tarefa, o Maestro:
 
 * decide quem deve resolvê-la, com base no desempenho observado, na incerteza estatística, no custo e na latência;
-* executa com timeout, circuit breaker e orçamento;
+* executa com circuit breaker e, quando configurados, timeout e orçamento;
 * avalia o resultado e aprende com ele;
-* registra cada decisão numa memória com verificação de integridade.
+* quando uma memória é configurada, registra cada decisão com verificação de integridade.
 
-Uma política aprendida só substitui a estável depois de passar por validação estatística.
+O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
 > **Versão 0.2.0, prova de conceito de engenharia.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
@@ -91,7 +91,7 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
   instavel  qualidade média=0.86 incerteza=0.110 utilidade esperada=0.853
 ```
 
-O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. O resultado esperado de `pytest` é `106 passed, 1 skipped`. O teste ignorado é o de navegador, que é opcional.
+O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. O resultado esperado de `pytest` é `114 passed, 1 skipped`. O teste ignorado é o de navegador, que é opcional.
 
 ## 3. Arquitetura
 
@@ -256,7 +256,7 @@ Mais em [docs/EXECUCAO.md](docs/EXECUCAO.md).
 
 | Categoria | Comando | O que verifica |
 |---|---|---|
-| Todos | `pytest` | resultado esperado: `106 passed, 1 skipped` |
+| Todos | `pytest` | resultado esperado: `114 passed, 1 skipped` |
 | Unitários | `pytest -m unit` | módulos isolados |
 | Integração | `pytest -m integration` | núcleo + memória + políticas; adaptadores contra servidor HTTP local; exemplo do README |
 | Segurança | `pytest -m security` | limites de entrada, snapshots maliciosos, mascaramento de segredos, `.env` ignorado, entradas maliciosas |
@@ -356,6 +356,7 @@ Histórico de versões: [CHANGELOG.md](CHANGELOG.md).
 | [docs/TRABALHOS_RELACIONADOS.md](docs/TRABALHOS_RELACIONADOS.md) | literatura e onde pode estar a contribuição |
 | [docs/AUDITORIA.md](docs/AUDITORIA.md) | auditoria técnica e defeitos corrigidos |
 | [docs/AUDITORIA_SEGURANCA.md](docs/AUDITORIA_SEGURANCA.md) | auditoria de credenciais |
+| [docs/AUDITORIA_ENGENHARIA.md](docs/AUDITORIA_ENGENHARIA.md) | auditoria de engenharia (P0–P4) e dívidas técnicas |
 | [docs/PRIVACIDADE.md](docs/PRIVACIDADE.md) | metadados pessoais no histórico |
 | [docs/SOLUCAO_DE_PROBLEMAS.md](docs/SOLUCAO_DE_PROBLEMAS.md) | erros comuns |
 | [docs/FAQ.md](docs/FAQ.md) | perguntas frequentes |

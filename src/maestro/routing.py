@@ -327,6 +327,8 @@ class AdaptiveRouter(Router):
             | {"greedy": self.greedy, "change_detection": self.change_detection, "ph_min_samples": self.ph_min_samples},
             "stats": [[ctx, name, asdict(st)] for (ctx, name), st in sorted(self.stats().items())],
             "detectors": [[c, k, d.to_dict()] for (c, k), d in sorted(self._detectors.items())],
+            # estado do gerador aleatório: torna a restauração reprodutível (F5)
+            "rng_state": [self._rng.getstate()[0], list(self._rng.getstate()[1]), self._rng.getstate()[2]],
         }
 
     def load_state_dict(self, state):
@@ -358,6 +360,12 @@ class AdaptiveRouter(Router):
                 raise ValueError("estatística inválida no snapshot")
             stats.setdefault(ctx, {})[name] = ArmStats(**{k: st[k] for k in ("a", "b", "cost", "latency", "n") if k in st})
         self._stats = stats
+        rs = state.get("rng_state")
+        if rs is not None:  # opcional: snapshots antigos (v0.2.0) não têm este campo
+            try:
+                self._rng.setstate((int(rs[0]), tuple(int(x) for x in rs[1]), None if rs[2] is None else float(rs[2])))
+            except (TypeError, ValueError, IndexError):
+                raise ValueError("rng_state inválido no snapshot") from None
         self._detectors = {}
         for c, k, d in state.get("detectors", []):
             det = PageHinkley(self.ph_delta, self.ph_threshold, self.ph_min_samples)

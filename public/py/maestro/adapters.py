@@ -43,6 +43,10 @@ class RateLimited(BackendError):
     pass
 
 
+class BackendTimeout(BackendError, TimeoutError):
+    """Tempo de rede esgotado: o núcleo classifica como ``timeout`` (não ``error``)."""
+
+
 @dataclass
 class Completion:
     text: str
@@ -67,7 +71,13 @@ def _post_json(url: str, headers: dict[str, str], body: dict[str, Any], timeout:
         if exc.code == 429:
             raise RateLimited(f"HTTP 429 de {url}") from None
         raise BackendError(f"HTTP {exc.code} de {url}") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except TimeoutError:
+        raise BackendTimeout(f"tempo de rede esgotado ({timeout}s)") from None
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise BackendTimeout(f"tempo de rede esgotado ({timeout}s)") from None
+        raise BackendError(f"falha de rede: {type(exc).__name__}") from None
+    except OSError as exc:
         raise BackendError(f"falha de rede: {type(exc).__name__}") from None
     try:
         return json.loads(raw)
@@ -194,7 +204,10 @@ PARSERS: dict[str, Callable[[str], Any]] = {
 class LLMSpecialist(Specialist):
     """Especialista apoiado em um modelo de linguagem via ``ChatBackend``.
 
-    Custo: ``input_tokens/1000·price_in + output_tokens/1000·price_out``
+    Custo real: ``input_tokens/1000·price_in + output_tokens/1000·price_out``.
+    O custo *nominal* (usado antes da 1ª chamada, para orçamento e roteamento)
+    é uma estimativa grosseira que supõe ~100 tokens de entrada e ``max_tokens``
+    de saída; ele é substituído pelo custo observado assim que houver chamadas.
     (preços informados pelo operador — não embutimos tabelas de preço que
     mudam com o tempo). Latência: tempo de parede medido.
     Respostas que não seguem o formato pedido viram ``InvalidInput`` (falha

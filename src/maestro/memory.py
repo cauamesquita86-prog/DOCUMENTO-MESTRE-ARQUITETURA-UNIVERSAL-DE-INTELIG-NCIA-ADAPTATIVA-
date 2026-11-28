@@ -216,8 +216,15 @@ class ExperienceStore:
 
     def failures(self, limit: int = 100) -> list[Episode]:
         """Registro de falhas técnicas e respostas reprovadas (mais recentes primeiro)."""
-        eps = [e for e in self.episodes() if e.error is not None or e.success is False]
-        return list(reversed(eps))[:limit]
+        # Filtra no SQL (antes carregava todos os episódios em memória — auditoria P3)
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, ts, run_id, task_id, category, specialist, attempt, success, quality, cost, latency, error,"
+                " scores FROM episodes WHERE namespace = ? AND (error IS NOT NULL OR success = 0)"
+                " ORDER BY id DESC LIMIT ?", (self.namespace, int(limit))).fetchall()
+        return [Episode(tid, cat, spec, att, None if succ is None else bool(succ), qual, cost, lat, err,
+                        json.loads(scores or "{}"), run_id, rid, ts)
+                for rid, ts, run_id, tid, cat, spec, att, succ, qual, cost, lat, err, scores in rows]
 
     def replay_into(self, router: Router) -> int:
         """Reaquece um roteador com episódios avaliados. Retorna quantos foram usados."""
