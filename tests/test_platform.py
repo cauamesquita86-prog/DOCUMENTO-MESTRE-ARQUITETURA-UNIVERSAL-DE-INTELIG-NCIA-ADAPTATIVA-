@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("cryptography")
 from maestro.platform import app as A  # noqa: E402
 from maestro.platform.orchestrator import NeedsConfirmation, Platform, PlatformError, compare, untrusted  # noqa: E402
+from maestro.platform.services import Maestro  # noqa: E402
 from maestro.platform.providers import PROVIDERS, AuthError, Provider, ProviderTimeout, RateLimited  # noqa: E402
 from maestro.platform.simulator import Simulator  # noqa: E402
 from maestro.platform.vault import Vault, VaultError  # noqa: E402
@@ -210,7 +211,7 @@ def test_prompt_injection_in_model_output_is_neutralized():
 @pytest.fixture()
 def server(tmp_path, sim, monkeypatch):
     monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
-    s = A.PlatformServer(("127.0.0.1", 0), Platform(str(tmp_path)), sim)
+    s = A.PlatformServer(("127.0.0.1", 0), Maestro(str(tmp_path)), sim)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s
     s.shutdown()
@@ -289,7 +290,7 @@ def test_http_end_to_end_two_providers_parallel_and_no_key_leak(server):
 def test_http_simulator_disabled_and_ssrf_blocked(tmp_path, monkeypatch):
     monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
     (tmp_path / "x").mkdir()
-    s = A.PlatformServer(("127.0.0.1", 0), Platform(str(tmp_path / "x")), None)  # sem simulador, sem URL personalizada
+    s = A.PlatformServer(("127.0.0.1", 0), Maestro(str(tmp_path / "x")), None)  # sem simulador, sem URL personalizada
     threading.Thread(target=s.serve_forever, daemon=True).start()
     try:
         c = Client(s)

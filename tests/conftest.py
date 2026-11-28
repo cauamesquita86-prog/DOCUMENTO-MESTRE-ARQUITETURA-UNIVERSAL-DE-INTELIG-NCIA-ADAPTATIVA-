@@ -31,6 +31,7 @@ FILE_MARKERS = {
     "test_web_ui.py": ["web", "e2e"],
     "test_platform.py": ["platform", "security", "integration"],
     "test_platform_ui.py": ["platform", "web", "e2e"],
+    "test_platform_v07.py": ["platform", "security", "integration"],
 }
 NAME_MARKERS = {"regression": ["regression"], "inject": ["security"], "safe": ["security"], "tamper": ["security"],
                 "secret": ["security"], "validation": ["security"], "snapshot": ["security"]}
