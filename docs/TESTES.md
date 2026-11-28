@@ -16,7 +16,7 @@ Todos os comandos rodam a partir da raiz do repositório, com o ambiente virtual
 pytest
 ```
 
-Resultado esperado: `106 passed, 1 skipped`. O teste ignorado é o de navegador (seção *e2e*), que exige configuração adicional.
+Resultado esperado: `114 passed, 1 skipped`. O teste ignorado é o de navegador (seção *e2e*), que exige configuração adicional.
 
 ## Por categoria
 
@@ -24,10 +24,10 @@ As categorias são marcadores definidos em `tests/conftest.py`. Um teste pode pe
 
 | Categoria | Comando | Contagem verificada* |
 |---|---|---|
-| Unitários | `pytest -m unit` | 54 |
+| Unitários | `pytest -m unit` | 62 |
 | Integração | `pytest -m integration` | 40 |
-| Segurança | `pytest -m security` | 17 |
-| Regressão | `pytest -m regression` | 6 |
+| Segurança | `pytest -m security` | 18 |
+| Regressão | `pytest -m regression` | 12 |
 | Desempenho | `pytest -m performance` | 2 |
 | Benchmark | `pytest -m benchmark` | 4 |
 | Navegador | `pytest -m e2e` (ver abaixo) | 2 |

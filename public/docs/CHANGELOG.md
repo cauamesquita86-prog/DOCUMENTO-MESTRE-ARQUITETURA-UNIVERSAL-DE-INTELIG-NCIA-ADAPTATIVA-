@@ -5,7 +5,20 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-### Corrigido
+### Corrigido (auditoria de engenharia 2026-11-28 — docs/AUDITORIA_ENGENHARIA.md)
+- F1 (P1): exceção no verificador derrubava o núcleo; agora isolada como evento `verifier_error`.
+- F2: exceção em comparador de avaliação isolada (`evaluator_error`).
+- F3: `policy_utilities()` não altera mais o modo guloso do roteador do chamador.
+- F4: orçamento considera `verifier_cost` antes de cada chamada.
+- F5: snapshot do `AdaptiveRouter` inclui o estado do RNG (campo opcional; snapshots v0.2.0 continuam válidos).
+- F6: timeout de rede nos adaptadores → `BackendTimeout`, classificado como `timeout`.
+- F7: `ExperienceStore.failures()` filtra no SQL.
+
+### Adicionado
+- F8: eventos do núcleo emitidos via `logging.getLogger("maestro")`.
+- README: escopo do `PolicyGate`, da memória e do timeout descrito sem exagero.
+
+### Corrigido (anteriormente)
 - CI: `pip-audit` falhava em 3 execuções seguidas por CVEs em `filelock`/`setuptools` do ambiente do runner. Agora roda em venv isolado só com o Maestro.
 - Teste de vazão da memória reprovava no Windows (284 episódios/s medidos; limite reduzido para 100/s, documentado).
 - Closures de timeout/relógio capturavam variáveis de laço (ruff B023).

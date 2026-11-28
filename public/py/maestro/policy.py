@@ -33,9 +33,21 @@ def policy_utilities(router: Router, specialists: Sequence[Specialist], tasks: S
                      evaluator: Evaluator | None = None, cost_weight: float = 0.05,
                      latency_weight: float = 0.1) -> list[float]:
     """Utilidade por tarefa da política, sem aprendizado (avaliação congelada)."""
+    """Não altera o roteador recebido: o modo guloso é ligado só durante a
+    avaliação e o valor original é restaurado (auditoria 2026-11-28, F3)."""
     evaluator = evaluator or Evaluator()
-    if hasattr(router, "greedy"):
+    had_greedy = hasattr(router, "greedy")
+    previous = getattr(router, "greedy", None)
+    if had_greedy:
         router.greedy = True
+    try:
+        return _policy_utilities(router, specialists, tasks, evaluator, cost_weight, latency_weight)
+    finally:
+        if had_greedy:
+            router.greedy = previous
+
+
+def _policy_utilities(router, specialists, tasks, evaluator, cost_weight, latency_weight) -> list[float]:
     out = []
     for t in tasks:
         cands = [s for s in specialists if s.can_handle(t.category) and s.available()]

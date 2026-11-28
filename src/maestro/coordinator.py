@@ -31,6 +31,7 @@ thread-safe: use uma instância por fluxo de execução.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import IO, Any, Callable, Iterable, Sequence
 
@@ -43,6 +44,8 @@ from .redact import redact, secret_values_from_env
 from .types import Decision, Outcome, Task
 
 Verifier = Callable[[Task, Any], "float | bool | None"]
+
+logger = logging.getLogger("maestro")
 
 RETRY_POLICIES = ("error", "verifier", "failure")
 LEARN_SOURCES = ("evaluator", "verifier")
@@ -184,12 +187,24 @@ class Coordinator:
         return spec, scores, overhead
 
     def _verify(self, task: Task, value: Any) -> float | None:
+        """Executa o verificador isolado: uma exceção nele vira evento e "sem veredito",
+        nunca derruba o núcleo (auditoria 2026-11-28, F1)."""
         if self.verifier is None:
             return None
-        v = self.verifier(task, value)
-        if v is None:
+        try:
+            v = self.verifier(task, value)
+            return None if v is None else float(v)
+        except Exception as exc:
+            self._event({"type": "verifier_error", "task_id": task.id, "error": redact(f"{type(exc).__name__}: {exc}")})
             return None
-        return float(v)
+
+    def _evaluate(self, task: Task, value: Any):
+        """Avaliador isolado (F2): exceção em comparador customizado vira evento e "sem avaliação"."""
+        try:
+            return self.evaluator.evaluate(task, value)
+        except Exception as exc:
+            self._event({"type": "evaluator_error", "task_id": task.id, "error": redact(f"{type(exc).__name__}: {exc}")})
+            return None
 
     def run(self, task: Task) -> Outcome:
         eligible = self.candidates(task)
@@ -220,7 +235,8 @@ class Coordinator:
                 last_error = last_error or "router_declined"
                 last_kind = last_kind or "router_declined"
                 break
-            if self.budget is not None and self.spent + self._cost_estimate(spec) > self.budget:
+            per_call = self._cost_estimate(spec) + (self.verifier_cost if self.verifier is not None else 0.0)
+            if self.budget is not None and self.spent + per_call > self.budget:
                 last_error, last_kind = "budget_exhausted", "budget"
                 break
 
@@ -255,7 +271,7 @@ class Coordinator:
                 elif error is None:
                     br.record_success()
 
-            ev = None if error else self.evaluator.evaluate(task, value)
+            ev = None if error else self._evaluate(task, value)
             ver = None if error else self._verify(task, value)
             if ver is not None and self.verifier_cost:
                 cost += self.verifier_cost
@@ -322,6 +338,7 @@ class Coordinator:
     def _event(self, ev: dict[str, Any]) -> None:
         ev.setdefault("run_id", self.run_id)
         self.events.append(ev)
+        logger.info("evento %s", ev.get("type"), extra={"maestro_event": ev})
         if self.memory is not None:
             self.memory.record_event(ev.get("type", "event"), ev)
         if self.knowledge is not None and ev.get("type") == "regime_change":

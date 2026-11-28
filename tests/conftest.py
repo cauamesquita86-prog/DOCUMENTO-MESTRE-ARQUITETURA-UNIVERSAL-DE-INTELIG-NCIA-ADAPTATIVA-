@@ -20,6 +20,7 @@ FILE_MARKERS = {
     "test_config_secrets.py": ["security"],
     "test_site.py": ["e2e"],
     "test_examples.py": ["integration"],
+    "test_audit_2026_11_28.py": ["unit"],
 }
 NAME_MARKERS = {"regression": ["regression"], "inject": ["security"], "safe": ["security"], "tamper": ["security"],
                 "secret": ["security"], "validation": ["security"], "snapshot": ["security"]}
