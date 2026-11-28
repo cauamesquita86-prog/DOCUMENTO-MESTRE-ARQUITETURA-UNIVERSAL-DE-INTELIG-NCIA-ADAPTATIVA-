@@ -1,6 +1,6 @@
 # Maestro — Núcleo de Coordenação Adaptativa
 
-[![CI](https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/workflows/ci.yml/badge.svg?branch=claude/adaptive-intelligence-architecture-u7zuhm)](https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/workflows/ci.yml)
+[![CI](https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)
 ![Dependências de execução](https://img.shields.io/badge/depend%C3%AAncias%20de%20execu%C3%A7%C3%A3o-nenhuma-brightgreen)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-pendente-lightgrey)
@@ -16,8 +16,6 @@ Uma política aprendida só substitui a estável depois de passar por validaçã
 
 > **Versão 0.2.0, prova de conceito de engenharia.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
-
-> **Onde está o código:** todo o projeto está na branch **`claude/adaptive-intelligence-architecture-u7zuhm`**. A branch padrão `main` ainda contém só o commit inicial. Se você chegou pela página principal do repositório, troque de branch no seletor do GitHub.
 
 ---
 
@@ -76,7 +74,6 @@ Linux/macOS. No Windows, veja a [seção 6](#6-instalação).
 ```bash
 git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro
 cd maestro
-git checkout claude/adaptive-intelligence-architecture-u7zuhm
 python3 -m venv .venv && source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
@@ -171,7 +168,6 @@ Detalhes: [docs/ARQUITETURA.md](docs/ARQUITETURA.md). A matemática da seleção
 ```bash
 git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro
 cd maestro
-git checkout claude/adaptive-intelligence-architecture-u7zuhm
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
@@ -183,14 +179,13 @@ pip install -e ".[dev]"
 ```powershell
 git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro
 cd maestro
-git checkout claude/adaptive-intelligence-architecture-u7zuhm
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
 ```
 
-Sem Git: *Code → Download ZIP* na branch acima. Problemas comuns estão em [docs/SOLUCAO_DE_PROBLEMAS.md](docs/SOLUCAO_DE_PROBLEMAS.md). Guia completo: [docs/INSTALACAO.md](docs/INSTALACAO.md).
+Sem Git: *Code → Download ZIP* na página do repositório. Problemas comuns estão em [docs/SOLUCAO_DE_PROBLEMAS.md](docs/SOLUCAO_DE_PROBLEMAS.md). Guia completo: [docs/INSTALACAO.md](docs/INSTALACAO.md).
 
 ## 7. Configuração
 

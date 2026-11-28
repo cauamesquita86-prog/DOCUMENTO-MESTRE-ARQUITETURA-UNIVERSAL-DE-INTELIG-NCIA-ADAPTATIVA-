@@ -21,8 +21,5 @@ Não. Testes, exemplos, benchmark e demonstração não usam nenhuma credencial.
 **Posso usar o código no meu projeto?**
 Ainda não há licença: o código está publicado, mas **todos os direitos estão reservados** até o proprietário escolher uma. Veja [LICENCA.md](LICENCA.md).
 
-**Por que o código está numa branch e não na `main`?**
-O desenvolvimento foi feito na branch `claude/adaptive-intelligence-architecture-u7zuhm`. A incorporação à `main` depende de decisão do proprietário.
-
 **Funciona no Windows?**
 A CI executa a suíte em Windows, macOS e Linux. Veja o resultado em *Actions* e [INSTALACAO.md](INSTALACAO.md).

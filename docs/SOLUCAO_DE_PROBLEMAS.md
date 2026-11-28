@@ -12,4 +12,3 @@
 | `RuntimeError: banco com schema N mais novo` | banco criado por versão mais nova do Maestro | atualize o Maestro; não há downgrade de schema |
 | `verify_chain()` retorna `(False, id)` | o banco foi alterado fora do Maestro | restaure de um backup (`ExperienceStore.backup`) |
 | A página da demonstração local não carrega o laboratório | sem acesso a `cdn.jsdelivr.net` | o laboratório precisa de internet para baixar o Pyodide |
-| Repositório no GitHub mostra só um README curto | o código está na branch `claude/adaptive-intelligence-architecture-u7zuhm` | troque de branch no seletor do GitHub ou rode `git checkout` nela |

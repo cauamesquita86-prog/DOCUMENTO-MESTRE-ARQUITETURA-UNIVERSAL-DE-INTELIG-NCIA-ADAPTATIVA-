@@ -11,7 +11,6 @@ Requisitos:
 ```bash
 git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro
 cd maestro
-git checkout claude/adaptive-intelligence-architecture-u7zuhm   # enquanto o código não estiver na branch main
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
@@ -24,7 +23,6 @@ pytest
 ```powershell
 git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro
 cd maestro
-git checkout claude/adaptive-intelligence-architecture-u7zuhm
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -36,7 +34,7 @@ Se o PowerShell bloquear a ativação do ambiente, rode `Set-ExecutionPolicy -Sc
 
 ## Sem Git
 
-Baixe o ZIP da branch no GitHub (*Code → Download ZIP*), extraia e siga a partir de `python -m venv`.
+Baixe o ZIP no GitHub (*Code → Download ZIP*), extraia e siga a partir de `python -m venv`.
 
 ## Verificação
 

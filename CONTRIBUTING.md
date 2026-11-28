@@ -21,7 +21,7 @@ substituir validação por argumentos promocionais. Na prática:
 ## Fluxo
 
 1. Abra uma issue com o modelo adequado (bug ou funcionalidade) antes de trabalhos grandes.
-2. Faça um fork e crie uma branch a partir de `claude/adaptive-intelligence-architecture-u7zuhm`.
+2. Faça um fork e crie uma branch a partir de `main`.
 3. Ambiente: [docs/INSTALACAO.md](docs/INSTALACAO.md).
 4. Antes do PR:
 
