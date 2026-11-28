@@ -113,3 +113,17 @@ def _admin_cmd(a, m, getpass, time) -> int:
             bad += 1
     print(f"banco íntegro: {ok}; contas: {n_users}; credenciais que não decifram com a chave mestra atual: {bad}")
     return 0 if ok and not bad else 1
+
+
+def entry() -> int:
+    """Comando ``maestro-platform`` (instalado pelo pip): mesmo que ``python -m maestro platform``."""
+    import sys
+    ap = argparse.ArgumentParser(prog="maestro-platform", description="MAESTRO Platform — interface local de orquestração multimodelo")
+    add_arguments(ap)
+    a = ap.parse_args(sys.argv[1:])
+    try:
+        from .app import main
+    except ImportError as exc:
+        print(exc)
+        return 2
+    return main(a)

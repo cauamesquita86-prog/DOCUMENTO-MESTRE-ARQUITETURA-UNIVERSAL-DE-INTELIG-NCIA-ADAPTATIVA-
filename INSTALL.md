@@ -2,6 +2,16 @@
 
 Passo a passo por sistema operacional (Linux, macOS, Windows, sem Git): [docs/INSTALACAO.md](docs/INSTALACAO.md).
 
+## Jeito mais simples
+
+Baixe o projeto (botão **Code → Download ZIP** no GitHub, ou `git clone`), entre na pasta e rode:
+
+* **Windows:** clique duas vezes em `scripts\start\maestro.bat`
+* **Linux/macOS:** `sh scripts/start/maestro.sh`
+
+Na primeira vez ele cria um ambiente isolado (`.venv`), instala, confere o ambiente e abre o navegador em
+`http://127.0.0.1:8100/`. Nas próximas, só abre. Requer Python 3.10+ instalado.
+
 ## Do GitHub, em 4 comandos
 
 ```bash
@@ -10,7 +20,7 @@ cd maestro
 python -m venv .venv && . .venv/bin/activate        # Windows (PowerShell): .venv\Scripts\Activate.ps1
 pip install -e ".[platform]"
 python -m maestro doctor                            # confere o ambiente
-python -m maestro platform                          # abra http://127.0.0.1:8100/
+maestro-platform --open                             # ou: python -m maestro platform
 ```
 
 Requisitos: Python 3.10+ (testado na CI em Linux, Windows e macOS com 3.10–3.13).

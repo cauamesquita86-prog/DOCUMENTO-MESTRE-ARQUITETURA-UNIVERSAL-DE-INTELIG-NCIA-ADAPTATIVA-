@@ -225,6 +225,7 @@ async function loadRuns() {
 }
 function kpis() {
   const ok = CREDS.filter((c) => c.status === "conectada").length;
+  $("#firstrun").hidden = ok >= 2;
   const k = [["Conexões ativas", `${ok} de ${CREDS.length}`], ["Modelos acessíveis", String(MODELS.length)], ["Equipes", String(TEAMS.length)],
     ["Execuções", String(RUNS.length)], ["Gasto 24 h (calculado)", USAGE ? "US$ " + USAGE.spent_24h_usd : "—"]];
   $("#kpis").replaceChildren(...k.map(([a, b]) => el("div", { class: "card" }, el("b", { textContent: a }), b)));

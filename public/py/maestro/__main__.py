@@ -226,7 +226,7 @@ def main(argv=None) -> int:
         return platform_main(a)
     if a.cmd == "serve":
         from .server import serve
-        return serve(a.host, a.port, a.trust_proxy, a.secure_cookie)
+        return serve(a.host, a.port, a.trust_proxy, a.secure_cookie, tuple(a.allowed_host))
     from .benchmark import main as bench_main
     return bench_main(a.rest)
 

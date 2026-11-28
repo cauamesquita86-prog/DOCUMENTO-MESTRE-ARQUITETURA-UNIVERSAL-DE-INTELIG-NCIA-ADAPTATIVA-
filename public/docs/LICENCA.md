@@ -2,7 +2,8 @@
 
 Situação: o repositório é público e **não tem licença**. Juridicamente, isso significa "todos os direitos reservados". Qualquer pessoa pode ver o código, mas não tem permissão para usá-lo, copiá-lo, modificá-lo ou redistribuí-lo. Também não há base legal para aceitar contribuições externas.
 
-Para publicar o site **não é preciso escolher a licença agora**: o site expõe o código, mas não concede direitos sobre ele.
+**Bloqueio atual:** sem licença não deve haver release "pronta para uso" nem aceitação de contribuições externas
+(ver [RELEASE.md](../RELEASE.md)). O restante do desenvolvimento não depende desta decisão.
 
 ## Comparação
 
@@ -25,7 +26,12 @@ Para publicar o site **não é preciso escolher a licença agora**: o site expõ
 
 * O objetivo principal é **reputação técnica e adoção** (Apache-2.0) ou **impedir exploração comercial por terceiros** (AGPL ou proprietária)?
 * Cada projeto da TAKIMISHI pode ter licença própria. A escolha do Maestro não obriga as demais.
-* Dependências: nenhuma de execução. O Pyodide (MPL-2.0) é carregado do CDN pelo navegador e não é redistribuído. Nada aqui é incompatível com qualquer das opções.
+* Dependências: o núcleo não tem nenhuma; a plataforma usa `cryptography` (Apache-2.0 **ou** BSD-3-Clause), compatível
+  com todas as opções; ao redistribuir pacotes que a incluam, mantenha os avisos dela. O Pyodide (MPL-2.0) da
+  demonstração antiga é carregado do CDN e não é redistribuído. Detalhes: [DEPENDENCIAS.md](DEPENDENCIAS.md).
+* **O MAESTRO agora é software instalado pelo usuário** (não um serviço hospedado). A cláusula de rede da AGPL só pesa
+  para quem hospedar o MAESTRO modificado para terceiros; para quem instala e usa localmente, AGPL e GPL se comportam
+  de forma parecida.
 
 ## Análise e recomendação (2026-11-28)
 
