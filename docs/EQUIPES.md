@@ -27,14 +27,17 @@ continuidade → editor). Nada é fixo: os papéis são texto seu.
 ## Roteamento automático
 
 Estratégias: **menor custo**, **menor latência**, **maior qualidade**, **maior confiabilidade**, **equilibrada**
-(0,35 qualidade + 0,25 confiabilidade + 0,2 custo + 0,2 latência) ou pesos personalizados pela API.
+(0,6 qualidade + 0,2 confiabilidade + 0,1 custo + 0,1 latência; escolhida por benchmark, ver
+[benchmarks/results/ROUTER.md](../benchmarks/results/ROUTER.md)) ou pesos personalizados pela API.
 
 | Métrica | Fonte | Sem dado |
 |---|---|---|
-| Qualidade | suas notas 👍/👎 nas respostas | desconhecida → vale 0,5 |
-| Confiabilidade | chamadas ok / chamadas (Laplace) | desconhecida → 0,5 |
-| Custo | médio observado ou estimado com o preço que você cadastrou | desconhecido → 0,5 |
-| Latência | média observada | desconhecida → 0,5 |
+| Qualidade | suas notas 👍/👎 nas respostas | desconhecida → média dos candidatos conhecidos |
+| Confiabilidade | chamadas ok / chamadas (Laplace) | idem |
+| Custo | médio observado ou estimado com o preço que você cadastrou | idem |
+| Latência | média observada | idem |
+
+Todas as métricas são normalizadas entre os candidatos (0 = pior, 1 = melhor) antes da média ponderada.
 
 Restrições (excluem o modelo, com o motivo exibido): conexão não conectada, modelo excluído por você, especialidade
 exigida ausente, contexto declarado menor que o pedido, custo estimado acima do limite por execução.

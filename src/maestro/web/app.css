@@ -51,3 +51,4 @@ fieldset{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
 input[type=checkbox]{width:auto;min-height:auto}
 h4{margin:0 0 4px;font-size:15px}
 .form-col .pickrow label,.form-col label span{flex-direction:row;align-items:center;gap:6px;display:flex}
+.live .panel{margin:6px 0}

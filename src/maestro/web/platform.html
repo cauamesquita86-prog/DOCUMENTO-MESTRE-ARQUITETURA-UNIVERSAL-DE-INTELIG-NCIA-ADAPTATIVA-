@@ -43,7 +43,15 @@
   </section>
 
   <div id="app" hidden>
-    <section id="painel"><h2>Painel</h2><div class="cards" id="kpis"></div></section>
+    <section id="painel"><h2>Painel</h2>
+      <div id="firstrun" class="panel" hidden><h3>Primeiros passos</h3><ol>
+        <li>Crie uma <b>chave de API</b> no console de um provedor (veja a lista em Conexões; assinatura de chat não serve).</li>
+        <li>Em <a href="#conexoes">Conexões</a>, escolha o provedor, cole a chave e clique em <b>Conectar e testar</b>.</li>
+        <li>Repita com um segundo provedor para usar vários modelos juntos.</li>
+        <li>Em <a href="#modelos">Modelos</a>, cadastre o preço do seu contrato (opcional) para o MAESTRO estimar custos.</li>
+        <li>No <a href="#orquestrador">Orquestrador</a>, marque modelos e execute — ou escolha <b>Automático</b>.</li></ol>
+        <p class="note">Sem chaves ainda? Inicie com <code>--simulator</code> para conhecer a interface (respostas falsas, rotuladas).</p></div>
+      <div class="cards" id="kpis"></div></section>
 
     <section id="conexoes"><h2>Conexões (BYOK)</h2>
       <p class="note">A chave é cifrada no servidor e nunca volta ao navegador; só os 4 últimos caracteres aparecem.
@@ -168,7 +176,9 @@
     </section>
 
     <section id="roadmap"><h2>Limitações conhecidas</h2>
-      <ul><li>Respostas chegam inteiras (sem streaming) e uma execução em andamento não pode ser cancelada pela interface.</li>
+      <ul><li>Cancelar interrompe o recebimento da resposta; não há garantia de que o provedor parou de processar (e cobrar).</li>
+        <li>Execuções em segundo plano vivem no processo: se o MAESTRO for fechado, a execução de orquestração em andamento
+          se perde (o que já terminou fica no histórico); workflows ficam "interrompidos" e podem ser retomados.</li>
         <li>Qualidade "observada" vem só das suas notas (👍/👎); sem notas, a qualidade é desconhecida e vale neutra no roteador.</li>
         <li>Recuperação de senha é pelo terminal da máquina (<code>python -m maestro platform-admin reset-password</code>): não há e-mail.</li>
         <li>Integração com provedores reais depende das suas chaves; o simulador não é IA.</li>

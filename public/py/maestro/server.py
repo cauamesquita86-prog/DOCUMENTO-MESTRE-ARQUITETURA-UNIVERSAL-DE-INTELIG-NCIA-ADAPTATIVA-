@@ -158,6 +158,28 @@ class Sessions:
         return len(self._s)
 
 
+LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]", "::1")
+
+
+def host_allowed(host_header: str | None, port: int, extra: tuple[str, ...] = ()) -> bool:
+    """Defesa contra DNS rebinding: um site malicioso pode fazer seu domínio resolver para 127.0.0.1 e falar com o
+    servidor local pelo navegador da vítima. Nesse caso o cabeçalho Host traz o domínio do atacante, que é recusado.
+    Aceita somente nomes de loopback (ou os configurados explicitamente) com a porta do servidor."""
+    if not host_header:
+        return False
+    h = host_header.strip().lower()
+    if h.startswith("["):
+        name, _, rest = h.partition("]")
+        name, port_s = name + "]", rest.lstrip(":")
+    else:
+        name, _, port_s = h.rpartition(":") if h.count(":") == 1 else (h, "", "")
+        if not name:
+            name, port_s = h, ""
+    if port_s and port_s != str(port):
+        return False
+    return name in LOOPBACK_NAMES or name in {e.lower() for e in extra}
+
+
 def _client_hash(ip: str) -> str:
     return hashlib.sha256(("maestro|" + ip).encode()).hexdigest()[:10]
 
@@ -249,6 +271,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Request-Id", getattr(self, "request_id", "-"))
+        if self.close_connection:
+            self.send_header("Connection", "close")  # avisa o cliente que a conexão será encerrada
         if cookie:
             self.send_header("Set-Cookie", f"maestro_sid={cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_TTL}"
                              + ("; Secure" if self.server.secure_cookie else ""))  # type: ignore[attr-defined]
@@ -279,10 +303,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return False
 
     # -- rotas ------------------------------------------------------------------
+    def _host_ok(self) -> bool:
+        if host_allowed(self.headers.get("Host"), self.server.server_address[1],  # type: ignore[attr-defined]
+                        getattr(self.server, "allowed_hosts", ())):
+            return True
+        self.close_connection = True  # corpo não lido não pode contaminar a próxima requisição na conexão
+        self._json(403, {"ok": False, "error": "nome de host não permitido (proteção contra DNS rebinding); veja --allowed-host"})
+        return False
+
     def do_HEAD(self) -> None:
         self.do_GET()
 
     def do_GET(self) -> None:
+        if not self._host_ok():
+            return
         path = self.path.split("?", 1)[0]
         if path in STATIC:
             name, ctype = STATIC[path]
@@ -304,18 +338,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(404, {"ok": False, "error": "não encontrado"})
 
     def do_POST(self) -> None:
+        if not self._host_ok():
+            return
         path = self.path.split("?", 1)[0]
         if path not in ("/api/scenario", "/api/task", "/api/reset"):
             self._json(404, {"ok": False, "error": "não encontrado"})
             return
         if self.headers.get("X-Maestro-Request") != "1":
+            self.close_connection = True
             self._json(403, {"ok": False, "error": "cabeçalho X-Maestro-Request ausente"})
             return
         origin = self.headers.get("Origin")
         if origin and origin.split("://", 1)[-1] != self.headers.get("Host", ""):
+            self.close_connection = True
             self._json(403, {"ok": False, "error": "origem não permitida"})
             return
         if not self.headers.get("Content-Type", "").startswith("application/json"):
+            self.close_connection = True
             self._json(415, {"ok": False, "error": "use Content-Type: application/json"})
             return
         try:
@@ -372,8 +411,10 @@ class MaestroServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128  # fila de conexões pendentes (o padrão 5 causa esperas de 1 s sob rajadas)
 
-    def __init__(self, addr: tuple[str, int], trust_proxy: bool = False, secure_cookie: bool = False):
+    def __init__(self, addr: tuple[str, int], trust_proxy: bool = False, secure_cookie: bool = False,
+                 allowed_hosts: tuple[str, ...] = ()):
         super().__init__(addr, Handler)
+        self.allowed_hosts = tuple(allowed_hosts) + ((addr[0],) if addr[0] not in ("0.0.0.0", "::", "") else ())
         self.sessions = Sessions()
         self.limiter = RateLimiter()
         self.scenario_slots = threading.BoundedSemaphore(MAX_PARALLEL_SCENARIOS)
@@ -400,8 +441,9 @@ class MaestroServer(http.server.ThreadingHTTPServer):
             self.conn_slots.release()
 
 
-def serve(host: str = "127.0.0.1", port: int = 8000, trust_proxy: bool = False, secure_cookie: bool = False) -> int:
-    srv = MaestroServer((host, port), trust_proxy=trust_proxy, secure_cookie=secure_cookie)
+def serve(host: str = "127.0.0.1", port: int = 8000, trust_proxy: bool = False, secure_cookie: bool = False,
+          allowed_hosts: tuple[str, ...] = ()) -> int:
+    srv = MaestroServer((host, port), trust_proxy=trust_proxy, secure_cookie=secure_cookie, allowed_hosts=allowed_hosts)
     print(f"Maestro {__version__} — vitrine em http://{host}:{srv.server_address[1]}/  (Ctrl+C para encerrar)")
     if host not in ("127.0.0.1", "localhost", "::1"):
         print("ATENÇÃO: acessível pela rede. Leia PUBLIC_DEMO.md (proxy HTTPS, limites de CPU/memória do contêiner).")
@@ -419,3 +461,4 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--trust-proxy", action="store_true", help="usar X-Forwarded-For (somente atrás de proxy confiável)")
     p.add_argument("--secure-cookie", action="store_true", help="marcar o cookie como Secure (atrás de HTTPS)")
+    p.add_argument("--allowed-host", action="append", default=[], help="nome de host aceito além de localhost (repita)")

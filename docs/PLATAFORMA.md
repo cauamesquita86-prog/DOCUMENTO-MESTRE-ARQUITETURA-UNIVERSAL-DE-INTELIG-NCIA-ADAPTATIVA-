@@ -1,4 +1,4 @@
-# MAESTRO Platform — orquestração multimodelo (v0.7)
+# MAESTRO Platform — orquestração multimodelo (v0.8)
 
 Estado: **MVP funcional com provedores SIMULADOS; integração com provedores reais implementada, mas NÃO validada**
 (falta chave de API real neste ambiente). Ver §Validação.
@@ -109,7 +109,25 @@ auditoria de segurança externa, medição de consumo confiável, termos de uso 
 `POST /api/run` aceita `mode: "auto"` (`auto: {strategy, weights?, n, then, tag?, min_context?, diverse?}`) e
 `mode: "plan"`, além de `project_id`, `use_memory`, `remember`.
 
-## 9. Próximas fases (anteriores)
+## 9. Acrescentado na v0.8
+
+`POST /api/jobs` (mesmo corpo de `/api/run`, em segundo plano com streaming), `GET /api/jobs`, `GET /api/jobs/{id}`
+(texto parcial por chamada), `POST /api/jobs/{id}/cancel`; `POST /api/plans/{id}/execute` e `/api/workflows/{id}/run`
+aceitam `background: true`; `POST /api/workflow-runs/{id}/resume`.
+
+Decisões avaliadas e **não** implementadas nesta versão:
+
+* **Memória semântica (embeddings):** exigiria um modelo de embeddings local (dependência pesada) ou chamadas a um
+  provedor (custo e envio de dados a terceiros, além de não poder ser validado aqui sem chaves). A busca continua
+  lexical; a interface já é isolada (`memory.retrieve`) para trocar o algoritmo depois.
+* **Organizações/multiusuário com papéis:** o MAESTRO é instalado por pessoa; contas separadas na mesma instalação
+  já são isoladas. Organizações exigiriam um servidor compartilhado, o que contraria a decisão de produto local.
+  O modelo de dados filtra tudo por `user_id`, o que permite acrescentar um `org_id` no futuro sem reescrita.
+* **Agendamento de workflows:** fora do escopo; a retomada e o segundo plano cobrem a execução longa.
+* **Recuperação de senha por e-mail:** não implementada; a recuperação local pelo terminal
+  (`platform-admin reset-password`) é segura para software instalado (quem acessa o terminal já controla os dados).
+
+## 10. Próximas fases (anteriores)
 
 1. Validação real com chaves (bloqueio atual).
 2. Seleção automática: alimentar o `AdaptiveRouter` existente com as métricas de `calls` (qualidade avaliada,

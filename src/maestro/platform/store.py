@@ -127,6 +127,11 @@ class Store:
         with self._lock:
             return [dict(r) for r in self._db.execute(sql, args).fetchall()]
 
+    def xc(self, sql: str, args: tuple = ()) -> int:
+        """Executa e devolve o número de linhas afetadas (para trocas de estado atômicas)."""
+        with self._lock:
+            return self._db.execute(sql, args).rowcount
+
     def x(self, sql: str, args: tuple = ()) -> int:
         with self._lock:
             return self._db.execute(sql, args).lastrowid

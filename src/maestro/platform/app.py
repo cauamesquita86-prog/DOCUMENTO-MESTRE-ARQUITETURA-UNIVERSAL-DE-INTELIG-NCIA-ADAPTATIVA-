@@ -19,7 +19,7 @@ from importlib import resources
 
 from .. import __version__
 from ..redact import redact
-from ..server import SECURITY_HEADERS, _client_hash
+from ..server import SECURITY_HEADERS, _client_hash, host_allowed
 from .orchestrator import MODES, NeedsConfirmation, PlatformError
 from .router import STRATEGIES
 from .services import Maestro
@@ -85,6 +85,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Request-Id", getattr(self, "rid", "-"))
+        if self.close_connection:
+            self.send_header("Connection", "close")  # avisa o cliente que a conexão será encerrada
         for c in cookies or []:
             self.send_header("Set-Cookie", c)
         self.end_headers()
@@ -118,13 +120,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _body(self) -> dict | None:
         if self.headers.get("X-Maestro-Request") != "1":
+            self.close_connection = True
             self._json(403, {"ok": False, "error": "cabeçalho X-Maestro-Request ausente"})
             return None
         origin = self.headers.get("Origin")
         if origin and origin.split("://", 1)[-1] != self.headers.get("Host", ""):
+            self.close_connection = True
             self._json(403, {"ok": False, "error": "origem não permitida"})
             return None
         if not self.headers.get("Content-Type", "").startswith("application/json"):
+            self.close_connection = True
             self._json(415, {"ok": False, "error": "use Content-Type: application/json"})
             return None
         try:
@@ -145,10 +150,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
 
     # -- rotas ----------------------------------------------------------------------
+    def _host_ok(self) -> bool:
+        if host_allowed(self.headers.get("Host"), self.server.server_address[1], self.server.allowed_hosts):
+            return True
+        self.close_connection = True  # corpo não lido não pode contaminar a próxima requisição na conexão
+        self._json(403, {"ok": False, "error": "nome de host não permitido (proteção contra DNS rebinding); veja --allowed-host"})
+        return False
+
     def do_HEAD(self):
         self.do_GET()
 
     def do_GET(self):
+        if not self._host_ok():
+            return
         path = self.path.split("?", 1)[0]
         if path in STATIC:
             name, ctype = STATIC[path]
@@ -205,6 +219,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/workflow-runs/(\d{1,12})", path)
             if m:
                 return self._json(200, {"ok": True, "run": p.wf_run(uid, m.group(1))})
+            if path == "/api/jobs":
+                return self._json(200, {"ok": True, "jobs": p.jobs(uid)})
+            m = re.fullmatch(r"/api/jobs/([0-9a-f]{16})", path)
+            if m:
+                return self._json(200, {"ok": True, "job": p.job(uid, m.group(1)).view()})
             if path == "/api/account/export":
                 return self._json(200, {"ok": True, "export": p.export_data(uid)})
         except PlatformError as exc:
@@ -212,6 +231,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._json(404, {"ok": False, "error": "não encontrado"})
 
     def do_POST(self):
+        if not self._host_ok():
+            return
         path = self.path.split("?", 1)[0]
         if not path.startswith("/api/"):
             return self._json(404, {"ok": False, "error": "não encontrado"})
@@ -274,6 +295,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                            body.get("confirm_unknown_cost", True))})
             if path == "/api/run":
                 return self._json(200, {"ok": True, "run": p.run(uid, body)})
+            if path == "/api/jobs":  # mesma requisição de /api/run, em segundo plano, com streaming e cancelamento
+                return self._json(200, {"ok": True, "job": p.submit_run(uid, body)})
+            m = re.fullmatch(r"/api/jobs/([0-9a-f]{16})/cancel", path)
+            if m:
+                return self._json(200, {"ok": True, "job": p.cancel_job(uid, m.group(1))})
             if path == "/api/teams":
                 return self._json(200, {"ok": True, "team": p.save_team(uid, body.get("name"), body.get("spec"),
                                                                         body.get("id"))})
@@ -294,6 +320,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "proposal": p.propose_plan(uid, body)})
             m = re.fullmatch(r"/api/plans/(\d{1,12})/execute", path)
             if m:
+                if body.get("background"):
+                    return self._json(200, {"ok": True, "job": p.submit_plan(uid, m.group(1), body)})
                 return self._json(200, {"ok": True, "run": p.execute_plan(uid, m.group(1), body)})
             if path == "/api/projects":
                 return self._json(200, {"ok": True, "project": p.create_project(uid, body.get("name"), body.get("retention_days"))})
@@ -314,11 +342,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if m.group(2) == "run":
                     return self._json(200, {"ok": True, "run": p.start_workflow(uid, m.group(1), body.get("input"),
                                                                                 {"confirm_unknown_cost": bool(body.get("confirm_unknown_cost")),
-                                                                                 "auto": body.get("auto")})})
+                                                                                 "auto": body.get("auto"),
+                                                                                 "background": bool(body.get("background"))})})
                 if m.group(2) == "duplicate":
                     return self._json(200, {"ok": True, "workflow": p.duplicate_workflow(uid, m.group(1))})
                 p.delete_workflow(uid, m.group(1))
                 return self._json(200, {"ok": True})
+            m = re.fullmatch(r"/api/workflow-runs/(\d{1,12})/resume", path)
+            if m:
+                return self._json(200, {"ok": True, "run": p.resume_workflow(uid, m.group(1), bool(body.get("background")))})
             m = re.fullmatch(r"/api/workflow-runs/(\d{1,12})/(approve|reject|cancel)", path)
             if m:
                 return self._json(200, {"ok": True, "run": p.decide_workflow(uid, m.group(1), m.group(2))})
@@ -353,8 +385,10 @@ class PlatformServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128
 
-    def __init__(self, addr, platform: Maestro, simulator=None, allow_signup: bool = True, secure_cookie: bool = False):
+    def __init__(self, addr, platform: Maestro, simulator=None, allow_signup: bool = True, secure_cookie: bool = False,
+                 allowed_hosts: tuple[str, ...] = ()):
         super().__init__(addr, Handler)
+        self.allowed_hosts = tuple(allowed_hosts) + ((addr[0],) if addr[0] not in ("0.0.0.0", "::", "") else ())
         self.platform, self.simulator, self.allow_signup, self.secure_cookie = platform, simulator, allow_signup, secure_cookie
         self.limiter = Limiter()
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
@@ -386,8 +420,12 @@ def main(a) -> int:
         from .simulator import Simulator
         sim = Simulator()
     plat = Maestro(a.data, allow_custom_base_url=a.allow_custom_base_url)
-    srv = PlatformServer((a.host, a.port), plat, sim, allow_signup=not a.no_signup, secure_cookie=a.secure_cookie)
+    srv = PlatformServer((a.host, a.port), plat, sim, allow_signup=not a.no_signup, secure_cookie=a.secure_cookie,
+                         allowed_hosts=tuple(a.allowed_host))
     print(f"MAESTRO Platform {__version__} em http://{a.host}:{srv.server_address[1]}/  dados: {a.data}")
+    if getattr(a, "open", False):
+        import webbrowser
+        threading.Timer(0.8, lambda: webbrowser.open(f"http://127.0.0.1:{srv.server_address[1]}/")).start()
     if a.host not in ("127.0.0.1", "localhost", "::1"):
         print("ATENÇÃO: acessível pela rede. Use HTTPS na frente (proxy) e --secure-cookie; considere --no-signup.")
     if sim:

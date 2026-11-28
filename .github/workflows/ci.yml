@@ -183,6 +183,30 @@ jobs:
           curl -sf -H "Content-Type: application/json" -H "X-Maestro-Request: 1" -d '{"category":"math.arith","payload":"6 * 7"}' http://127.0.0.1:8123/api/task | grep -q '"expected": 42'
           curl -sf -H "Content-Type: application/json" -H "X-Maestro-Request: 1" -d '{"name":"timeout"}' http://127.0.0.1:8123/api/scenario | grep -q '"killed_process_alive": false'
 
+  start-scripts:
+    name: Scripts de partida (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      MAESTRO_START_CHECK_ONLY: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unix
+        if: runner.os != 'Windows'
+        run: sh scripts/start/maestro.sh && .venv/bin/python -c "import cryptography, maestro.platform.services"
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: scripts\start\maestro.bat && .venv\Scripts\python -c "import cryptography, maestro.platform.services"
+
   mutation:
     name: Teste de mutação dirigido (controles críticos)
     runs-on: ubuntu-latest

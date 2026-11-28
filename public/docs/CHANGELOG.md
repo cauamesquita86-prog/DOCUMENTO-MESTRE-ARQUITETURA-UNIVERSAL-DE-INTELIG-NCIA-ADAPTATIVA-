@@ -3,6 +3,33 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.8.0] — 2026-11-28
+
+### Adicionado
+- **Streaming** (SSE) nos três protocolos: OpenAI/DeepSeek/xAI, Anthropic e Gemini; interface mostra as respostas ao vivo.
+- **Cancelamento** de execuções (individual, paralela, equipe, plano, workflow): interrompe o recebimento, não envia
+  chamadas pendentes e registra custo **desconhecido** (não zero) para chamadas interrompidas.
+- **Execuções em segundo plano** (`POST /api/jobs`, `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`) com limites por usuário.
+- **Workflows**: estado persistido a cada etapa, execução em segundo plano, **retomada** após reinício com troca de estado
+  atômica (sem execução duplicada).
+- **Benchmark reproduzível do roteador** (`scripts/router_benchmark.py`, `benchmarks/results/ROUTER.md`) e de carga da
+  plataforma (`scripts/load_platform.py`, `benchmarks/results/PLATFORM_LOAD.md`).
+- Partida simplificada: comando `maestro-platform`, `--open`, `scripts/start/maestro.sh` e `maestro.bat` (validados na CI
+  nos 3 sistemas); guia de primeiros passos na interface.
+- `--allowed-host` para acesso por outros nomes de host.
+
+### Corrigido
+- **Segurança:** DNS rebinding (o servidor local aceitava qualquer `Host`; um site malicioso podia falar com ele pelo
+  navegador). Agora só nomes de loopback ou configurados.
+- **Segurança:** recusas antes de ler o corpo mantinham a conexão aberta; o corpo não lido virava a "próxima requisição".
+- Gemini responde chave inválida com HTTP 400 (`API_KEY_INVALID`), não 401: era mostrado como "falha de conexão"
+  (verificado na API real).
+- Roteador: só custo e latência eram normalizados; a estratégia "equilibrada" se comportava como "menor custo".
+  Métricas agora na mesma escala; desconhecido = média dos conhecidos; pesos da equilibrada escolhidos por benchmark.
+
+### Não validado
+- Chamadas reais a provedores (chave OpenAI do ambiente recusada; sem chaves dos demais).
+
 ## [0.7.0] — 2026-11-28
 
 ### Adicionado

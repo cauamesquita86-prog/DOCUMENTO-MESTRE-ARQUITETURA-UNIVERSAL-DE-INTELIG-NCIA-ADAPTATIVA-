@@ -11,6 +11,8 @@
 | `--no-signup` | desligado | impede novos cadastros (útil depois de criar a sua conta) |
 | `--secure-cookie` | desligado | cookie só por HTTPS |
 | `--allow-custom-base-url` | desligado | permite endereço de API personalizado (risco de SSRF se exposto) |
+| `--allowed-host NOME` | só `127.0.0.1`/`localhost` | outro nome de host aceito (proteção contra DNS rebinding); repita para vários |
+| `--open` | desligado | abre o navegador ao iniciar |
 
 ## Variáveis de ambiente
 

@@ -36,6 +36,13 @@ limite de requisições e de processos simultâneos; sessões isoladas; CSP `def
 A demonstração antiga em Pyodide (`site/`, `public/`, `vercel.json`) é estática e roda no navegador do visitante;
 não está hospedada.
 
+## Plataforma (`python -m maestro platform`)
+
+Controles e testes: [docs/PLATAFORMA.md](docs/PLATAFORMA.md) §5. Destaques: escuta só em `127.0.0.1`; **bloqueio de DNS
+rebinding** (cabeçalho `Host` restrito a loopback ou `--allowed-host`); chaves cifradas com a chave mestra fora do banco;
+senhas com scrypt; 2FA TOTP; sessões com teto e expiração; respostas de modelos tratadas como dados; nenhuma ferramenta,
+arquivo ou processo é acessível a partir de respostas de modelos.
+
 ## Verificações automáticas (CI)
 
 Gitleaks no histórico completo, `pip-audit`, CodeQL (Python e JavaScript), Dependabot, ruff, testes de segurança

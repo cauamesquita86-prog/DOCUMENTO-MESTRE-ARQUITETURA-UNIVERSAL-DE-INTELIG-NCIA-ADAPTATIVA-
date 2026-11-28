@@ -13,6 +13,9 @@ def add_arguments(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--simulator", action="store_true", help="habilita o SIMULADOR LOCAL de provedores (sem chaves reais)")
     ap.add_argument("--no-signup", action="store_true", help="desativa novos cadastros")
     ap.add_argument("--secure-cookie", action="store_true")
+    ap.add_argument("--allowed-host", action="append", default=[],
+                    help="nome de host aceito além de localhost (proteção contra DNS rebinding; repita para vários)")
+    ap.add_argument("--open", action="store_true", help="abre o navegador ao iniciar")
     ap.add_argument("--allow-custom-base-url", action="store_true",
                     help="permite endereço de API personalizado (ex.: servidor compatível local); risco de SSRF em servidor público")
 
@@ -110,3 +113,17 @@ def _admin_cmd(a, m, getpass, time) -> int:
             bad += 1
     print(f"banco íntegro: {ok}; contas: {n_users}; credenciais que não decifram com a chave mestra atual: {bad}")
     return 0 if ok and not bad else 1
+
+
+def entry() -> int:
+    """Comando ``maestro-platform`` (instalado pelo pip): mesmo que ``python -m maestro platform``."""
+    import sys
+    ap = argparse.ArgumentParser(prog="maestro-platform", description="MAESTRO Platform — interface local de orquestração multimodelo")
+    add_arguments(ap)
+    a = ap.parse_args(sys.argv[1:])
+    try:
+        from .app import main
+    except ImportError as exc:
+        print(exc)
+        return 2
+    return main(a)

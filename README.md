@@ -14,20 +14,20 @@ Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou servi�
 
 O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
-> **Versão 0.7.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
+> **Versão 0.8.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
 
-## Plataforma multimodelo (v0.7)
+## Plataforma multimodelo (v0.8)
 
 ```bash
-pip install -e ".[platform]"
-python -m maestro platform              # http://127.0.0.1:8100/ — conecte suas chaves (OpenAI, Anthropic, Gemini, DeepSeek, xAI)
-python -m maestro platform --simulator  # sem chaves: provedores SIMULADOS, rotulados na tela
+# Windows: clique duas vezes em scripts\start\maestro.bat   ·   Linux/macOS:
+sh scripts/start/maestro.sh                # instala na primeira vez e abre http://127.0.0.1:8100/
+maestro-platform --simulator --open        # sem chaves: provedores SIMULADOS, rotulados na tela
 ```
 
 Roda **no seu computador** (não há serviço hospedado). Conecte provedores com sua própria chave de API (cifrada
 localmente) e use vários modelos juntos: individual, paralelo com comparação, sequencial, revisão cruzada,
-consolidação, equipes, **roteamento automático explicável**, **planos** (divisão de tarefas), **workflows** com
+consolidação, equipes, **respostas ao vivo com cancelamento**, **roteamento automático explicável**, **planos** (divisão de tarefas), **workflows** com
 aprovação humana e **memória por projeto**. Conta com 2FA, backup e restauração.
 
 **Estado honesto:** a integração com provedores reais está implementada e testada contra simuladores de protocolo;

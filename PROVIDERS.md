@@ -23,18 +23,27 @@ Claude Pro, Gemini Advanced…) **não** dão acesso à API: crie uma chave de A
 * **Endereço personalizado** (servidor local compatível, ex.: Ollama/vLLM): só com `--allow-custom-base-url`
   (desligado por padrão para evitar SSRF em instalações expostas na rede).
 
+## Streaming e cancelamento
+
+* Execuções iniciadas pela interface (ou por `POST /api/jobs`) usam **streaming SSE**: OpenAI/DeepSeek/xAI
+  (`stream: true` + `stream_options.include_usage`), Anthropic (`stream: true`, eventos `content_block_delta`) e Gemini
+  (`:streamGenerateContent?alt=sse`). O texto aparece à medida que chega.
+* **Cancelar** fecha a conexão com o provedor e não envia as chamadas que ainda não começaram. Não há garantia de que o
+  provedor parou de processar: a chamada interrompida fica com custo **desconhecido** (nunca zero).
+* `POST /api/run` continua síncrono, sem streaming (compatibilidade da API).
+
 ## Não implementado
 
-* **Streaming** (respostas chegam inteiras) e **cancelamento** de chamada em andamento.
 * Imagens, áudio, ferramentas/funções dos provedores: só texto.
 
 ## Estado da validação com provedores reais
 
 | Provedor | Simulador local (protocolo) | Chamada real |
 |---|---|---|
-| OpenAI | aprovado | **tentada em 2026-11-28: a credencial cadastrada foi recusada (HTTP 401)** |
-| Anthropic | aprovado | não executada (o ambiente de desenvolvimento não permite guardar chave para esse host) |
-| Gemini, DeepSeek, xAI | aprovado | não executada (sem chave) |
+| OpenAI | aprovado (inclui streaming) | **tentada em 2026-11-28 (2×): a credencial cadastrada foi recusada (HTTP 401)** |
+| Anthropic | aprovado (inclui streaming) | não executada (o ambiente de desenvolvimento não permite guardar chave para esse host) |
+| Gemini | aprovado (inclui streaming) | **API real alcançada sem chave**: confirmou o formato de erro de chave inválida (HTTP 400 `API_KEY_INVALID`), o que corrigiu um defeito; nenhuma geração real |
+| DeepSeek, xAI | aprovado (inclui streaming) | não executada (sem chave; hosts não liberados no ambiente) |
 
 Para validar você mesmo: `MAESTRO_LIVE_OPENAI_KEY=... MAESTRO_LIVE_GEMINI_KEY=... pytest tests/test_platform.py -k live`
 ou pela interface, conectando as chaves e executando no modo **Paralelo**. Cada chamada é cobrada pelo provedor na sua conta.

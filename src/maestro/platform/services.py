@@ -24,9 +24,108 @@ from .vault import VaultError
 
 MAX_PROJECTS = 50
 MAX_WORKFLOWS = 50
+MAX_JOBS_PER_USER = 3
+MAX_JOBS_TOTAL = 16
+KEEP_FINISHED_JOBS = 200
+
+
+class Job:
+    """Execução em segundo plano: texto parcial por chamada (streaming), cancelamento e resultado final.
+    Vive em memória do processo; o resultado e o histórico ficam persistidos no banco como em qualquer execução."""
+
+    def __init__(self, user_id: int, kind: str):
+        import secrets
+        import threading
+        self.id = secrets.token_hex(8)
+        self.user_id, self.kind = user_id, kind
+        self.cancel = threading.Event()
+        self.status = "na fila"
+        self.streams: list[dict[str, Any]] = []
+        self.result: Any = None
+        self.error: str | None = None
+        self.created, self.finished = time.time(), None
+        self.run_ids: list[int] = []
+        self._lock = threading.Lock()
+
+    def open_stream(self, label: str, step: str) -> int:
+        with self._lock:
+            self.streams.append({"label": label, "step": step, "text": ""})
+            return len(self.streams) - 1
+
+    def delta(self, k: int, text: str) -> None:
+        with self._lock:
+            if len(self.streams[k]["text"]) < 200_000:
+                self.streams[k]["text"] += text
+
+    def view(self) -> dict[str, Any]:
+        with self._lock:
+            return {"id": self.id, "kind": self.kind, "status": self.status, "streams": [dict(x) for x in self.streams],
+                    "result": self.result, "error": self.error, "created": self.created, "finished": self.finished,
+                    "cancel_requested": self.cancel.is_set()}
 
 
 class Maestro(Platform):
+    def __init__(self, data_dir: str, allow_custom_base_url: bool = False):
+        import threading
+        super().__init__(data_dir, allow_custom_base_url)
+        self._jobs: dict[str, Job] = {}
+        self._jobs_lock = threading.Lock()
+        # execuções de workflow que estavam em andamento quando o processo parou: marcadas para retomada explícita
+        self.store.x("UPDATE wf_runs SET status='interrompida' WHERE status='executando'")
+
+    # -- execução em segundo plano -------------------------------------------------------------------
+    def submit(self, user_id: int, kind: str, fn) -> dict:
+        import threading
+        with self._jobs_lock:
+            running = [j for j in self._jobs.values() if j.status in ("na fila", "executando")]
+            if sum(1 for j in running if j.user_id == user_id) >= MAX_JOBS_PER_USER:
+                raise PlatformError(f"já há {MAX_JOBS_PER_USER} execuções suas em andamento; aguarde ou cancele uma")
+            if len(running) >= MAX_JOBS_TOTAL:
+                raise PlatformError("servidor ocupado; tente em instantes")
+            job = Job(user_id, kind)
+            self._jobs[job.id] = job
+            done = sorted((j for j in self._jobs.values() if j.finished), key=lambda j: j.finished)
+            for old in done[: max(0, len(done) - KEEP_FINISHED_JOBS)]:
+                self._jobs.pop(old.id, None)
+
+        def work():
+            job.status = "executando"
+            try:
+                job.result = fn(job)
+                job.status = "cancelada" if job.cancel.is_set() else "concluída"
+            except PlatformError as exc:
+                job.status, job.error = ("cancelada", str(exc)) if job.cancel.is_set() else ("falhou", str(exc))
+            except Exception:  # pragma: no cover
+                import logging
+                logging.getLogger("maestro.platform").exception("falha em job %s", job.id)
+                job.status, job.error = "falhou", "erro interno"
+            finally:
+                job.finished = time.time()
+                for rid in job.run_ids:
+                    self._jobs_by_run.pop(rid, None)
+        threading.Thread(target=work, name=f"maestro-job-{job.id}", daemon=True).start()
+        return job.view()
+
+    def job(self, user_id: int, job_id: Any) -> Job:
+        j = self._jobs.get(str(job_id))
+        if j is None or j.user_id != user_id:
+            raise PlatformError("execução não encontrada")
+        return j
+
+    def jobs(self, user_id: int) -> list[dict]:
+        return [j.view() for j in sorted(self._jobs.values(), key=lambda j: -j.created) if j.user_id == user_id][:50]
+
+    def cancel_job(self, user_id: int, job_id: Any) -> dict:
+        j = self.job(user_id, job_id)
+        j.cancel.set()
+        return j.view()
+
+    def submit_run(self, user_id: int, req: dict) -> dict:
+        if not isinstance(req, dict):
+            raise PlatformError("requisição inválida")
+        clean = {k: v for k, v in req.items() if k != "_job"}
+        return self.submit(user_id, "run", lambda job: self.run(user_id, dict(clean, _job=job)))
+
     # -- conta -------------------------------------------------------------------------------
     def change_password(self, user_id: int, current: str, new: str) -> None:
         row = self.store.q("SELECT pw FROM users WHERE id=?", (user_id,))[0]
@@ -377,6 +476,7 @@ class Maestro(Platform):
         self.store.x("UPDATE plans SET status='executando', plan=? WHERE id=?", (json.dumps(plan), pid))
         run_id = self.store.x("INSERT INTO runs(user_id, mode, prompt, status, created) VALUES (?,?,?,?,?)",
                               (user_id, "plan", r[0]["prompt"], "executando", time.time()))
+        self._bind_job(run_id, req)
         outputs: dict[str, dict] = {}
         steps = []
         t0 = time.time()
@@ -410,7 +510,7 @@ class Maestro(Platform):
                   "cost": {"known_usd": round(sum(known), 6), "calls_without_cost": sum(1 for c in calls if c.get("cost_usd") is None),
                            "note": "custo calculado com tokens do provedor × preço cadastrado; não é a fatura"},
                   "elapsed_s": round(time.time() - t0, 3)}
-        status = "concluída" if ok else "falhou"
+        status = "cancelada" if any(c["status"] == "cancelled" for c in calls) else ("concluída" if ok else "falhou")
         self.store.x("UPDATE runs SET status=?, result=?, finished=?, cost_est=? WHERE id=?",
                      (status, json.dumps(result, ensure_ascii=False), time.time(), result["cost"]["known_usd"], run_id))
         self.store.x("UPDATE plans SET status=?, run_id=? WHERE id=?", (status, run_id, pid))
@@ -419,6 +519,10 @@ class Maestro(Platform):
     def plan_and_execute(self, user_id: int, req: dict) -> dict:
         prop = self.propose_plan(user_id, req)
         return self.execute_plan(user_id, prop["plan_id"], req)
+
+    def submit_plan(self, user_id: int, plan_id: Any, req: dict) -> dict:
+        clean = {k: v for k, v in (req or {}).items() if k != "_job"}
+        return self.submit(user_id, "plan", lambda job: self.execute_plan(user_id, plan_id, dict(clean, _job=job)))
 
     def plans(self, user_id: int) -> list[dict]:
         return [r | {"plan": json.loads(r["plan"])} for r in
@@ -476,7 +580,24 @@ class Maestro(Platform):
         state = {"pos": 0, "outputs": {}, "log": [], "executed": 0, "opts": opts or {}, "spec": w["spec"]}
         rid = self.store.x("INSERT INTO wf_runs(user_id, workflow_id, input, state, status, created, updated) VALUES (?,?,?,?,?,?,?)",
                            (user_id, w["id"], inp, json.dumps(state), "executando", time.time(), time.time()))
+        if (opts or {}).get("background"):
+            job = self.submit(user_id, "workflow", lambda j: self._advance(user_id, rid, j))
+            return self.wf_run(user_id, rid) | {"job_id": job["id"]}
         return self._advance(user_id, rid)
+
+    def resume_workflow(self, user_id: int, rid: Any, background: bool = False) -> dict:
+        """Retoma uma execução interrompida (ex.: processo reiniciado). A troca de estado é atômica: duas
+        retomadas simultâneas não executam a mesma etapa duas vezes. A etapa que estava em andamento no
+        momento da interrupção é executada de novo (o provedor pode ter cobrado a tentativa anterior)."""
+        run = self.wf_run(user_id, rid)
+        n = self.store.xc("UPDATE wf_runs SET status='executando', updated=? WHERE id=? AND user_id=? AND status='interrompida'",
+                          (time.time(), run["id"], user_id))
+        if n != 1:
+            raise PlatformError(f"execução está '{run['status']}', não pode ser retomada")
+        if background:
+            job = self.submit(user_id, "workflow", lambda j: self._advance(user_id, run["id"], j))
+            return self.wf_run(user_id, run["id"]) | {"job_id": job["id"]}
+        return self._advance(user_id, run["id"])
 
     def wf_run(self, user_id: int, rid: Any) -> dict:
         try:
@@ -515,7 +636,7 @@ class Maestro(Platform):
             return self.wf_run(user_id, run["id"])
         raise PlatformError("decisão deve ser approve, reject ou cancel")
 
-    def _advance(self, user_id: int, rid: int) -> dict:
+    def _advance(self, user_id: int, rid: int, job: Any = None) -> dict:
         row = self.store.q("SELECT * FROM wf_runs WHERE id=?", (rid,))[0]
         st = json.loads(row["state"])
         spec = st["spec"]
@@ -523,7 +644,14 @@ class Maestro(Platform):
         status = "executando"
         run_id = self.store.x("INSERT INTO runs(user_id, mode, prompt, status, created) VALUES (?,?,?,?,?)",
                               (user_id, "workflow", row["input"][:20000], "executando", time.time()))
+        self._bind_job(run_id, {"_job": job})
         while True:
+            # estado persistido a cada etapa: uma queda do processo perde no máximo a etapa em andamento
+            self.store.x("UPDATE wf_runs SET state=?, updated=? WHERE id=?", (json.dumps(st), time.time(), rid))
+            if job is not None and job.cancel.is_set():
+                status = "cancelada"
+                st["log"].append({"step": None, "type": "cancel", "result": "cancelado pelo usuário", "t": time.time()})
+                break
             if st["pos"] >= len(steps):
                 status = "concluída"
                 break
@@ -578,7 +706,7 @@ class Maestro(Platform):
             st["log"].append({"step": s["id"], "type": "model", "result": res["status"], "label": res["label"],
                               "latency_s": res["latency_s"], "t": time.time()})
             if res["status"] != "ok":
-                status = "falhou"
+                status = "cancelada" if res["status"] == "cancelled" else "falhou"
                 break
             st["pos"] = nxt
         self.store.x("UPDATE runs SET status=?, finished=?, result=? WHERE id=?",
