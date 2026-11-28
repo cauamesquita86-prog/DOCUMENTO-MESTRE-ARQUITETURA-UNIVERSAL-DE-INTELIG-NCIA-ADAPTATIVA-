@@ -95,7 +95,7 @@ def test_audit_log_and_memory_and_warm_start():
     with ExperienceStore() as mem:
         coord = Coordinator(specs, AdaptiveRouter(), memory=mem, audit_log=buf, run_id="r1")
         coord.run_many([Task(f"t{i}", "math.arith", "1 + 1", 2) for i in range(5)])
-        lines = [json.loads(l) for l in buf.getvalue().splitlines()]
+        lines = [json.loads(line) for line in buf.getvalue().splitlines()]
         assert len(lines) == 5 and lines[0]["chosen"] == "s" and lines[0]["run_id"] == "r1"
         eps = mem.episodes(category="math.arith")
         assert len(eps) == 5 and all(e.success for e in eps)

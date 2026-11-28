@@ -5,7 +5,6 @@ protocolos OpenAI-compatível e Anthropic Messages. Exercita rede real
 NÃO valida os provedores reais (requer credenciais)."""
 
 import json
-import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

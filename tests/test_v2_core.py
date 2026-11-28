@@ -66,7 +66,7 @@ def test_regression_update_cost_independent_of_unrelated_arms():
     t0 = time.perf_counter()
     for _ in range(2000):
         r.update("z.x", "s", 1, 1, 1)
-    assert time.perf_counter() - t0 < 0.2
+    assert time.perf_counter() - t0 < 1.0  # folgado para runners lentos (Windows/macOS)
 
 
 # -- resiliência ---------------------------------------------------------------

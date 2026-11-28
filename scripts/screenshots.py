@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Capturas de tela do site para a documentação (requer Playwright e PYODIDE_DIR)."""
-import os, sys, threading
+import os
+import sys
+import threading
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from serve_site import make_server

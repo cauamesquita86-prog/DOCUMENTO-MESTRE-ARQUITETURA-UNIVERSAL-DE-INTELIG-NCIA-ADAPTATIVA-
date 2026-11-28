@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from maestro import AdaptiveRouter, Coordinator, Episode, ExperienceStore, KnowledgeBase, PolicyGate, Task
+from maestro import AdaptiveRouter, Coordinator, Episode, ExperienceStore, KnowledgeBase, PolicyGate
 from maestro.benchmark import default_roster
 from maestro.knowledge import probe_accuracy
 from maestro.memory import SCHEMA_VERSION

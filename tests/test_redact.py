@@ -1,5 +1,6 @@
 """Nenhum segredo chega a logs, memória ou auditoria. Valores abaixo são fictícios."""
-import io, json
+import io
+import json
 
 from maestro import AdaptiveRouter, Coordinator, ExperienceStore, FunctionSpecialist, Task
 from maestro.redact import MASK, redact

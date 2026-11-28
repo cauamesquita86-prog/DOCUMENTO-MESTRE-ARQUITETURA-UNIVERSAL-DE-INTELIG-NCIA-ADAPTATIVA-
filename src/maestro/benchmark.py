@@ -35,7 +35,7 @@ from .evaluation import holm_correction, mean_ci95, paired_permutation_test, sum
 from .knowledge import KnowledgeBase, probe_accuracy
 from .memory import ExperienceStore
 from .routing import AdaptiveRouter, CascadeRouter, FixedRouter, Router, RuleBasedRouter
-from .specialists import SimulatedSpecialist, Specialist, stable_rng
+from .specialists import SimulatedSpecialist, stable_rng
 from .tasks import make_task
 from .types import Outcome, Task
 
@@ -400,8 +400,8 @@ def run_diagnosis(seeds: Sequence[int], probe_size: int = 60, margin: float = 0.
                 h = kb.hypothesize(ev["specialist"], "degraded_on", ev["category"], 0.5, "alarme Page-Hinkley")
                 rng = random.Random(f"probe|{seed}|{ev['category']}")
                 probe = [make_task(ev["category"], rng, f"probe-{seed}-{ev['category']}-{i}") for i in range(probe_size)]
-                base, ci0 = probe_accuracy(lambda t: roster[ev["specialist"]].solve(t).value, probe)
-                now, ci1 = probe_accuracy(lambda t: final[ev["specialist"]].solve(t).value, probe)
+                base, ci0 = probe_accuracy(lambda t, s=roster[ev["specialist"]]: s.solve(t).value, probe)
+                now, ci1 = probe_accuracy(lambda t, s=final[ev["specialist"]]: s.solve(t).value, probe)
                 f = kb.test_hypothesis(h.id, base - now, (ci0 ** 2 + ci1 ** 2) ** 0.5, margin,
                                        {"probe_size": probe_size, "baseline": base, "current": now})
                 conf += f.status == "observed"
