@@ -20,7 +20,10 @@ STRATEGIES: dict[str, dict[str, float]] = {
     "fastest": {"latency": 1.0},
     "quality": {"quality": 1.0},
     "reliable": {"reliability": 1.0},
-    "balanced": {"quality": 0.35, "reliability": 0.25, "cost": 0.2, "latency": 0.2},
+    # pesos escolhidos no benchmark simulado (scripts/router_benchmark.py, sementes de VALIDAÇÃO 100–119): maior
+    # acurácia com custo ≤ metade do custo de "sempre o modelo mais caro"; resultados de TESTE (sementes 0–19) em
+    # benchmarks/results/ROUTER.md. Antes: 0,35/0,25/0,2/0,2.
+    "balanced": {"quality": 0.6, "reliability": 0.2, "cost": 0.1, "latency": 0.1},
 }
 METRICS = ("quality", "reliability", "cost", "latency")
 NEUTRAL = 0.5
@@ -32,6 +35,19 @@ def _invert_minmax(vals: dict[str, float | None]) -> dict[str, float | None]:
         return {k: None for k in vals}
     lo, hi = min(known), max(known)
     return {k: (None if v is None else (1.0 if hi == lo else (hi - v) / (hi - lo))) for k, v in vals.items()}
+
+
+def _minmax(vals: dict[str, float | None]) -> dict[str, float | None]:
+    known = [v for v in vals.values() if v is not None]
+    if not known:
+        return {k: None for k in vals}
+    lo, hi = min(known), max(known)
+    return {k: (None if v is None else (1.0 if hi == lo else (v - lo) / (hi - lo))) for k, v in vals.items()}
+
+
+def _mean_known(vals: dict[str, float | None]) -> float:
+    known = [v for v in vals.values() if v is not None]
+    return sum(known) / len(known) if known else NEUTRAL
 
 
 def rank(candidates: list[dict[str, Any]], strategy: str = "balanced", weights: dict[str, float] | None = None,
@@ -73,34 +89,46 @@ def rank(candidates: list[dict[str, Any]], strategy: str = "balanced", weights: 
             eligible.append((key, c, est))
 
     s = {k: c.get("stats") or {} for k, c, _ in eligible}
-    raw_cost = {k: (s[k].get("mean_cost") if s[k].get("mean_cost") is not None else est) for k, c, est in eligible}
-    raw_lat = {k: s[k].get("mean_latency") for k, _, _ in eligible}
-    norm = {"cost": _invert_minmax(raw_cost), "latency": _invert_minmax(raw_lat)}
+    raw: dict[str, dict[str, float | None]] = {m: {} for m in METRICS}
+    for k, _c, est in eligible:
+        st = s[k]
+        n, ok = st.get("calls", 0), st.get("ok", 0)
+        r_n, r_sum = st.get("ratings", 0), st.get("rating_sum", 0.0)
+        raw["quality"][k] = (r_sum + 1) / (r_n + 2) if r_n else None  # média das notas (Laplace)
+        raw["reliability"][k] = (ok + 1) / (n + 2) if n else None
+        raw["cost"][k] = st.get("mean_cost") if st.get("mean_cost") is not None else est
+        raw["latency"][k] = st.get("mean_latency")
+    # v0.8: TODAS as métricas na mesma escala (0..1 entre os candidatos). Antes só custo e latência eram
+    # normalizados, e qualquer diferença de preço dominava diferenças de qualidade (benchmark: "equilibrada"
+    # virava "menor custo"). Métrica desconhecida recebe a MÉDIA dos conhecidos (antes: 0,5 fixo, que penalizava
+    # modelos ainda não avaliados).
+    norm = {m: (_invert_minmax(raw[m]) if m in ("cost", "latency") else _minmax(raw[m])) for m in METRICS}
     rows = []
     for k, c, est in eligible:
         st = s[k]
         n, ok = st.get("calls", 0), st.get("ok", 0)
-        rel = (ok + 1) / (n + 2)  # Laplace: sem histórico = 0,5
-        r_n, r_sum = st.get("ratings", 0), st.get("rating_sum", 0.0)
-        qual = (r_sum + NEUTRAL * 2) / (r_n + 2) if r_n else None
-        comp = {"quality": qual, "reliability": rel if n else None, "cost": norm["cost"][k], "latency": norm["latency"][k]}
+        r_n = st.get("ratings", 0)
+        comp = {m: norm[m][k] for m in METRICS}
+        filled = {m: (comp[m] if comp[m] is not None else _mean_known(norm[m])) for m in METRICS}
         sources = {
             "quality": f"avaliado ({r_n} notas)" if r_n else "desconhecido (sem notas)",
             "reliability": f"observado ({ok}/{n} chamadas ok)" if n else "desconhecido (sem chamadas)",
-            "cost": ("observado" if st.get("mean_cost") is not None else "estimado com preço informado") if raw_cost[k] is not None
+            "cost": ("observado" if st.get("mean_cost") is not None else "estimado com preço informado") if raw["cost"][k] is not None
             else "desconhecido (sem preço)",
-            "latency": f"observado ({st['mean_latency']:.2f}s médios)" if raw_lat[k] is not None else "desconhecido (sem chamadas)",
+            "latency": f"observado ({st['mean_latency']:.2f}s médios)" if raw["latency"][k] is not None else "desconhecido (sem chamadas)",
         }
-        score = sum(w * (comp[m] if comp[m] is not None else NEUTRAL) for m, w in weights.items()) / total_w
+        score = sum(w * filled[m] for m, w in weights.items()) / total_w
         unknown = [m for m in weights if comp[m] is None]
         rows.append({"key": k, "credential_id": c["credential_id"], "credential": c["credential"], "provider": c["provider"],
-                     "model": c["model"], "score": round(score, 4), "components": {m: (None if v is None else round(v, 4))
-                                                                                   for m, v in comp.items()},
+                     "model": c["model"], "score": round(score, 4),
+                     "components": {m: (None if v is None else round(v, 4)) for m, v in comp.items()},
+                     "raw": {m: (None if v is None else round(v, 6)) for m, v in ((m, raw[m][k]) for m in METRICS)},
                      "sources": sources, "unknown_in_strategy": unknown, "estimated_cost_usd": est})
     # desempate determinístico: mais métricas conhecidas, depois nome
     rows.sort(key=lambda r: (-r["score"], len(r["unknown_in_strategy"]), r["provider"], r["model"]))
     return {"strategy": strategy, "weights": weights, "ranking": rows, "excluded": excluded,
-            "note": "pontuação = média ponderada das métricas normalizadas; métrica desconhecida vale 0,5 (neutra)"}
+            "note": "pontuação = média ponderada das métricas normalizadas entre os candidatos (0 = pior, 1 = melhor); "
+                    "métrica desconhecida recebe a média dos candidatos conhecidos"}
 
 
 def pick(ranking: list[dict[str, Any]], n: int, diverse: bool = True) -> list[dict[str, Any]]:
