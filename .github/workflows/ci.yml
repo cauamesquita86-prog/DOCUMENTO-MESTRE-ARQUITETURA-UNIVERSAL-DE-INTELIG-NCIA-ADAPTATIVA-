@@ -71,6 +71,7 @@ jobs:
         run: |
           python -m maestro doctor
           python -m maestro demo --tasks 20
+          python -m maestro scenario all
       - name: Benchmark (fumaça, 2 sementes)
         run: python -m maestro.benchmark --seeds 2 --scenarios stationary drift
 
@@ -122,3 +123,5 @@ jobs:
           cp pyodide/sqlite3-1.0.0.zip full/
           echo "e05c4defc15eac256607c87c3533af267fc072f3a1749a4f6b8bfe074e1be7f6  full/sqlite3-1.0.0.zip" | sha256sum -c
       - run: python scripts/build_site.py && PYODIDE_DIR=/tmp/pyo/full pytest -q tests/e2e
+      - name: Vitrine no navegador (Chromium, desktop e celular)
+        run: pytest -q tests/test_web_ui.py
