@@ -3,6 +3,23 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.5.0] — 2026-11-28
+
+### Corrigido (auditoria adversarial; detalhes em docs/AUDITORIA_ENGENHARIA.md §v0.5)
+- Filho isolado ficava órfão a 100% de CPU se o pai morresse durante uma chamada travada.
+- Prazo de `IsolatedSpecialist` não valia para quem esperava na fila do mesmo processo (novo `WorkerBusy`).
+- Servidor: conexões ociosas presas para sempre; teto de conexões; timeout por conexão.
+- Servidor: GET sem cookie criava sessões (despejo de sessões alheias); cota por cliente.
+- Servidor: erros de protocolo em HTML sem cabeçalhos de segurança.
+- Interface: erro de JS na primeira visita; falta de mensagem quando o servidor está fora do ar.
+
+### Adicionado
+- `Coordinator(max_history=...)`; `X-Request-Id` e `request_id` nas respostas de erro e nos logs do servidor.
+- Interface: exemplo de entrada por categoria, estado de carregamento, mensagens com código de requisição.
+- Testes de propriedade, fuzz da API, regressões; `scripts/mutation_check.py`.
+- CI: cobertura mínima 80%, instalação limpa por wheel em 3 SOs, teste de mutação; CodeQL; Dependabot.
+- `EVALUATION.md` (protocolo de avaliação externa) e modelo de issue "Avaliação externa".
+
 ## [0.4.0] — 2026-11-28
 
 ### Adicionado

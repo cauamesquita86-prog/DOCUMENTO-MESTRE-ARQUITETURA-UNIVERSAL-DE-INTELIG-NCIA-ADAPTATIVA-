@@ -64,7 +64,7 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -e ".[dev]"
       - name: Testes com cobertura
-        run: pytest -q --cov=maestro --cov-report=term-missing
+        run: pytest -q --cov=maestro --cov-report=term-missing --cov-fail-under=80
       - name: Exemplo do README
         run: python examples/quickstart.py
       - name: Diagnóstico e demonstração (processos isolados reais)
@@ -146,3 +146,52 @@ jobs:
           test "$(docker exec mv id -u)" = "10001"
           docker logs mv | tail -5
           docker rm -f mv
+
+  clean-install:
+    name: Instalação limpa (wheel, fora do repositório)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Construir wheel e instalar num ambiente novo
+        shell: bash
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir "$RUNNER_TEMP/dist"
+          python -m venv "$RUNNER_TEMP/v"
+          if [ -f "$RUNNER_TEMP/v/Scripts/python.exe" ]; then PY="$RUNNER_TEMP/v/Scripts/python.exe"; else PY="$RUNNER_TEMP/v/bin/python"; fi
+          echo "PY=$PY" >> "$GITHUB_ENV"
+          "$PY" -m pip install "$RUNNER_TEMP"/dist/*.whl
+      - name: Usar como visitante (diretório sem o código-fonte)
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$PY" -m maestro doctor
+          "$PY" -m maestro scenario all
+          "$PY" -m maestro serve --port 8123 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8123/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8123/ | grep -q "<title>Maestro"
+          curl -sf http://127.0.0.1:8123/static/app.js > /dev/null
+          curl -sf -H "Content-Type: application/json" -H "X-Maestro-Request: 1" -d '{"category":"math.arith","payload":"6 * 7"}' http://127.0.0.1:8123/api/task | grep -q '"expected": 42'
+          curl -sf -H "Content-Type: application/json" -H "X-Maestro-Request: 1" -d '{"name":"timeout"}' http://127.0.0.1:8123/api/scenario | grep -q '"killed_process_alive": false'
+
+  mutation:
+    name: Teste de mutação dirigido (controles críticos)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python scripts/mutation_check.py

@@ -14,7 +14,7 @@ Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou servi�
 
 O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
-> **Versão 0.4.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
+> **Versão 0.5.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
 
 ## Experimente em 2 minutos
@@ -34,7 +34,7 @@ linguagem é usado. Guia: [DEMO_GUIDE.md](DEMO_GUIDE.md) · Segurança da vitrin
 
 ![Vitrine do Maestro](docs/figures/vitrine.png)
 
-Comece por: [QUICKSTART](QUICKSTART.md) · [ARCHITECTURE](ARCHITECTURE.md) · [INSTALLATION](INSTALLATION.md) ·
+Comece por: [QUICKSTART](QUICKSTART.md) · [EVALUATION](EVALUATION.md) (protocolo de avaliação externa) · [ARCHITECTURE](ARCHITECTURE.md) · [INSTALLATION](INSTALLATION.md) ·
 [TROUBLESHOOTING](TROUBLESHOOTING.md) · [FAQ](FAQ.md) · [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md)
 
 ---
@@ -119,7 +119,7 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
   instavel  qualidade média=0.86 incerteza=0.110 utilidade esperada=0.853
 ```
 
-O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. Resultado esperado de `pytest` numa instalação limpa com `.[dev]` (Linux): `181 passed, 2 skipped`; os dois ignorados são os de navegador, que exigem `.[e2e]` e Chromium. Com Playwright e Chromium instalados: `183 passed, 1 skipped` (o restante é o teste Pyodide, que exige os arquivos do Pyodide). No Windows/macOS alguns testes específicos de POSIX também são ignorados.
+O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. Resultado esperado de `pytest` numa instalação limpa com `.[dev]` (Linux): `779 passed, 2 skipped`; os dois ignorados são os de navegador, que exigem `.[e2e]` e Chromium. Com Playwright e Chromium instalados: `782 passed, 1 skipped` (o restante é o teste Pyodide, que exige os arquivos do Pyodide). No Windows/macOS alguns testes específicos de POSIX também são ignorados. A maior parte da contagem são casos gerados dos testes de propriedade (550) e de fuzz (40), não testes escritos um a um.
 
 ## 3. Arquitetura
 

@@ -72,6 +72,10 @@ class ExecutionTimeout(SpecialistTimeout):
     """Prazo de execução excedido; o processo foi encerrado."""
 
 
+class WorkerBusy(WorkerUnavailable):
+    """O especialista estava ocupado com outra chamada durante todo o prazo desta."""
+
+
 class RemoteError(SpecialistError):
     """O especialista lançou uma exceção dentro do processo isolado."""
 
@@ -114,7 +118,27 @@ def _resolve_factory(path: str):
     return getattr(importlib.import_module(module), attr)
 
 
+def _watch_parent() -> None:  # pragma: no cover (roda no filho)
+    """Encerra o filho se o pai morrer, mesmo que o especialista esteja travado em código Python.
+
+    Sem isso, um pai morto por SIGKILL durante uma chamada travada deixava o filho órfão
+    consumindo CPU para sempre (o filho só notava o EOF ao voltar para ``recv``).
+    Limite: código nativo que segura o GIL indefinidamente impede esta thread de rodar.
+    """
+    parent = mp.parent_process()
+    if parent is None:
+        return
+
+    def watch() -> None:
+        from multiprocessing.connection import wait
+        wait([parent.sentinel])
+        os._exit(70)
+
+    threading.Thread(target=watch, name="maestro-parent-watchdog", daemon=True).start()
+
+
 def _worker_main(conn, factory: str, kwargs: dict, memory_limit_mb, cpu_seconds) -> None:  # pragma: no cover (roda no filho)
+    _watch_parent()
     try:
         notes = _apply_limits(memory_limit_mb, cpu_seconds)
         spec = _resolve_factory(factory)(**kwargs)
@@ -217,7 +241,7 @@ class IsolatedSpecialist(Specialist):
         self._disabled = False
         self.events: list[dict[str, Any]] = []
         self.stats = {"calls": 0, "ok": 0, "remote_errors": 0, "timeouts": 0, "crashes": 0, "protocol_errors": 0,
-                      "starts": 0, "restarts": 0, "kills": 0}
+                      "starts": 0, "restarts": 0, "kills": 0, "busy": 0}
         self._remote_describe: dict[str, Any] = {}
         super().__init__(name or factory.rsplit(":", 1)[-1], ("*",), 0.0, 0.0, version="isolated", timeout=None)
         self.call_timeout = timeout
@@ -355,17 +379,24 @@ class IsolatedSpecialist(Specialist):
     # -- diagnóstico -------------------------------------------------------
     def ping(self, timeout: float = 5.0) -> float:
         """Heartbeat: devolve o tempo de ida e volta em segundos."""
-        with self._lock:
-            self._ensure_running()
-            t0 = time.perf_counter()
-            _send(self._conn, {"type": "ping", "t": t0})
-            if not self._conn.poll(timeout):
-                self._kill(reason="heartbeat_timeout")
-                raise ExecutionTimeout(f"{self.name}: sem resposta ao heartbeat em {timeout}s")
-            msg = self._recv()
-            if msg.get("type") != "pong":
-                raise ProtocolError(f"esperado pong, recebido {msg.get('type')}")
-            return time.perf_counter() - t0
+        if not self._lock.acquire(timeout=timeout):
+            raise WorkerBusy(f"{self.name}: ocupado; heartbeat não enviado em {timeout}s")
+        try:
+            return self._ping_locked(timeout)
+        finally:
+            self._lock.release()
+
+    def _ping_locked(self, timeout: float) -> float:
+        self._ensure_running()
+        t0 = time.perf_counter()
+        _send(self._conn, {"type": "ping", "t": t0})
+        if not self._conn.poll(timeout):
+            self._kill(reason="heartbeat_timeout")
+            raise ExecutionTimeout(f"{self.name}: sem resposta ao heartbeat em {timeout}s")
+        msg = self._recv()
+        if msg.get("type") != "pong":
+            raise ProtocolError(f"esperado pong, recebido {msg.get('type')}")
+        return time.perf_counter() - t0
 
     def status(self) -> dict[str, Any]:
         p = self._proc
@@ -382,50 +413,64 @@ class IsolatedSpecialist(Specialist):
     # -- execução ----------------------------------------------------------
     def solve(self, task: Task, attempt: int = 0, deadline: float | None = None) -> SpecialistOutput:
         timeout = self.call_timeout if deadline is None else min(self.call_timeout, deadline)
-        with self._lock:
-            self.stats["calls"] += 1
-            self._ensure_running()
-            try:
-                _send(self._conn, {"type": "solve", "attempt": attempt, "task": {
-                    "id": task.id, "category": task.category, "payload": task.payload,
-                    "expected": task.expected, "metadata": task.metadata}})
-            except (TypeError, ValueError) as exc:
-                self.stats["protocol_errors"] += 1
-                raise ProtocolError(f"tarefa não serializável em JSON: {exc}") from None
-            except (OSError, EOFError):
-                self.stats["crashes"] += 1
-                self._kill(reason="pipe_broken_on_send")
-                raise ProcessCrashed(f"{self.name}: canal quebrado ao enviar") from None
-            t0 = time.perf_counter()
-            if not self._conn.poll(timeout):
-                self.stats["timeouts"] += 1
-                self._kill(reason="execution_timeout")
-                raise ExecutionTimeout(f"{self.name}: prazo de {timeout:.3f}s excedido; processo encerrado")
-            try:
-                msg = self._recv()
-            except (EOFError, OSError):
-                code = self._proc.exitcode if self._proc is not None else None
-                if self._proc is not None:
-                    self._proc.join(1)
-                    code = self._proc.exitcode
-                self.stats["crashes"] += 1
-                self._kill(reason="crashed")
-                raise ProcessCrashed(f"{self.name}: processo terminou durante a execução (exitcode={code})") from None
-            except ProtocolError:
-                self.stats["protocol_errors"] += 1
-                self._kill(reason="protocol_error")
-                raise
-            kind = msg.get("type")
-            if kind == "result":
-                self.stats["ok"] += 1
-                lat = float(msg.get("latency") or 0.0) or (time.perf_counter() - t0)
-                return SpecialistOutput(value=msg.get("value"), cost=float(msg.get("cost", 0.0)), latency=lat)
-            if kind == "error":
-                if msg.get("error_type") == "SerializationError":
-                    self.stats["protocol_errors"] += 1
-                    raise ProtocolError(msg.get("error", ""))
-                self.stats["remote_errors"] += 1
-                raise RemoteError(f"{msg.get('error_type')}: {msg.get('error')}")
+        # O prazo vale para a espera na fila também: um processo atende uma chamada por vez, e quem
+        # espera não pode ficar preso além do próprio prazo (antes: 3 chamadas de 0,5 s levavam até 1,7 s).
+        t_wait = time.monotonic()
+        if not self._lock.acquire(timeout=timeout):
+            self.stats["busy"] += 1
+            raise WorkerBusy(f"{self.name}: ocupado durante todo o prazo de {timeout:.3f}s")
+        try:
+            return self._solve_locked(task, attempt, timeout - (time.monotonic() - t_wait))
+        finally:
+            self._lock.release()
+
+    def _solve_locked(self, task: Task, attempt: int, timeout: float) -> SpecialistOutput:
+        if timeout <= 0:
+            self.stats["busy"] += 1
+            raise WorkerBusy(f"{self.name}: prazo esgotado na fila")
+        self.stats["calls"] += 1
+        self._ensure_running()
+        try:
+            _send(self._conn, {"type": "solve", "attempt": attempt, "task": {
+                "id": task.id, "category": task.category, "payload": task.payload,
+                "expected": task.expected, "metadata": task.metadata}})
+        except (TypeError, ValueError) as exc:
             self.stats["protocol_errors"] += 1
-            self._kill(reason="unexpected_message")
-            raise ProtocolError(f"mensagem inesperada: {kind!r}")
+            raise ProtocolError(f"tarefa não serializável em JSON: {exc}") from None
+        except (OSError, EOFError):
+            self.stats["crashes"] += 1
+            self._kill(reason="pipe_broken_on_send")
+            raise ProcessCrashed(f"{self.name}: canal quebrado ao enviar") from None
+        t0 = time.perf_counter()
+        if not self._conn.poll(timeout):
+            self.stats["timeouts"] += 1
+            self._kill(reason="execution_timeout")
+            raise ExecutionTimeout(f"{self.name}: prazo de {timeout:.3f}s excedido; processo encerrado")
+        try:
+            msg = self._recv()
+        except (EOFError, OSError):
+            code = self._proc.exitcode if self._proc is not None else None
+            if self._proc is not None:
+                self._proc.join(1)
+                code = self._proc.exitcode
+            self.stats["crashes"] += 1
+            self._kill(reason="crashed")
+            raise ProcessCrashed(f"{self.name}: processo terminou durante a execução (exitcode={code})") from None
+        except ProtocolError:
+            self.stats["protocol_errors"] += 1
+            self._kill(reason="protocol_error")
+            raise
+        kind = msg.get("type")
+        if kind == "result":
+            self.stats["ok"] += 1
+            lat = float(msg.get("latency") or 0.0) or (time.perf_counter() - t0)
+            return SpecialistOutput(value=msg.get("value"), cost=float(msg.get("cost", 0.0)), latency=lat)
+        if kind == "error":
+            if msg.get("error_type") == "SerializationError":
+                self.stats["protocol_errors"] += 1
+                raise ProtocolError(msg.get("error", ""))
+            self.stats["remote_errors"] += 1
+            raise RemoteError(f"{msg.get('error_type')}: {msg.get('error')}")
+        self.stats["protocol_errors"] += 1
+        self._kill(reason="unexpected_message")
+        raise ProtocolError(f"mensagem inesperada: {kind!r}")

@@ -51,6 +51,10 @@ MAX_SESSIONS = 200
 SESSION_TTL = 30 * 60
 MAX_HISTORY = 50
 MAX_PARALLEL_SCENARIOS = 2
+MAX_SESSIONS_PER_CLIENT = 20  # por IP; folga para redes com NAT (escritórios, celulares); 200 no total
+MAX_CONNECTIONS = 64
+CONNECTION_TIMEOUT = 10.0  # s sem receber dados: conexão ociosa é fechada (contra slowloris)
+CORE_HISTORY = 500
 RATE = {"api": (60, 60.0), "scenario": (8, 60.0)}  # (requisições, janela em s) por cliente
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -91,17 +95,25 @@ class RateLimiter:
 
 
 class Session:
-    def __init__(self) -> None:
+    def __init__(self, owner: str = "") -> None:
+        self.owner = owner
         self.created = self.seen = time.monotonic()
         self.memory = ExperienceStore(":memory:", namespace="visitante")
         self.router = AdaptiveRouter(seed=secrets.randbelow(10**6))
         self.specialists = default_roster(secrets.randbelow(10**6)) + [ToolSpecialist("ferramenta_exata")]
-        self.core = Coordinator(self.specialists, self.router, memory=self.memory, max_attempts=2)
+        self.core = Coordinator(self.specialists, self.router, memory=self.memory, max_attempts=2,
+                                max_history=CORE_HISTORY)
         self.history: deque[dict[str, Any]] = deque(maxlen=MAX_HISTORY)
         self.lock = threading.Lock()
 
     def close(self) -> None:
-        self.memory.close()
+        with self.lock:  # não fecha a memória no meio de uma tarefa em andamento
+            self.memory.close()
+
+    @staticmethod
+    def preview_catalog() -> list[dict[str, Any]]:
+        specs = default_roster(0) + [ToolSpecialist("ferramenta_exata")]
+        return [s.describe() | {"circuit": None, "observed_cost": None} for s in specs]
 
 
 class Sessions:
@@ -109,21 +121,38 @@ class Sessions:
         self._s: OrderedDict[str, Session] = OrderedDict()
         self._lock = threading.Lock()
 
-    def get(self, sid: str | None) -> tuple[str, Session, bool]:
+    def find(self, sid: str | None) -> Session | None:
+        """Sessão existente ou None. Leituras nunca criam sessão (evita inundação por GET sem cookie)."""
         now = time.monotonic()
         with self._lock:
-            for k in [k for k, s in self._s.items() if now - s.seen > SESSION_TTL]:
-                self._s.pop(k).close()
+            self._expire(now)
+            s = self._s.get(sid) if sid else None
+            if s is not None:
+                s.seen = now
+                self._s.move_to_end(sid)
+            return s
+
+    def get(self, sid: str | None, owner: str = "") -> tuple[str, Session, bool]:
+        now = time.monotonic()
+        with self._lock:
+            self._expire(now)
             if sid and sid in self._s:
                 s = self._s[sid]
                 s.seen = now
                 self._s.move_to_end(sid)
                 return sid, s, False
+            mine = [k for k, v in self._s.items() if v.owner == owner]
+            while len(mine) >= MAX_SESSIONS_PER_CLIENT:  # um cliente não despeja as sessões dos outros
+                self._s.pop(mine.pop(0)).close()
             while len(self._s) >= MAX_SESSIONS:
                 self._s.popitem(last=False)[1].close()
             sid = secrets.token_urlsafe(32)
-            self._s[sid] = Session()
+            self._s[sid] = Session(owner)
             return sid, self._s[sid], True
+
+    def _expire(self, now: float) -> None:
+        for k in [k for k, s in self._s.items() if now - s.seen > SESSION_TTL]:
+            self._s.pop(k).close()
 
     def __len__(self) -> int:
         return len(self._s)
@@ -168,6 +197,12 @@ def run_task(sess: Session, body: dict[str, Any]) -> dict[str, Any]:
                       "nominais (simulados). A resposta esperada vem de um solucionador exato real."}
 
 
+def empty_metrics() -> dict[str, Any]:
+    return {"ok": True, "counters": {"runs": 0, "attempts": 0, "successes": 0, "technical_failures": 0, "budget_refusals": 0},
+            "specialists": Session.preview_catalog(), "memory": {"episodes": 0, "integrity": None, "stats": []},
+            "events": [], "history": [], "session": False}
+
+
 def session_metrics(sess: Session) -> dict[str, Any]:
     with sess.lock:
         hist = list(sess.history)
@@ -182,10 +217,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "maestro"
     sys_version = ""
     protocol_version = "HTTP/1.1"
+    timeout = CONNECTION_TIMEOUT
+
+    def setup(self) -> None:
+        super().setup()
+        self.request_id = secrets.token_hex(6)
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """Erros do próprio http.server (método não suportado, linha inválida) também em JSON e com cabeçalhos."""
+        self.close_connection = True
+        try:
+            self._json(code, {"ok": False, "error": "requisição não suportada" if code in (400, 405, 501) else "erro"})
+        except Exception:
+            pass
 
     # -- infraestrutura -------------------------------------------------------
     def log_message(self, fmt: str, *args: Any) -> None:  # auditoria sem IP em claro
-        log.info(redact(f"{_client_hash(self._ip())} " + (fmt % args)))
+        log.info(redact(f"req={getattr(self, 'request_id', '-')} cliente={_client_hash(self._ip())} " + (fmt % args)))
 
     def _ip(self) -> str:
         if self.server.trust_proxy:  # type: ignore[attr-defined]
@@ -200,6 +248,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Request-Id", getattr(self, "request_id", "-"))
         if cookie:
             self.send_header("Set-Cookie", f"maestro_sid={cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_TTL}"
                              + ("; Secure" if self.server.secure_cookie else ""))  # type: ignore[attr-defined]
@@ -208,15 +257,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _json(self, code: int, obj: dict[str, Any], cookie: str | None = None) -> None:
+        if obj.get("ok") is False:
+            obj = {**obj, "request_id": getattr(self, "request_id", "-")}  # para relatar o problema sem expor detalhes
         self._send(code, json.dumps(obj, ensure_ascii=False, default=str).encode(), "application/json; charset=utf-8", cookie)
 
-    def _session(self) -> tuple[str, Session, str | None]:
-        sid = None
+    def _sid(self) -> str | None:
         for part in self.headers.get("Cookie", "").split(";"):
             k, _, v = part.strip().partition("=")
             if k == "maestro_sid":
-                sid = v
-        sid, sess, new = self.server.sessions.get(sid)  # type: ignore[attr-defined]
+                return v[:64]
+        return None
+
+    def _session(self) -> tuple[str, Session, str | None]:
+        sid, sess, new = self.server.sessions.get(self._sid(), _client_hash(self._ip()))  # type: ignore[attr-defined]
         return sid, sess, (sid if new else None)
 
     def _limited(self, bucket: str) -> bool:
@@ -245,8 +298,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path == "/api/info":
             self._json(200, info())
         elif path == "/api/metrics":
-            _, sess, cookie = self._session()
-            self._json(200, session_metrics(sess), cookie)
+            sess = self.server.sessions.find(self._sid())  # type: ignore[attr-defined]
+            self._json(200, empty_metrics() if sess is None else session_metrics(sess))
         else:
             self._json(404, {"ok": False, "error": "não encontrado"})
 
@@ -308,11 +361,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except InvalidInput as exc:
             self._json(400, {"ok": False, "error": str(exc)}, cookie)
         except Exception:
-            log.exception("erro interno")
+            log.exception("erro interno req=%s", self.request_id)
             self._json(500, {"ok": False, "error": "erro interno"}, cookie)
 
 
 class MaestroServer(http.server.ThreadingHTTPServer):
+    """Servidor com teto de conexões simultâneas: acima de ``MAX_CONNECTIONS`` a conexão é fechada na hora,
+    em vez de criar mais uma thread (antes: 300 conexões ociosas = 300 threads presas para sempre)."""
+
     daemon_threads = True
     request_queue_size = 128  # fila de conexões pendentes (o padrão 5 causa esperas de 1 s sob rajadas)
 
@@ -323,6 +379,25 @@ class MaestroServer(http.server.ThreadingHTTPServer):
         self.scenario_slots = threading.BoundedSemaphore(MAX_PARALLEL_SCENARIOS)
         self.trust_proxy = trust_proxy
         self.secure_cookie = secure_cookie
+        self.conn_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.rejected_connections = 0
+
+    def process_request(self, request, client_address):
+        if not self.conn_slots.acquire(blocking=False):
+            self.rejected_connections += 1
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.conn_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.conn_slots.release()
 
 
 def serve(host: str = "127.0.0.1", port: int = 8000, trust_proxy: bool = False, secure_cookie: bool = False) -> int:

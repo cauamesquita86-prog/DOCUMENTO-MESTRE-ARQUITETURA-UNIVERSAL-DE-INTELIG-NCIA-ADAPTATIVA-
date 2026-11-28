@@ -13,7 +13,12 @@ async function api(path, body) {
   const opt = body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json", "X-Maestro-Request": "1" }, body: JSON.stringify(body),
   };
-  const r = await fetch(path, { credentials: "same-origin", ...opt });
+  let r;
+  try {
+    r = await fetch(path, { credentials: "same-origin", ...opt });
+  } catch {
+    return { ok: false, error: "sem conexão com o servidor do Maestro. Ele está rodando? (python -m maestro serve)" };
+  }
   let data;
   try { data = await r.json(); } catch { data = { ok: false, error: `resposta inválida (HTTP ${r.status})` }; }
   if (!r.ok && data.ok !== false) data = { ok: false, error: `HTTP ${r.status}` };
@@ -29,11 +34,13 @@ function table(rows, cols) {
   return t;
 }
 
-function errorBox(target, msg) { target.replaceChildren(el("p", { class: "err", textContent: "Erro: " + msg })); }
+function errorBox(target, msg, rid) {
+  target.replaceChildren(el("p", { class: "err", role: "alert", textContent: "Erro: " + msg + (rid ? ` (código da requisição: ${rid})` : "") }));
+}
 
 async function init() {
   const info = await api("/api/info");
-  if (!info.ok) return errorBox($("#scen-out"), info.error);
+  if (!info.ok) return errorBox($("#scen-out"), info.error, info.request_id);
   $("#ver").textContent = "v" + info.version;
   const labels = { core: "Núcleo", scenario_specialists: "Especialistas dos cenários", task_specialists: "Especialistas das tarefas", llm: "Modelos de linguagem" };
   $("#nature").replaceChildren(...Object.entries(info.nature).map(([k, v]) => el("div", { class: "card" }, el("b", { textContent: labels[k] || k }), v)));
@@ -42,6 +49,9 @@ async function init() {
     b.addEventListener("click", () => runScenario(s.name, b));
     return b;
   }));
+  const EX = { "math.arith": "6 * 7 - 2", "math.sort": "[5, -1, 3, 0]", "text.reverse": "maestro", "text.upper": "orquestra",
+    "text.vowels": "coordenacao", "logic.bool": "(True and (not False))" };
+  $("#cat").addEventListener("change", () => { $("#payload").value = EX[$("#cat").value] || ""; $("#task-out").replaceChildren(); });
   $("#cat").replaceChildren(...info.categories.map((c) => el("option", { value: c.name, textContent: `${c.name} — ${c.label}` })));
   refresh();
 }
@@ -52,7 +62,7 @@ async function runScenario(name, btn) {
   out.replaceChildren(el("p", { class: "muted", textContent: "Executando processos reais no servidor…" }));
   try {
     const r = await api("/api/scenario", { name });
-    if (!r.ok) return errorBox(out, r.error);
+    if (!r.ok) return errorBox(out, r.error, r.request_id);
     const tl = el("ol", { class: "tl" }, ...r.steps.map((s) => el("li", {},
       el("span", { class: "t", textContent: s.t_ms.toFixed(1) + " ms" }),
       el("span", { class: "kind k-" + s.kind, textContent: s.kind }),
@@ -75,8 +85,14 @@ async function runScenario(name, btn) {
 $("#task-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const out = $("#task-out");
-  const r = await api("/api/task", { category: $("#cat").value, payload: $("#payload").value });
-  if (!r.ok) return errorBox(out, r.error);
+  const btn = ev.submitter || $("#task-form button");
+  const payload = $("#payload").value;
+  if (!payload.trim()) return errorBox(out, "informe uma entrada");
+  btn.disabled = true;
+  out.replaceChildren(el("p", { class: "muted", textContent: "Executando…" }));
+  let r;
+  try { r = await api("/api/task", { category: $("#cat").value, payload }); } finally { btn.disabled = false; }
+  if (!r.ok) return errorBox(out, r.error, r.request_id);
   const good = r.value !== null && JSON.stringify(r.value) === JSON.stringify(r.expected);
   out.replaceChildren(
     el("p", {}, "Escolhido: ", el("b", { textContent: r.specialist ?? "nenhum" }), ` · tentativas: ${r.attempts} · resultado: `,
@@ -92,10 +108,12 @@ $("#task-form").addEventListener("submit", async (ev) => {
 
 async function refresh() {
   const m = await api("/api/metrics");
-  if (!m.ok) return errorBox($("#counters"), m.error);
+  if (!m.ok) return errorBox($("#counters"), m.error, m.request_id);
   $("#counters").replaceChildren(table(Object.entries(m.counters).map(([k, v]) => ({ k, v })), [["k", "contador"], ["v", "valor"]]));
   const integ = m.memory.integrity;
-  $("#mem").replaceChildren(el("p", {}, `${m.memory.episodes} episódios · SQLite `,
+  if (!integ) {
+    $("#mem").replaceChildren(el("p", { class: "muted", textContent: "Sua sessão começa no primeiro envio de tarefa ou cenário." }));
+  } else $("#mem").replaceChildren(el("p", {}, `${m.memory.episodes} episódios · SQLite `,
     el("span", { class: "pill " + (integ.sqlite ? "ok" : "bad"), textContent: integ.sqlite ? "ok" : "falha" }), " · cadeia de hash ",
     el("span", { class: "pill " + (integ.chain ? "ok" : "bad"), textContent: integ.chain ? "íntegra" : "violada" })));
   $("#specs").replaceChildren(table(m.specialists, [["id", "especialista"], ["kind", "tipo"], [(s) => s.capabilities.join(", "), "domínios"],
@@ -117,5 +135,9 @@ async function refresh() {
 }
 
 $("#refresh").addEventListener("click", refresh);
-$("#reset").addEventListener("click", async () => { await api("/api/reset", {}); refresh(); });
+$("#reset").addEventListener("click", async () => {
+  const r = await api("/api/reset", {});
+  if (!r.ok) return errorBox($("#hist"), r.error, r.request_id);
+  refresh();
+});
 init();

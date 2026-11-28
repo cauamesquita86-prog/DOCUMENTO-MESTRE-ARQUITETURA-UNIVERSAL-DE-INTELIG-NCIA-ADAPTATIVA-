@@ -4,8 +4,9 @@
 
 | Versão | Suporte |
 |---|---|
-| 0.4.x | ✅ prova de conceito — não usar em produção |
-| 0.3.x | ⚠️ apenas correções críticas |
+| 0.5.x | ✅ prova de conceito — não usar em produção |
+| 0.4.x | ⚠️ apenas correções críticas |
+| 0.3.x | ❌ |
 | ≤ 0.2.x | ❌ |
 
 ## Relatando vulnerabilidades
@@ -37,5 +38,5 @@ não está hospedada.
 
 ## Verificações automáticas (CI)
 
-Gitleaks no histórico completo, `pip-audit` das dependências declaradas, ruff, testes de segurança
-(`pytest -m security`), incluindo os da API da vitrine.
+Gitleaks no histórico completo, `pip-audit`, CodeQL (Python e JavaScript), Dependabot, ruff, testes de segurança
+(`pytest -m security`) incluindo fuzz da API, e teste de mutação dos controles críticos (`scripts/mutation_check.py`).

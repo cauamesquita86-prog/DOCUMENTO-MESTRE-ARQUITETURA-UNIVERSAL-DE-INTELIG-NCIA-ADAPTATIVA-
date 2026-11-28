@@ -45,18 +45,35 @@ def test_ui_end_to_end(browser, url, viewport):
     page.get_by_role("button", name="4 · Timeout").click()
     page.wait_for_selector("#scen-out .tl", timeout=30000)
     assert "Timeout efetivo" in page.inner_text("#scen-out")
+    page.select_option("#cat", "math.sort")  # trocar a categoria carrega um exemplo; depois o visitante edita
     page.fill("#payload", "[3, 1, 2]")
-    page.select_option("#cat", "math.sort")
     page.get_by_role("button", name="Executar").click()
     page.wait_for_selector("#task-out table")
     assert "[1,2,3]" in page.inner_text("#task-out").replace(" ", "")
-    page.fill("#payload", "x" * 10)
     page.select_option("#cat", "math.arith")
+    page.fill("#payload", "x" * 10)
     page.get_by_role("button", name="Executar").click()
     page.wait_for_selector("#task-out .err")
     assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
     assert page.evaluate("document.documentElement.lang") == "pt-BR"
     assert page.locator("img:not([alt])").count() == 0
     assert all(page.locator(f"#{i}").count() == 1 for i in ("sobre", "arquitetura", "demo", "tarefa", "monitor", "instalar"))
+    assert not errors, errors
+    page.close()
+
+
+def test_ui_renders_hostile_input_as_text_and_first_visit_has_no_errors(browser, url):
+    page = browser.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(url)
+    page.wait_for_selector("#mem p")  # primeira visita: sem sessão, mensagem explicativa (antes: erro de JS)
+    assert "primeiro envio" in page.inner_text("#mem")
+    page.select_option("#cat", "text.reverse")
+    assert page.input_value("#payload") == "maestro"  # exemplo muda com a categoria
+    page.fill("#payload", "<img src=x id=pwn onerror=window.__pwn=1>")
+    page.get_by_role("button", name="Executar").click()
+    page.wait_for_selector("#task-out table")
+    assert page.locator("#pwn").count() == 0 and page.evaluate("window.__pwn") is None
     assert not errors, errors
     page.close()

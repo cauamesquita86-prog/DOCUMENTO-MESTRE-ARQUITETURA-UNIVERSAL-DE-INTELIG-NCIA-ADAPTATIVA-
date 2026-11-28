@@ -66,3 +66,44 @@ Problemas arquiteturais da rodada anterior, agora tratados, com evidência:
 * **Testabilidade:** 114 testes; cobertura de 90% medida na CI.
 * **Compatibilidade:** CI em Linux, Windows e macOS, com Python de 3.10 a 3.13.
 * **Prontidão para produção: NÃO.** Isolamento e concorrência agora existem e são testados, mas ainda faltam validação com modelos reais, sandbox de sistema, testes de longa duração (dias) e operação monitorada.
+
+
+---
+
+## v0.5 — auditoria adversarial (2026-11-28)
+
+Ponto de partida: `main` em `b3dda37` (v0.4.0, PR #4 integrado, CI verde). Método: ataque direto ao sistema em execução
+(conexões ociosas em massa, chamadas simultâneas, SIGKILL do pai, entradas hostis), testes de propriedade e
+teste de mutação. Cada item abaixo foi **reproduzido antes** da correção e tem teste de regressão.
+
+| # | Sev. | Defeito | Evidência (antes) | Causa raiz | Correção | Teste |
+|---|---|---|---|---|---|---|
+| A1 | P1 | Processo filho órfão a 100% de CPU | pai morto com SIGKILL durante chamada travada → filho vivo, `ps` 99% CPU | o filho só percebia o fim do pai ao voltar a ler o canal, o que nunca acontecia num laço infinito | thread vigia no filho espera o *sentinel* do pai e encerra (`os._exit(70)`) | `test_16_child_dies_when_parent_is_killed_mid_call` |
+| A2 | P1 | Timeout não respeitado com chamadas simultâneas ao mesmo especialista | 3 chamadas com prazo 0,5 s terminaram em 0,50 / 1,09 / 1,68 s | a espera pelo lock do processo não tinha prazo | o prazo cobre a fila; quem não consegue a vez levanta `WorkerBusy` (classe `busy`, não abre circuito nem ensina qualidade 0; o núcleo tenta outro) | `test_15`, `test_17` |
+| A3 | P1 | Conexões ociosas prendiam threads para sempre (slowloris) | 300 conexões incompletas → 302 threads no servidor | `http.server` sem timeout por conexão e sem teto de threads | timeout de 10 s por conexão e teto de 64 conexões simultâneas (excedentes fechadas na hora) | `test_regression_idle_connections_are_closed_and_capped` |
+| A4 | P2 | GET sem cookie criava sessão: um cliente despejava as sessões de todos | `/api/metrics` sem cookie → nova sessão a cada chamada; teto global de 200 | leitura com efeito colateral | leituras nunca criam sessão; cota de 20 sessões por cliente (IP) | `test_regression_get_without_cookie...`, `test_regression_one_client_cannot_evict_everyone` |
+| A5 | P3 | Erros do próprio `http.server` (ex.: PUT) saíam em HTML sem CSP nem demais cabeçalhos | `PUT /api/task` → 501 `text/html`, sem CSP | `send_error` padrão | `send_error` sobrescrito: JSON + cabeçalhos de segurança | `test_regression_protocol_errors_are_json...` |
+| A6 | P2 | Histórico ilimitado no `Coordinator` (decisões e eventos) em processos longos | crescimento linear da memória por tarefa | listas sem limite | parâmetro opcional `max_history` (padrão: sem limite, compatível); a vitrine usa 500 | coberto pelos testes de servidor |
+| A7 | P2 | Interface quebrava na primeira visita após A4 e sem mensagem quando o servidor caía | `integrity` nula → erro de JS; `fetch` rejeitado sem tratamento | — | estado vazio explicado; erro de rede amigável; botão desabilitado durante execução; código de requisição nas mensagens de erro | `test_ui_renders_hostile_input...` |
+
+Efeito colateral encontrado e corrigido durante a própria auditoria: a primeira versão da cota de sessões (5 por IP)
+fazia 20 visitantes atrás do mesmo NAT perderem sessões na medição de carga; a cota passou a 20.
+
+Não confirmados como defeito (investigados): XSS na interface (a interface só usa `textContent`; teste com payload
+hostil confirma); JSON profundamente aninhado (rejeitado com 400); expressões com 190 níveis de parênteses (resolvidas);
+roteador de regra fixa que repete o mesmo especialista (comportamento intencional da estratégia "modelo único",
+limitado por `max_attempts`).
+
+### Prevenção permanente adicionada
+
+* **Testes de propriedade** (`tests/test_properties.py`, 550 casos gerados com semente): o roteador sempre escolhe um
+  candidato e mantém utilidades finitas sob entradas NaN/∞; o núcleo respeita `max_attempts` e não repete especialista
+  enquanto houver elegível não tentado; máquina de estados do circuit breaker.
+* **Fuzz da API** (40 corpos aleatórios/malformados por execução): nunca 500, nunca vaza caminho ou pilha.
+* **Teste de mutação dirigido** (`scripts/mutation_check.py`, também na CI): 14 defeitos plausíveis inseridos nos
+  controles críticos; a primeira execução na CI deixou viva a mutação "fila sem prazo": ela removia só uma das duas barreiras
+  (a espera com prazo) e a outra (o prazo restante) ainda produzia `WorkerBusy` — mutante quase equivalente.
+  O mutante passou a reproduzir o defeito original completo (sem as duas barreiras); depois disso, 14/14 em 3
+  execuções locais seguidas. O resultado da CI vale como fonte final.
+* **CI:** cobertura mínima de 80% (medida: 85%), instalação limpa por *wheel* fora do repositório em Linux/Windows/macOS,
+  CodeQL (Python e JavaScript), Dependabot (pip, GitHub Actions, Docker).
