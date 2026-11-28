@@ -14,8 +14,8 @@
     <strong class="brand">Maestro Platform <span id="ver" class="muted"></span></strong>
     <nav aria-label="Seções" id="nav" hidden>
       <a href="#painel">Painel</a><a href="#conexoes">Conexões</a><a href="#modelos">Modelos</a>
-      <a href="#orquestrador">Orquestrador</a><a href="#equipes">Equipes</a><a href="#consumo">Consumo</a>
-      <a href="#historico">Histórico</a><a href="#roadmap">Em desenvolvimento</a>
+      <a href="#orquestrador">Orquestrador</a><a href="#equipes">Equipes</a><a href="#planos">Planos</a><a href="#workflows">Workflows</a><a href="#memoria">Memória</a><a href="#consumo">Consumo</a>
+      <a href="#historico">Histórico</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
     </nav>
     <span id="who" class="muted"></span>
     <button id="logout" type="button" class="ghost" hidden>Sair</button>
@@ -33,6 +33,7 @@
       <form id="login" class="panel form-col"><h2>Entrar</h2>
         <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
         <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
+        <label>Código 2FA (se ativado) <input name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
         <button type="submit">Entrar</button><p class="msg" aria-live="polite"></p></form>
       <form id="register" class="panel form-col"><h2>Criar conta</h2>
         <label>E-mail <input name="email" type="email" autocomplete="username" required></label>
@@ -76,10 +77,20 @@
           <option value="sequential">Sequencial — cada etapa recebe a anterior</option>
           <option value="review">Revisão cruzada — modelos criticam uns aos outros</option>
           <option value="consolidate">Consolidação — paralelo + síntese com divergências</option>
-          <option value="team">Equipe salva</option></select></label>
+          <option value="team">Equipe salva</option>
+          <option value="auto">Automático — o roteador escolhe os modelos</option></select></label>
+        <div id="autowrap" class="row" hidden>
+          <label>Estratégia <select name="strategy" id="strategy"></select></label>
+          <label>Quantos modelos <input name="n" type="number" min="1" max="6" value="2"></label>
+          <label>Depois <select name="then"><option value="consolidate">consolidar</option><option value="parallel">comparar</option>
+            <option value="review">revisão cruzada</option><option value="single">só o melhor</option></select></label>
+          <label>Especialidade (opcional) <input name="tag" maxlength="40" placeholder="ex.: codigo"></label></div>
         <fieldset id="picker"><legend>Modelos (marque e, se quiser, dê um papel)</legend><div id="pick"></div></fieldset>
         <label id="teamwrap" hidden>Equipe <select name="team_id" id="teamsel"></select></label>
         <label id="conswrap">Consolidador (opcional) <select name="consolidator" id="cons"></select></label>
+        <div class="row"><label>Projeto (memória) <select name="project_id" id="projsel"><option value="">nenhum</option></select></label>
+          <label><span><input type="checkbox" name="use_memory"> consultar memória</span></label>
+          <label><span><input type="checkbox" name="remember"> guardar resultado</span></label></div>
         <label>Tarefa <textarea name="prompt" rows="5" maxlength="20000" required>Quanto é 17 * 23 + 4? Explique em uma frase.</textarea></label>
         <div class="row"><label>Máx. tokens de saída <input name="max_tokens" type="number" min="16" max="4096" value="512"></label>
           <label><span><input type="checkbox" name="confirm_unknown_cost"> aceito executar modelos sem preço cadastrado</span></label></div>
@@ -96,6 +107,36 @@
       <p id="teammsg" class="msg" aria-live="polite"></p><div id="teams" class="scroll"></div>
     </section>
 
+    <section id="planos"><h2>Planos (divisão automática de tarefas)</h2>
+      <p class="note">Um modelo propõe subtarefas e dependências; o MAESTRO valida (sem ciclos, até 8 subtarefas) e você
+        revisa/edita antes de executar. Independentes rodam em paralelo; dependentes recebem os resultados anteriores.</p>
+      <form id="planform" class="form-col panel"><label>Objetivo <textarea name="prompt" rows="3" required maxlength="20000"></textarea></label>
+        <label><span><input type="checkbox" name="confirm_unknown_cost"> aceito modelos sem preço cadastrado</span></label>
+        <button type="submit">Propor plano</button></form>
+      <div id="planout" class="panel" hidden></div>
+    </section>
+
+    <section id="workflows"><h2>Workflows</h2>
+      <p class="note">Etapas de modelo, condições (contém, regex, tamanho), aprovações humanas e laços com limite de etapas.
+        Workflows não executam ações externas: só chamadas a modelos. Especificação em JSON (veja docs/WORKFLOWS.md).</p>
+      <form id="wfform" class="form-col panel"><label>Nome <input name="name" maxlength="60" required value="Rascunho e revisão"></label>
+        <label>Especificação (JSON) <textarea name="spec" rows="10" id="wfspec" spellcheck="false"></textarea></label>
+        <div class="row"><button type="button" id="wftpl" class="ghost">Carregar exemplo</button><button type="submit">Salvar workflow</button></div></form>
+      <p id="wfmsg" class="msg" aria-live="polite"></p>
+      <div id="wflist" class="scroll"></div><div id="wfruns" class="scroll"></div>
+    </section>
+
+    <section id="memoria"><h2>Projetos e memória</h2>
+      <p class="note">Memória separada por projeto e por usuário. Nada é guardado sem você pedir; só os trechos mais relevantes
+        são enviados ao modelo, marcados como dados.</p>
+      <form id="projform" class="form"><label>Novo projeto <input name="name" maxlength="60" required></label>
+        <label>Retenção (dias, opcional) <input name="retention_days" type="number" min="1" max="3650"></label><button type="submit">Criar</button></form>
+      <div id="projlist" class="scroll"></div>
+      <form id="memform" class="form"><label>Projeto <select name="project" id="memproj"></select></label>
+        <label class="grow">Nota <input name="text" maxlength="8000" required></label><button type="submit">Guardar nota</button></form>
+      <p id="memmsg" class="msg" aria-live="polite"></p><div id="memlist" class="scroll"></div>
+    </section>
+
     <section id="consumo"><h2>Consumo e orçamento</h2>
       <div id="usage" class="scroll"></div>
       <form id="budget" class="form"><label>Por execução (US$) <input name="per_run" type="number" min="0" step="any"></label>
@@ -107,12 +148,31 @@
 
     <section id="historico"><h2>Histórico</h2><div id="runs" class="scroll"></div></section>
 
-    <section id="roadmap"><h2>Em desenvolvimento (ainda não funciona)</h2>
-      <ul><li>Divisão automática de tarefas em subtarefas (hoje: você define as etapas da equipe).</li>
-        <li>Workflows com condições e aprovações; agendamento.</li>
-        <li>Roteamento automático por qualidade medida (hoje: seleção manual; o histórico de latência e falhas já é registrado).</li>
-        <li>Memória compartilhada entre execuções e recuperação seletiva de contexto.</li>
-        <li>Planos pagos, organizações e permissões por equipe.</li></ul>
+    <section id="conta"><h2>Conta e segurança</h2>
+      <div class="grid">
+        <form id="pwform" class="panel form-col"><h3>Trocar senha</h3>
+          <label>Senha atual <input name="current" type="password" autocomplete="current-password" required></label>
+          <label>Nova senha <input name="new" type="password" minlength="10" autocomplete="new-password" required></label>
+          <button type="submit">Trocar (encerra todas as sessões)</button><p class="msg" aria-live="polite"></p></form>
+        <div class="panel form-col"><h3>Verificação em dois fatores</h3><p id="totpstate" class="note"></p>
+          <button type="button" id="totpbegin" class="ghost">Gerar segredo</button>
+          <p id="totpsecret" class="note"></p>
+          <form id="totpform" class="form"><label>Código <input name="code" inputmode="numeric" maxlength="6" required></label><button type="submit">Ativar</button></form>
+          <p id="totpmsg" class="msg" aria-live="polite"></p></div>
+        <div class="panel form-col"><h3>Dados</h3>
+          <button type="button" id="logoutall" class="ghost">Sair de todos os dispositivos</button>
+          <button type="button" id="export" class="ghost">Exportar meus dados (JSON, sem chaves)</button>
+          <form id="delform" class="form-col"><label>Excluir conta — confirme a senha <input name="password" type="password" required></label>
+            <button type="submit" class="ghost">Excluir conta e todos os dados</button><p class="msg" aria-live="polite"></p></form></div>
+      </div>
+    </section>
+
+    <section id="roadmap"><h2>Limitações conhecidas</h2>
+      <ul><li>Respostas chegam inteiras (sem streaming) e uma execução em andamento não pode ser cancelada pela interface.</li>
+        <li>Qualidade "observada" vem só das suas notas (👍/👎); sem notas, a qualidade é desconhecida e vale neutra no roteador.</li>
+        <li>Recuperação de senha é pelo terminal da máquina (<code>python -m maestro platform-admin reset-password</code>): não há e-mail.</li>
+        <li>Integração com provedores reais depende das suas chaves; o simulador não é IA.</li>
+        <li>Organizações, papéis e planos pagos: não implementados.</li></ul>
     </section>
   </div>
 </main>

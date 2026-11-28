@@ -20,13 +20,15 @@ from importlib import resources
 from .. import __version__
 from ..redact import redact
 from ..server import SECURITY_HEADERS, _client_hash
-from .orchestrator import MODES, NeedsConfirmation, Platform, PlatformError
+from .orchestrator import MODES, NeedsConfirmation, PlatformError
+from .router import STRATEGIES
+from .services import Maestro
 from .providers import PROVIDERS
 
 log = logging.getLogger("maestro.platform")
 MAX_BODY = 64 * 1024
 MAX_CONNECTIONS = 64
-RATE = {"auth": (10, 60.0), "api": (120, 60.0), "run": (20, 60.0)}
+RATE = {"auth": (10, 60.0), "api": (600, 60.0), "run": (30, 60.0)}  # a interface faz ~10 leituras por ação
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 STATIC = {"/": ("platform.html", "text/html; charset=utf-8"),
           "/static/platform.js": ("platform.js", "text/javascript; charset=utf-8"),
@@ -157,12 +159,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not path.startswith("/api/"):
                 self._json(404, {"ok": False, "error": "não encontrado"})
             return
-        p: Platform = self.server.platform
+        p: Maestro = self.server.platform
         if path == "/api/health":
             return self._json(200, {"ok": True, "version": __version__})
         if path == "/api/meta":
             return self._json(200, {"ok": True, "version": __version__, "simulator": self.server.simulator is not None,
-                                    "custom_base_url": p.allow_custom_base_url, "modes": MODES,
+                                    "custom_base_url": p.allow_custom_base_url, "modes": MODES + ("auto", "plan"),
+                                    "strategies": sorted(STRATEGIES),
                                     "providers": [{"id": s.id, "name": s.name, "docs": s.docs, "key_hint": s.key_hint}
                                                   for s in PROVIDERS.values()]})
         uid = self._user()
@@ -184,6 +187,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "teams": p.teams(uid)})
             if path == "/api/usage":
                 return self._json(200, {"ok": True, "usage": p.usage(uid)})
+            if path == "/api/route":
+                q = dict(x.split("=", 1) for x in (self.path.split("?", 1)[1] if "?" in self.path else "").split("&") if "=" in x)
+                return self._json(200, {"ok": True, "routing": p.route(uid, {"strategy": q.get("strategy", "balanced"),
+                                                                              "tag": q.get("tag") or None})})
+            if path == "/api/projects":
+                return self._json(200, {"ok": True, "projects": p.projects(uid)})
+            m = re.fullmatch(r"/api/projects/(\d{1,12})/memories", path)
+            if m:
+                return self._json(200, {"ok": True, "memories": p.memories(uid, m.group(1))})
+            if path == "/api/plans":
+                return self._json(200, {"ok": True, "plans": p.plans(uid)})
+            if path == "/api/workflows":
+                return self._json(200, {"ok": True, "workflows": p.workflows(uid)})
+            if path == "/api/workflow-runs":
+                return self._json(200, {"ok": True, "runs": p.wf_runs(uid)})
+            m = re.fullmatch(r"/api/workflow-runs/(\d{1,12})", path)
+            if m:
+                return self._json(200, {"ok": True, "run": p.wf_run(uid, m.group(1))})
+            if path == "/api/account/export":
+                return self._json(200, {"ok": True, "export": p.export_data(uid)})
         except PlatformError as exc:
             return self._json(404, {"ok": False, "error": str(exc)})
         self._json(404, {"ok": False, "error": "não encontrado"})
@@ -196,7 +219,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self._body()
         if body is None or self._limited(bucket):
             return
-        p: Platform = self.server.platform
+        p: Maestro = self.server.platform
         try:
             if path == "/api/auth/register":
                 if not self.server.allow_signup:
@@ -204,15 +227,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 email, pw = str(body.get("email", "")).strip().lower(), body.get("password")
                 if not EMAIL_RE.match(email):
                     raise PlatformError("e-mail inválido")
-                if not isinstance(pw, str) or not 10 <= len(pw) <= 200:
-                    raise PlatformError("senha: 10 a 200 caracteres")
+                p._check_new_password(pw)
                 uid = p.store.create_user(email, pw)
                 p.store.audit(uid, "user.register")
                 tok = p.store.new_session(uid)
                 return self._json(200, {"ok": True, "user": p.store.user(uid)}, [self._cookie(tok, 7 * 86400)])
             if path == "/api/auth/login":
                 email, pw = str(body.get("email", "")).strip().lower(), body.get("password")
-                uid = p.store.authenticate(email, pw) if isinstance(pw, str) and len(pw) <= 200 else None
+                uid = p.login(email, pw, body.get("totp")) if isinstance(pw, str) and len(pw) <= 200 else None
                 if uid is None:
                     return self._json(401, {"ok": False, "error": "e-mail ou senha incorretos"})
                 p.store.audit(uid, "user.login")
@@ -259,6 +281,64 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if m:
                 p.delete_team(uid, m.group(1))
                 return self._json(200, {"ok": True})
+            m = re.fullmatch(r"/api/credentials/(\d{1,12})/rotate", path)
+            if m:
+                return self._json(200, {"ok": True, "credential": p.rotate_key(uid, int(m.group(1)), body.get("api_key"))})
+            if path == "/api/model-prefs":
+                p.set_model_prefs(uid, body.get("provider"), body.get("model"), body.get("tags", []), body.get("excluded"))
+                return self._json(200, {"ok": True})
+            if path == "/api/ratings":
+                p.rate(uid, body.get("call_id"), body.get("score"))
+                return self._json(200, {"ok": True})
+            if path == "/api/plans":
+                return self._json(200, {"ok": True, "proposal": p.propose_plan(uid, body)})
+            m = re.fullmatch(r"/api/plans/(\d{1,12})/execute", path)
+            if m:
+                return self._json(200, {"ok": True, "run": p.execute_plan(uid, m.group(1), body)})
+            if path == "/api/projects":
+                return self._json(200, {"ok": True, "project": p.create_project(uid, body.get("name"), body.get("retention_days"))})
+            m = re.fullmatch(r"/api/projects/(\d{1,12})/(delete|memories)", path)
+            if m:
+                if m.group(2) == "delete":
+                    p.delete_project(uid, m.group(1))
+                    return self._json(200, {"ok": True})
+                return self._json(200, {"ok": True, "memory": p.add_memory(uid, m.group(1), body.get("text"))})
+            m = re.fullmatch(r"/api/memories/(\d{1,12})/delete", path)
+            if m:
+                p.delete_memory(uid, m.group(1))
+                return self._json(200, {"ok": True})
+            if path == "/api/workflows":
+                return self._json(200, {"ok": True, "workflow": p.save_workflow(uid, body.get("name"), body.get("spec"), body.get("id"))})
+            m = re.fullmatch(r"/api/workflows/(\d{1,12})/(run|duplicate|delete)", path)
+            if m:
+                if m.group(2) == "run":
+                    return self._json(200, {"ok": True, "run": p.start_workflow(uid, m.group(1), body.get("input"),
+                                                                                {"confirm_unknown_cost": bool(body.get("confirm_unknown_cost")),
+                                                                                 "auto": body.get("auto")})})
+                if m.group(2) == "duplicate":
+                    return self._json(200, {"ok": True, "workflow": p.duplicate_workflow(uid, m.group(1))})
+                p.delete_workflow(uid, m.group(1))
+                return self._json(200, {"ok": True})
+            m = re.fullmatch(r"/api/workflow-runs/(\d{1,12})/(approve|reject|cancel)", path)
+            if m:
+                return self._json(200, {"ok": True, "run": p.decide_workflow(uid, m.group(1), m.group(2))})
+            if path == "/api/account/password":
+                p.change_password(uid, body.get("current"), body.get("new"))
+                return self._json(200, {"ok": True}, [self._cookie("", 0)])
+            if path == "/api/account/totp/begin":
+                return self._json(200, {"ok": True, "totp": p.totp_begin(uid)})
+            if path == "/api/account/totp/enable":
+                p.totp_enable(uid, str(body.get("code", "")))
+                return self._json(200, {"ok": True})
+            if path == "/api/account/totp/disable":
+                p.totp_disable(uid, body.get("password"), str(body.get("code", "")))
+                return self._json(200, {"ok": True})
+            if path == "/api/account/logout-all":
+                p.store.end_all_sessions(uid)
+                return self._json(200, {"ok": True}, [self._cookie("", 0)])
+            if path == "/api/account/delete":
+                p.delete_account(uid, body.get("password"))
+                return self._json(200, {"ok": True}, [self._cookie("", 0)])
             return self._json(404, {"ok": False, "error": "não encontrado"})
         except NeedsConfirmation as exc:
             return self._json(409, {"ok": False, "error": str(exc), "needs_confirmation": True, "detail": exc.detail})
@@ -273,7 +353,7 @@ class PlatformServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128
 
-    def __init__(self, addr, platform: Platform, simulator=None, allow_signup: bool = True, secure_cookie: bool = False):
+    def __init__(self, addr, platform: Maestro, simulator=None, allow_signup: bool = True, secure_cookie: bool = False):
         super().__init__(addr, Handler)
         self.platform, self.simulator, self.allow_signup, self.secure_cookie = platform, simulator, allow_signup, secure_cookie
         self.limiter = Limiter()
@@ -305,9 +385,11 @@ def main(a) -> int:
     if a.simulator:
         from .simulator import Simulator
         sim = Simulator()
-    plat = Platform(a.data, allow_custom_base_url=a.allow_custom_base_url)
+    plat = Maestro(a.data, allow_custom_base_url=a.allow_custom_base_url)
     srv = PlatformServer((a.host, a.port), plat, sim, allow_signup=not a.no_signup, secure_cookie=a.secure_cookie)
     print(f"MAESTRO Platform {__version__} em http://{a.host}:{srv.server_address[1]}/  dados: {a.data}")
+    if a.host not in ("127.0.0.1", "localhost", "::1"):
+        print("ATENÇÃO: acessível pela rede. Use HTTPS na frente (proxy) e --secure-cookie; considere --no-signup.")
     if sim:
         print("SIMULADOR LOCAL ativo: conexões marcadas 'simulador' NÃO falam com provedores reais.")
     try:
