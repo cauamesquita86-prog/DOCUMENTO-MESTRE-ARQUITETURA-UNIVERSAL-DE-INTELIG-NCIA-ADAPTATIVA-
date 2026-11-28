@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro — Resultados</title>
+<meta name="description" content="Resultados do Intelligence Routing Challenge: 11 cenários, 6 estratégias, 10 sementes, intervalos de confiança e testes de permutação.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt=""> Maestro <small>v0.2</small></a>
+  <nav class="main" aria-label="Principal">
+    <a href="index.html">Início</a><a href="lab.html">Laboratório</a><a href="resultados.html">Resultados</a><a href="docs.html">Documentação</a>
+    <a href="https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-" rel="noopener">GitHub</a>
+  </nav>
+  <button class="theme-btn" type="button" aria-label="Alternar tema">◐</button>
+</div></header>
+
+<main><div class="wrap">
+  <h1>Resultados medidos</h1>
+  <p class="lead">Calculados offline pelo comando <code>python -m maestro.benchmark --seeds 10 --extras</code> sobre o código desta versão. Qualquer cenário e semente pode ser reexecutado ao vivo no <a href="lab.html">Laboratório</a>.</p>
+  <div class="banner">Especialistas e verificador SIMULADOS. Utilidade = acurácia − 0,05·custo − 0,1·latência. Barras: média entre 10 sementes; traço: IC 95%.</div>
+  <div id="meta" class="muted small"></div>
+  <h2>Comparações estatísticas</h2>
+  <div class="tabs" id="famTabs"></div>
+  <div id="famOut"></div>
+  <h2>Por cenário</h2>
+  <div class="tabs" id="scTabs"></div>
+  <div id="scOut"></div>
+  <h2>Experimentos complementares</h2>
+  <div id="extras" class="grid c2"></div>
+</div></main>
+<footer><div class="wrap">
+  <p>Maestro — Arquitetura Universal de Inteligência Adaptativa · prova de conceito v0.2.0. Todo processamento desta demonstração ocorre no seu navegador (Python via WebAssembly); nenhum dado é enviado a servidores.</p>
+  <p>Especialistas da demonstração são <strong>simulados</strong>. Licença: decisão pendente (todos os direitos reservados).</p>
+</div></footer>
+<script src="assets/app.js"></script>
+<script src="assets/results.js"></script>
+</body></html>

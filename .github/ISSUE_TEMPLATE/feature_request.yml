@@ -1,0 +1,21 @@
+name: Propor funcionalidade
+description: Uma melhoria ou novo componente
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema que resolve
+      description: Qual limitação medida ou documentada isto ataca? (veja ROADMAP.md e docs/HIPOTESES.md)
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta
+    validations: {required: true}
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critério objetivo de aceitação
+      description: Como saberemos que funciona? (teste, métrica, experimento reproduzível)
+    validations: {required: true}

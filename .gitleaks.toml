@@ -1,0 +1,6 @@
+title = "maestro"
+[extend]
+useDefault = true
+[allowlist]
+description = "Manifesto de build: SHA-256 dos arquivos publicados (não são segredos)"
+paths = ['''public/data/build\.json''']

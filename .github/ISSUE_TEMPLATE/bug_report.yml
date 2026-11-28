@@ -1,0 +1,40 @@
+name: Relatar bug
+description: Algo não funciona como documentado
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Vulnerabilidades de segurança não devem ser abertas aqui.** Use Security → Report a vulnerability."
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu
+      description: Comportamento observado versus esperado.
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: Como reproduzir
+      description: Comandos exatos, de preferência um script mínimo. Inclua a semente se envolver o benchmark.
+      render: shell
+    validations: {required: true}
+  - type: textarea
+    id: output
+    attributes:
+      label: Saída / traceback
+      description: "Remova chaves, tokens e dados pessoais antes de colar."
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: Ambiente
+      placeholder: "ex.: Windows 11, Python 3.12.4, commit e52275e"
+    validations: {required: true}
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Verificações
+      options:
+        - label: Rodei `pytest` no meu ambiente e anotei o resultado acima
+        - label: A saída colada não contém segredos
+          required: true
