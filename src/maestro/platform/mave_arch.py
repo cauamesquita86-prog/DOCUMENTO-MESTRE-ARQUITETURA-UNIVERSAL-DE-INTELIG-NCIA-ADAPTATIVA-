@@ -60,12 +60,12 @@ class ArchModel:
                 continue
             try:
                 src = f.read_text(encoding="utf-8", errors="replace")
-                tree = ast.parse(src, filename=str(rel))
+                tree = ast.parse(src, filename=rel.as_posix())
                 err = None
             except (SyntaxError, ValueError) as exc:
                 tree, err, src = None, f"{type(exc).__name__}: {exc}", ""
             entry = bool(tree) and any(isinstance(n, ast.If) and "__main__" in ast.unparse(n.test) for n in tree.body)
-            self.modules[name] = {"file": str(rel), "is_test": _is_test(str(rel)), "lines": src.count("\n") + 1,
+            self.modules[name] = {"file": rel.as_posix(), "is_test": _is_test(rel.as_posix()), "lines": src.count("\n") + 1,
                                   "entry": entry or rel.name == "__main__.py", "parse_error": err, "_tree": tree}
         names = set(self.modules)
         for name, info in self.modules.items():
@@ -183,7 +183,7 @@ class ArchModel:
                 "risk_reason": f"{len(trans)} módulo(s) dependem dele; {len(tests)} teste(s) o exercitam"}
 
     def owner_of(self, file: str) -> str | None:
-        f = str(Path(file))
+        f = str(file).replace("\\", "/")
         for name, info in self.modules.items():
             if info["file"] == f or f.endswith("/" + info["file"]):
                 return name

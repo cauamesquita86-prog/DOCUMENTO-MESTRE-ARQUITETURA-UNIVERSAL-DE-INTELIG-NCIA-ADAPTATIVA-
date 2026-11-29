@@ -695,7 +695,7 @@ class Engine:
         if not (c.fix_cmd and self.project.get("allow_fix") and (Path(self.ws) / ".git").exists()):
             return None
         pre_dirty = {ln[3:] for ln in self._git("status", "--porcelain").splitlines() if ln.strip()}
-        flagged = sorted({re.match(r"(.+?):\d+:\d+: ", ln)[1] for ln in ev.extra.get("lint", []) if re.match(r"(.+?):\d+:\d+: ", ln)})
+        flagged = sorted({re.match(r"(.+?):\d+:\d+: ", ln)[1].replace("\\", "/") for ln in ev.extra.get("lint", []) if re.match(r"(.+?):\d+:\d+: ", ln)})
         excluded = {"testes (protegidos)": [f for f in flagged if TEST_FILE.search(f)],
                     "alterados por terceiros antes da correção": [f for f in flagged if f in pre_dirty]}
         cand = [f for f in flagged if f not in excluded["testes (protegidos)"] and f not in pre_dirty]

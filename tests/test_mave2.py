@@ -237,3 +237,16 @@ def test_plan_detail_declares_uncertainty_instead_of_guessing():
     d = mave.plan_detail("xyzzy plugh", [])
     assert d["uncertainty"] and d["areas"] == ["estrutura", "testes", "seguranca"]
     assert mave.plan_detail("validar a segurança", [])["uncertainty"] is None
+
+
+def test_architecture_paths_are_posix_and_accept_windows_separators(tmp_path):
+    """No Windows o ruff e o sistema devolvem caminhos com '\\'; o modelo deve casar os dois formatos."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "m.py").write_text("X = 1\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_m.py").write_text("from pkg import m\n")
+    arch = ArchModel(tmp_path)
+    assert all("\\" not in i["file"] for i in arch.modules.values())
+    assert arch.owner_of("pkg\\m.py") == arch.owner_of("pkg/m.py") == "pkg.m"
+    assert arch.tests_covering("pkg.m") == ["tests.test_m"]
