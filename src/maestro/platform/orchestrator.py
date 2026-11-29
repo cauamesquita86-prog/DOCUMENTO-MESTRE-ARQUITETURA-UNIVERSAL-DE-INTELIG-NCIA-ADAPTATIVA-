@@ -110,10 +110,12 @@ def compare(answers: list[dict[str, Any]]) -> dict[str, Any]:
 class Platform:
     def __init__(self, data_dir: str, allow_custom_base_url: bool = False):
         self._jobs_by_run: dict[int, Any] = {}
+        self.store_dir = data_dir
         self.store = Store(f"{data_dir}/platform.sqlite3")
         has_secrets = bool(self.store.q("SELECT 1 FROM credentials LIMIT 1") or
                            self.store.q("SELECT 1 FROM users WHERE totp_secret IS NOT NULL LIMIT 1") or
-                           self.store.q("SELECT 1 FROM azure_links LIMIT 1"))
+                           self.store.q("SELECT 1 FROM azure_links LIMIT 1") or
+                           self.store.q("SELECT 1 FROM mave_secrets LIMIT 1"))
         # Antes: sem master.key, uma chave NOVA era criada em silêncio e as chaves salvas viravam lixo ilegível.
         self.vault = Vault(data_dir, allow_create=not has_secrets)
         # execuções que estavam em andamento quando o processo terminou não ficam "executando" para sempre

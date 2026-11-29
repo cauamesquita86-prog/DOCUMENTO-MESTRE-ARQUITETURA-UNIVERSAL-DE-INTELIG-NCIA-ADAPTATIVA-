@@ -58,6 +58,13 @@ na issue [#15](https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETU
 Comprovado: disparo remoto, execução na nuvem, relatório no Summary, comentário automático na issue.
 **Não** comprovado: chamada real a provedor (sem secrets) e Codespaces (exige a conta do proprietário).
 
+## 5b. MAVE — validação autônoma (2026-11-29)
+
+| Projeto | Versão | Resultado | Evidência |
+|---|---|---|---|
+| MAESTRO (autovalidação) | `31f2793` + MAVE | 11 aprovados (estático/local/simulado), provedores reais AGUARDANDO AUTORIZAÇÃO, conferência ok | `benchmarks/results/MAVE_MAESTRO.md` |
+| TRADW (Tradw-System/tradw, privado, leitura) | `764ccb1` | estrutura, 2118 JSON, segredos, .env, pip-audit, **122 testes** e desempenho APROVADOS EM TESTE LOCAL; **lint REPROVADO** (95 → 86 após correção automática; 311 arquivos corrigidos, testes protegidos, regressão 122 aprovados); serviço web e integrações reais NÃO TESTADOS (não declarados) | execução local nesta sessão; correções NÃO enviadas ao repositório TRADW (clone restaurado) |
+
 ## 6. Testes (última medição local, Linux)
 
 `python -m pytest -q` → 907 aprovados, 6 ignorados, 0 falhas · `ruff check .` limpo · mutação 27/27 (rodada anterior).
@@ -70,6 +77,8 @@ Comprovado: disparo remoto, execução na nuvem, relatório no Summary, comentá
 | Cadastrar ≥ 2 chaves de API em Secrets + preços em `cloud/precos.json` | credencial | §3 do mesmo guia |
 | Rodar `verificar-chaves` → `validar` → `benchmark-simulacao` → `benchmark` | autorização de gasto | §3 |
 | Azure: registrar aplicativo no Entra ID **ou** usar chave do recurso | credencial | [AZURE_INTEGRATION.md](AZURE_INTEGRATION.md) |
+| MAVE com projetos privados pela interface: cadastrar `GIT_TOKEN` (leitura) por projeto | credencial | Validação → Credencial |
+| MAVE provedores reais: orçamento do projeto ≥ US$ 0,01 + conexões reais | autorização | Validação → Novo projeto |
 | Licença | decisão | [LICENCA.md](LICENCA.md) (recomendação: PolyForm Noncommercial + licença comercial) |
 | Validação física Windows/macOS | terceiros | [VALIDACAO_WINDOWS_MACOS.md](VALIDACAO_WINDOWS_MACOS.md) |
 | Avaliadores | terceiros | [PROGRAMA_AVALIADORES.md](PROGRAMA_AVALIADORES.md) |

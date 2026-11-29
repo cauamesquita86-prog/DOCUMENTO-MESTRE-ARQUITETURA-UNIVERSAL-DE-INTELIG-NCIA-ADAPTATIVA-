@@ -71,6 +71,7 @@ class Maestro(Platform):
         super().__init__(data_dir, allow_custom_base_url)
         self._jobs: dict[str, Job] = {}
         self._jobs_lock = threading.Lock()
+        self.store.x("UPDATE mave_runs SET status='interrompida (processo encerrado)' WHERE status IN ('na fila','executando')")
         # execuções de workflow que estavam em andamento quando o processo parou: marcadas para retomada explícita
         self.store.x("UPDATE wf_runs SET status='interrompida' WHERE status='executando'")
 
@@ -362,6 +363,192 @@ class Maestro(Platform):
         self.store.x("DELETE FROM azure_links WHERE user_id=?", (user_id,))
         getattr(self, "_az_pending", {}).pop(user_id, None)
         self.store.audit(user_id, "azure.unlinked")
+
+    # -- MAVE: validação autônoma -------------------------------------------------------------------------
+    MAVE_GIT_HOSTS = ("github.com", "gitlab.com", "bitbucket.org")
+
+    def _mave_source_ok(self, source: str) -> str:
+        import os
+        import re as _re
+        from pathlib import Path
+        source = (source or "").strip()
+        if source == "maestro":
+            return source
+        m = _re.fullmatch(r"https://([a-z0-9.-]+)/[\w.-]+/[\w.-]+?(\.git)?/?", source)
+        if m:
+            if m.group(1) not in self.MAVE_GIT_HOSTS:
+                raise PlatformError(f"repositório: use {', '.join(self.MAVE_GIT_HOSTS)} (https)")
+            return source.rstrip("/")
+        if source.startswith("local:"):
+            roots = [Path(r).resolve() for r in os.environ.get("MAESTRO_MAVE_LOCAL_ROOTS", "").split(os.pathsep) if r]
+            p = Path(source[6:]).resolve()
+            if not any(p == r or r in p.parents for r in roots) or not p.is_dir():
+                raise PlatformError("pasta local não autorizada: o administrador libera pastas em MAESTRO_MAVE_LOCAL_ROOTS")
+            return f"local:{p}"
+        raise PlatformError("origem do projeto: 'maestro' (este MAESTRO), URL https de repositório ou local:<pasta liberada>")
+
+    def mave_save_project(self, user_id: int, d: dict) -> dict:
+        name = str(d.get("name") or "").strip()
+        if not LABEL_RE.match(name):
+            raise PlatformError("nome do projeto: 1–60 caracteres simples")
+        try:
+            budget = float(d.get("budget_usd") or 0)
+        except (TypeError, ValueError):
+            raise PlatformError("orçamento inválido") from None
+        if not 0 <= budget <= 20:
+            raise PlatformError("orçamento do projeto entre US$ 0 e 20")
+        src = self._mave_source_ok(str(d.get("source") or ""))
+        if len(self.store.q("SELECT id FROM mave_projects WHERE user_id=?", (user_id,))) >= 30:
+            raise PlatformError("limite de 30 projetos")
+        pid = self.store.x("INSERT INTO mave_projects(user_id, name, source, budget_usd, allow_exec, allow_fix, allow_net, created) "
+                           "VALUES (?,?,?,?,?,?,?,?)", (user_id, name, src, budget, int(bool(d.get("allow_exec"))),
+                                                        int(bool(d.get("allow_fix"))), int(d.get("allow_net", True) is not False), time.time()))
+        self.store.audit(user_id, "mave.project_create", {"id": pid, "exec": bool(d.get("allow_exec")), "fix": bool(d.get("allow_fix"))})
+        return self._mave_project(user_id, pid)
+
+    def _mave_project(self, user_id: int, pid: Any) -> dict:
+        r = self.store.q("SELECT * FROM mave_projects WHERE id=? AND user_id=?", (int(pid), user_id))
+        if not r:
+            raise PlatformError("projeto não encontrado")
+        p = r[0]
+        return p | {"allow_exec": bool(p["allow_exec"]), "allow_fix": bool(p["allow_fix"]), "allow_net": bool(p["allow_net"])}
+
+    def mave_delete_project(self, user_id: int, pid: Any) -> None:
+        p = self._mave_project(user_id, pid)
+        for t in ("mave_secrets WHERE project_id=? AND user_id=?", "mave_runs WHERE project_id=? AND user_id=?",
+                  "mave_projects WHERE id=? AND user_id=?"):
+            self.store.x(f"DELETE FROM {t}", (p["id"], user_id))  # noqa: S608 (textos fixos)
+        self.store.audit(user_id, "mave.project_delete", {"id": p["id"]})
+
+    def mave_save_secret(self, user_id: int, name: Any, value: Any, project_id: Any = None) -> dict:
+        import re as _re
+        name = str(name or "").strip().upper()
+        if not _re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", name):
+            raise PlatformError("nome da credencial: letras maiúsculas, números e _ (ex.: TRADW_API_KEY)")
+        if not isinstance(value, str) or not 1 <= len(value.strip()) <= 8000:
+            raise PlatformError("valor da credencial vazio ou grande demais")
+        pid = self._mave_project(user_id, project_id)["id"] if project_id not in (None, "", "todos") else None
+        self.store.x("DELETE FROM mave_secrets WHERE user_id=? AND name=? AND project_id IS ?", (user_id, name, pid))
+        sid = self.store.x("INSERT INTO mave_secrets(user_id, project_id, name, secret, created) VALUES (?,?,?,?,?)",
+                           (user_id, pid, name, self.vault.seal(user_id, value.strip()), time.time()))
+        self.store.audit(user_id, "mave.secret_save", {"id": sid, "name": name, "project": pid})
+        return {"id": sid, "name": name, "project_id": pid}
+
+    def mave_delete_secret(self, user_id: int, sid: Any) -> None:
+        if not self.store.xc("DELETE FROM mave_secrets WHERE id=? AND user_id=?", (int(sid), user_id)):
+            raise PlatformError("credencial não encontrada")
+        self.store.audit(user_id, "mave.secret_revoke", {"id": int(sid)})
+
+    def _mave_secrets_for(self, user_id: int, pid: int) -> dict[str, str]:
+        out = {}
+        for r in self.store.q("SELECT id, name, secret, project_id FROM mave_secrets WHERE user_id=? AND (project_id IS NULL "
+                              "OR project_id=?) ORDER BY project_id IS NULL DESC", (user_id, pid)):
+            out[r["name"]] = self.vault.open(user_id, r["secret"])  # do projeto sobrescreve a geral
+            self.store.x("UPDATE mave_secrets SET last_used=? WHERE id=?", (time.time(), r["id"]))
+        return out
+
+    def mave_state(self, user_id: int) -> dict:
+        q = self.store.q
+        runs = q("SELECT id, project_id, objective, status, progress, created, finished FROM mave_runs WHERE user_id=? "
+                 "ORDER BY id DESC LIMIT 50", (user_id,))
+        return {"projects": [self._mave_project(user_id, p["id"]) for p in q("SELECT id FROM mave_projects WHERE user_id=?", (user_id,))],
+                "secrets": q("SELECT id, project_id, name, created, last_used FROM mave_secrets WHERE user_id=? ORDER BY name", (user_id,)),
+                "runs": runs}
+
+    def mave_run_detail(self, user_id: int, rid: Any) -> dict:
+        r = self.store.q("SELECT * FROM mave_runs WHERE id=? AND user_id=?", (int(rid), user_id))
+        if not r:
+            raise PlatformError("execução não encontrada")
+        r = r[0]
+        r["report"] = json.loads(r["report"]) if r["report"] else None
+        return r
+
+    def _mave_workspace(self, user_id: int, p: dict, secrets: dict) -> tuple[str, bool]:
+        import base64
+        import shutil
+        import subprocess
+        from pathlib import Path
+        if p["source"] == "maestro":
+            root = Path(__file__).resolve().parents[3]
+            if not (root / "pyproject.toml").exists():
+                raise PlatformError("código-fonte do MAESTRO não encontrado (instalação sem o repositório)")
+            return str(root), True
+        if p["source"].startswith("local:"):
+            return p["source"][6:], False
+        ws = Path(self.store_dir) / "mave" / str(p["id"]) / "repo"
+        shutil.rmtree(ws, ignore_errors=True)
+        ws.parent.mkdir(parents=True, exist_ok=True)
+        cmd = ["git"]
+        tok = secrets.get("GIT_TOKEN")
+        if tok:
+            basic = base64.b64encode(f"x-access-token:{tok}".encode()).decode()
+            cmd += ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
+        r = subprocess.run(cmd + ["clone", "--depth", "1", "--quiet", p["source"], str(ws)], capture_output=True, text=True,
+                           timeout=600, env={"PATH": __import__("os").environ.get("PATH", ""), "GIT_TERMINAL_PROMPT": "0"})
+        if r.returncode != 0:
+            msg = r.stderr.replace(tok or "\0", "***")[-300:]
+            raise PlatformError("não foi possível clonar o repositório" + (" (privado? cadastre a credencial GIT_TOKEN para este projeto)"
+                                                                           if not tok else "") + f": {msg.strip()}")
+        return str(ws), False
+
+    def mave_start(self, user_id: int, pid: Any, objective: Any) -> dict:
+        from . import mave
+        p = self._mave_project(user_id, pid)
+        objective = str(objective or "").strip()[:2000]
+        if len(objective) < 3:
+            raise PlatformError("descreva o que validar (ex.: \"validar tudo\", \"testes e segurança\")")
+        if self.store.q("SELECT id FROM mave_runs WHERE project_id=? AND user_id=? AND status IN ('na fila','executando')",
+                        (p["id"], user_id)):
+            raise PlatformError("já existe uma validação em andamento para este projeto (proteção contra execução duplicada)")
+        rid = self.store.x("INSERT INTO mave_runs(user_id, project_id, objective, status, progress, created) VALUES (?,?,?,?,?,?)",
+                           (user_id, p["id"], objective, "na fila", "", time.time()))
+        self.store.audit(user_id, "mave.run_start", {"run": rid, "project": p["id"]})
+
+        def work(job):
+            started = time.time()
+            prog = lambda msg: self.store.x("UPDATE mave_runs SET progress=? WHERE id=?", (msg[:300], rid))  # noqa: E731
+            self.store.x("UPDATE mave_runs SET status='executando' WHERE id=?", (rid,))
+            try:
+                secrets = self._mave_secrets_for(user_id, p["id"])
+                prog("preparando o espaço de trabalho")
+                ws, is_maestro = self._mave_workspace(user_id, p, secrets)
+                prog("descobrindo a arquitetura")
+                disc = mave.discover(ws)
+                checks = mave.plan(disc, objective, p, is_maestro=is_maestro)
+                runner = None
+                if is_maestro:
+                    from .realcheck import run_validation
+                    runner = lambda max_usd: run_validation(self, user_id, max_usd) if max_usd > 0 else {"providers": []}  # noqa: E731
+                eng = mave.Engine(ws, p, {k: v for k, v in secrets.items() if k != "GIT_TOKEN"}, is_maestro, job.cancel, prog,
+                                  runner)
+                res = eng.run(checks)
+                rep = mave.report(p, objective, disc, checks, res, eng.fixes, eng.spent, started, rid)
+                problems = mave.verify_report(rep)
+                rep["independent_report_check"] = problems or "ok"
+                final = "cancelada" if job.cancel.is_set() else ("concluída" if not problems else "concluída com divergências")
+                self.store.x("UPDATE mave_runs SET status=?, progress=?, report=?, finished=? WHERE id=?",
+                             (final, "fim", json.dumps(rep, ensure_ascii=False, default=str), time.time(), rid))
+                return {"run_id": rid, "status": final}
+            except Exception as exc:  # noqa: BLE001 — registra a falha do próprio motor
+                self.store.x("UPDATE mave_runs SET status='falhou', progress=?, finished=? WHERE id=?",
+                             (str(exc)[:300], time.time(), rid))
+                if isinstance(exc, PlatformError):
+                    raise
+                raise PlatformError("falha interna do motor de validação") from None
+
+        job = self.submit(user_id, "validação", work)
+        if not hasattr(self, "_mave_jobs"):
+            self._mave_jobs: dict[int, str] = {}
+        self._mave_jobs[rid] = job["id"]
+        return {"run_id": rid, "job_id": job["id"]}
+
+    def mave_cancel(self, user_id: int, rid: Any) -> None:
+        r = self.mave_run_detail(user_id, rid)
+        jid = getattr(self, "_mave_jobs", {}).get(r["id"])
+        if not jid or r["status"] not in ("na fila", "executando"):
+            raise PlatformError("esta validação não está em andamento")
+        self.cancel_job(user_id, jid)
+        self.store.audit(user_id, "mave.run_cancel", {"run": r["id"]})
 
     def ops_status(self, user_id: int) -> dict[str, Any]:
         """Painel de operação (celular/nuvem): saúde do serviço e trilha de auditoria DESTE usuário. Sem segredos."""

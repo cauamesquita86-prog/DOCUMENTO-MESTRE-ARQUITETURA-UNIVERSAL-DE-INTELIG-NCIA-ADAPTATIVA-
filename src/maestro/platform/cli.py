@@ -95,6 +95,7 @@ def admin(a) -> int:
         n = con.execute("DELETE FROM credentials").rowcount
         try:
             con.execute("DELETE FROM azure_links")  # tokens Microsoft cifrados com a chave perdida
+            con.execute("DELETE FROM mave_secrets")  # credenciais da validação autônoma
         except sqlite3.OperationalError:
             pass
         con.execute("UPDATE users SET totp_secret=NULL, totp_enabled=0")

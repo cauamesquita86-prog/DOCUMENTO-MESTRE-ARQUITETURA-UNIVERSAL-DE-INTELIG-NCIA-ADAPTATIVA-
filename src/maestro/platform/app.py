@@ -203,6 +203,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "usage": p.usage(uid)})
             if path == "/api/azure":
                 return self._json(200, {"ok": True, "azure": p.azure_status(uid)})
+            if path == "/api/mave":
+                return self._json(200, {"ok": True, "mave": p.mave_state(uid)})
+            m = re.fullmatch(r"/api/mave/runs/(\d{1,12})", path)
+            if m:
+                return self._json(200, {"ok": True, "run": p.mave_run_detail(uid, m.group(1))})
             if path == "/api/ops":
                 return self._json(200, {"ok": True, "ops": p.ops_status(uid)})
             if path == "/api/route":
@@ -286,6 +291,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                               body.get("api_key"), base, trusted_base=sim,
                                                                               deployments=body.get("deployments"),
                                                                               verify=bool(body.get("verify")))})
+            if path == "/api/mave/projects":
+                return self._json(200, {"ok": True, "project": p.mave_save_project(uid, body)})
+            if path == "/api/mave/secrets":
+                return self._json(200, {"ok": True, "secret": p.mave_save_secret(uid, body.get("name"), body.get("value"),
+                                                                                 body.get("project_id"))})
+            if path == "/api/mave/runs":
+                return self._json(200, {"ok": True, "run": p.mave_start(uid, body.get("project_id"), body.get("objective"))})
+            m = re.fullmatch(r"/api/mave/(projects|secrets|runs)/(\d{1,12})/(delete|cancel)", path)
+            if m:
+                kind, ident, act = m.groups()
+                if kind == "projects" and act == "delete":
+                    p.mave_delete_project(uid, ident)
+                elif kind == "secrets" and act == "delete":
+                    p.mave_delete_secret(uid, ident)
+                elif kind == "runs" and act == "cancel":
+                    p.mave_cancel(uid, ident)
+                else:
+                    raise PlatformError("operação inválida")
+                return self._json(200, {"ok": True})
             if path == "/api/azure/login":
                 return self._json(200, {"ok": True, "login": p.azure_device_start(uid)})
             if path == "/api/azure/poll":

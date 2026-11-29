@@ -61,7 +61,7 @@ for (const id of ["login", "register"]) {
 }
 $("#logout").addEventListener("click", async () => { await api("/api/auth/logout", {}); show(null); });
 
-async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure()]); kpis(); }
+async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure(), loadMave()]); kpis(); }
 
 async function loadOps() {
   const d = await api("/api/ops"); if (!d.ok) return;
@@ -78,6 +78,54 @@ async function loadOps() {
   $("#opsaudit").replaceChildren(table(o.audit, [[(a) => when(a.created), "quando"], ["action", "evento"], [(a) => a.detail || "", "detalhe"]]));
 }
 $("#opsrefresh").addEventListener("click", loadOps);
+
+// -- MAVE: validação autônoma --------------------------------------------------------------------------
+let MV = { projects: [], secrets: [], runs: [] };
+const MVOK = ["APROVADO COM EVIDÊNCIA REAL", "APROVADO EM SIMULAÇÃO", "APROVADO EM TESTE LOCAL"];
+async function loadMave() {
+  const d = await api("/api/mave"); if (!d.ok) return; MV = d.mave;
+  const pname = (id) => (MV.projects.find((p) => p.id === id) || {}).name || (id == null ? "todos os projetos" : "#" + id);
+  $("#mvprojects").replaceChildren(table(MV.projects, [["name", "projeto"], ["source", "origem"], [(p) => "US$ " + p.budget_usd, "orçamento"],
+    [(p) => [p.allow_exec ? "executar" : "", p.allow_fix ? "corrigir" : "", p.allow_net ? "internet" : ""].filter(Boolean).join(", ") || "só análise", "autorizações"],
+    [(p) => btn("Remover", async () => { if (confirm(`Remover o projeto "${p.name}", suas credenciais e execuções?`)) { await api(`/api/mave/projects/${p.id}/delete`, {}); loadMave(); } }), "ações"]]));
+  const opts = (all) => [...(all ? [el("option", { value: "", textContent: "todos os projetos" })] : []), ...MV.projects.map((p) => el("option", { value: String(p.id), textContent: p.name }))];
+  $("#mvsecproj").replaceChildren(...opts(true)); $("#mvrunproj").replaceChildren(...opts(false));
+  $("#mvsecrets").replaceChildren(table(MV.secrets, [["name", "credencial"], [(x) => pname(x.project_id), "uso"],
+    [(x) => (x.last_used ? new Date(x.last_used * 1000).toLocaleString() : "nunca"), "último uso"],
+    [(x) => btn("Revogar", async () => { await api(`/api/mave/secrets/${x.id}/delete`, {}); loadMave(); }), "ações"]]));
+  $("#mvruns").replaceChildren(table(MV.runs, [["id", "#"], [(r) => pname(r.project_id), "projeto"], [(r) => r.objective.slice(0, 80), "objetivo"],
+    ["status", "estado"], [(r) => r.progress || "", "andamento"],
+    [(r) => el("span", {}, btn("Relatório", () => showMave(r.id)), " ",
+      ["na fila", "executando"].includes(r.status) ? btn("Cancelar", async () => { await api(`/api/mave/runs/${r.id}/cancel`, {}); loadMave(); }) : ""), "ações"]]));
+}
+async function showMave(id) {
+  const d = await api(`/api/mave/runs/${id}`); if (!d.ok) return msg($("#mvmsg"), d, "");
+  const r = d.run, rep = r.report, box = $("#mvreport"); box.hidden = false;
+  if (!rep) return box.replaceChildren(el("p", { textContent: `Execução #${r.id}: ${r.status} — ${r.progress || ""}` }));
+  const counts = Object.entries(rep.counts_by_status).map(([k, v]) => `${k}: ${v}`).join(" · ");
+  box.replaceChildren(el("h3", { textContent: `Relatório #${r.id} — ${rep.project} (versão ${rep.version || "sem git"})` }),
+    el("p", { class: "note", textContent: `Objetivo: ${rep.objective} · ${counts} · gasto US$ ${rep.spent_usd} · conferência independente: ${rep.independent_report_check === "ok" ? "ok" : rep.independent_report_check.join("; ")}` }),
+    table(rep.results, [["title", "verificação"], ["level", "nível de prova"],
+      [(x) => el("b", { class: MVOK.includes(x.status) ? "okmsg" : x.status === "REPROVADO" ? "err" : "", textContent: x.status }), "estado"],
+      ["detail", "detalhe"], [(x) => (x.evidence ? `${x.evidence.command.slice(0, 60)} · saída sha256 ${x.evidence.output_sha256.slice(0, 10)}` : "—"), "evidência"]]),
+    ...(rep.fixes.length ? [el("h4", { textContent: "Correções aplicadas" }), ...rep.fixes.map((f) => el("pre", { className: "answer", textContent: `${f.command}\narquivos: ${f.files.join(", ") || "nenhum"}\ntestes protegidos (revertidos): ${f.tests_protected.join(", ") || "nenhum"}\n\n${f.diff.slice(0, 4000)}` }))] : []),
+    ...(rep.pending.length ? [el("h4", { textContent: "Pendências" }), el("ul", {}, ...rep.pending.map((p) => el("li", { textContent: p })))] : []),
+    btn("Baixar relatório (JSON)", () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: "application/json" })), download: `mave-${r.id}.json` }); a.click(); }));
+  box.scrollIntoView();
+}
+$("#mvproj").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  f.allow_exec = ev.target.allow_exec.checked; f.allow_fix = ev.target.allow_fix.checked; f.allow_net = ev.target.allow_net.checked;
+  const d = await api("/api/mave/projects", f); msg($("#mvmsg"), d, d.ok ? `Projeto "${d.project.name}" cadastrado.` : ""); loadMave(); });
+$("#mvsecret").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  const d = await api("/api/mave/secrets", { name: f.name, value: f.value, project_id: f.project_id || null });
+  if (d.ok) ev.target.value.value = ""; msg($("#mvmsg"), d, d.ok ? `Credencial ${d.secret.name} guardada cifrada.` : ""); loadMave(); });
+$("#mvrun").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  const d = await api("/api/mave/runs", { project_id: +f.project_id, objective: f.objective });
+  if (!d.ok) return msg($("#mvmsg"), d, "");
+  msg($("#mvmsg"), d, `Validação #${d.run.run_id} iniciada. Acompanhe abaixo.`); $("#mvrunbtn").disabled = true;
+  for (let i = 0; i < 1800; i++) { await new Promise((r) => setTimeout(r, 2000)); await loadMave();
+    const r = MV.runs.find((x) => x.id === d.run.run_id); if (!r || !["na fila", "executando"].includes(r.status)) break; }
+  $("#mvrunbtn").disabled = false; showMave(d.run.run_id); });
 
 let CREDS = [], USAGE = null, RUNS = [];
 async function loadCreds() {
