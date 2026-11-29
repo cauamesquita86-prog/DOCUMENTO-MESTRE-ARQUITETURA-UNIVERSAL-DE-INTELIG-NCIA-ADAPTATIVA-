@@ -1,0 +1,70 @@
+# Operação pelo celular: GitHub → Actions → "Nuvem — testes e demonstração" → Run workflow.
+# Gratuito para repositório público. O relatório aparece no resumo da execução (Summary) e, se informado, na issue.
+name: Nuvem — testes e demonstração
+on:
+  workflow_dispatch:
+    inputs:
+      conjunto:
+        description: "O que executar"
+        type: choice
+        default: rapido
+        options: [rapido, completo, cenarios-provedores, demonstracao, benchmark-simulado, ciclo-de-vida]
+      issue:
+        description: "Nº da issue para comentar o resultado (opcional)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: nuvem-testes-${{ inputs.conjunto }}
+  cancel-in-progress: false
+jobs:
+  executar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[platform,dev]"
+      - name: Executar
+        id: exec
+        shell: bash
+        run: |
+          set -o pipefail
+          case "${{ inputs.conjunto }}" in
+            rapido) cmd="python -m pytest -q tests/test_platform.py tests/test_v09_robustness.py tests/test_v091_usability.py tests/test_v08_security.py" ;;
+            completo) cmd="python -m pytest -q" ;;
+            cenarios-provedores) cmd="python scripts/multimodel_scenarios.py --out resultados" ;;
+            demonstracao) cmd="python scripts/demo_empresarial.py" ;;
+            benchmark-simulado) cmd="python scripts/modes_benchmark.py --out resultados" ;;
+            ciclo-de-vida) cmd="python scripts/smoke_platform.py" ;;
+          esac
+          echo "Comando: \`$cmd\`" > saida-resumo.md
+          rc=0; eval "$cmd" 2>&1 | tee saida.txt || rc=$?
+          { echo "## ${{ inputs.conjunto }} — $([ $rc = 0 ] && echo APROVADO || echo FALHOU) (commit ${GITHUB_SHA::7})"; echo; cat saida-resumo.md; echo; echo '```'; tail -n 60 saida.txt; echo '```'; } > relatorio.md
+          for f in resultados/*.md; do [ -f "$f" ] && { echo; cat "$f"; } >> relatorio.md; done
+          cat relatorio.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: Comentar na issue
+        if: always() && inputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ inputs.issue }}
+        shell: bash
+        run: |
+          [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "issue inválida"; exit 0; }
+          { head -c 60000 relatorio.md; echo; echo "Execução: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; } > comentario.md
+          gh issue comment "$ISSUE" --repo "${{ github.repository }}" --body-file comentario.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relatorio-${{ inputs.conjunto }}
+          path: |
+            relatorio.md
+            resultados/
+          retention-days: 30

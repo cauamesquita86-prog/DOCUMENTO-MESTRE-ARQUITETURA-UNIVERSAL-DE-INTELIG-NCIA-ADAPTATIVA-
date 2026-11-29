@@ -1,0 +1,12 @@
+{
+  "name": "MAESTRO",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "hostRequirements": { "cpus": 2 },
+  "postCreateCommand": "pip install -e '.[platform,dev]'",
+  "postStartCommand": "bash scripts/cloud/codespace_start.sh",
+  "forwardPorts": [8100],
+  "portsAttributes": {
+    "8100": { "label": "MAESTRO", "onAutoForward": "notify", "protocol": "http" }
+  },
+  "customizations": { "codespaces": { "openFiles": ["docs/OPERACAO_CELULAR.md"] } }
+}

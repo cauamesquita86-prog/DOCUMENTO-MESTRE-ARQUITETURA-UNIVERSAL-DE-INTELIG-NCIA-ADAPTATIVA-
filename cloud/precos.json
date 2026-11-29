@@ -1,0 +1,4 @@
+{
+  "_instrucoes": "Preços do SEU contrato, em US$ por 1 milhão de tokens (consulte a página de preços de cada provedor). Sem preço, o MAESTRO não faz chamada paga nos fluxos de nuvem. Formato: \"provedor/modelo\": {\"entrada\": 0.15, \"saida\": 0.60}. Provedores: openai, anthropic, gemini, deepseek, xai. Este arquivo NÃO é secreto: nunca coloque chaves aqui.",
+  "precos": {}
+}

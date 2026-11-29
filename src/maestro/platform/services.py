@@ -210,6 +210,47 @@ class Maestro(Platform):
                 raise NeedsConfirmation("informe o código do aplicativo autenticador", {"totp_required": True})
         return uid
 
+    def ops_status(self, user_id: int) -> dict[str, Any]:
+        """Painel de operação (celular/nuvem): saúde do serviço e trilha de auditoria DESTE usuário. Sem segredos."""
+        import os
+        import platform as _pf
+
+        from .. import __version__
+        q = self.store.q
+        try:
+            db_ok = q("PRAGMA quick_check")[0]["quick_check"] == "ok"
+        except Exception:  # pragma: no cover
+            db_ok = False
+        bad = 0
+        for c in q("SELECT secret FROM credentials WHERE user_id=?", (user_id,)):
+            try:
+                self.vault.open(user_id, c["secret"])
+            except Exception:
+                bad += 1
+        with self._jobs_lock:
+            mine = [j for j in self._jobs.values() if j.user_id == user_id]
+        running = [j.view() for j in mine if not j.finished]
+        last = q("SELECT id, mode, status, created, finished FROM runs WHERE user_id=? ORDER BY id DESC LIMIT 1", (user_id,))
+        failed = q("SELECT COUNT(*) AS n FROM calls WHERE user_id=? AND status!='ok' AND created>?", (user_id, time.time() - 86400))[0]["n"]
+        creds = q("SELECT status, COUNT(*) AS n FROM credentials WHERE user_id=? GROUP BY status", (user_id,))
+        alerts = []
+        if not db_ok:
+            alerts.append("banco de dados com problema de integridade: rode platform-admin check")
+        if bad:
+            alerts.append(f"{bad} chave(s) não decifram com a chave mestra atual")
+        if failed:
+            alerts.append(f"{failed} chamada(s) com falha nas últimas 24 h (veja Histórico)")
+        if any(c["status"] != "conectada" for c in creds):
+            alerts.append("há conexões não conectadas (veja Conexões → Testar)")
+        audit = q("SELECT action, detail, created FROM audit WHERE user_id=? ORDER BY id DESC LIMIT 50", (user_id,))
+        return {"version": __version__, "python": _pf.python_version(), "system": _pf.system(),
+                "cloud": "codespaces" if os.environ.get("CODESPACES") == "true" else ("github-actions" if os.environ.get("GITHUB_ACTIONS") else "local"),
+                "database_ok": db_ok, "credentials_unreadable": bad, "credentials_by_status": creds,
+                "jobs_running": [{"id": j["id"], "kind": j["kind"], "status": j["status"], "created": j["created"]} for j in running],
+                "last_run": last[0] if last else None, "failed_calls_24h": failed,
+                "sessions_active": q("SELECT COUNT(*) AS n FROM sessions WHERE user_id=? AND expires>?", (user_id, time.time()))[0]["n"],
+                "alerts": alerts, "audit": audit}
+
     def export_data(self, user_id: int) -> dict[str, Any]:
         """Tudo que é do usuário, SEM segredos (chaves e 2FA ficam de fora)."""
         return {"user": self.store.user(user_id), "credentials": self.credentials(user_id), "teams": self.teams(user_id),

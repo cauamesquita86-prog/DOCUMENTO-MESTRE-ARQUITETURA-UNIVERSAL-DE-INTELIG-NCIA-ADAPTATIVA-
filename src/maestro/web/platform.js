@@ -61,7 +61,23 @@ for (const id of ["login", "register"]) {
 }
 $("#logout").addEventListener("click", async () => { await api("/api/auth/logout", {}); show(null); });
 
-async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount()]); kpis(); }
+async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps()]); kpis(); }
+
+async function loadOps() {
+  const d = await api("/api/ops"); if (!d.ok) return;
+  const o = d.ops, when = (t) => (t ? new Date(t * 1000).toLocaleString() : "—");
+  $("#opscards").replaceChildren(...[["Versão", o.version], ["Ambiente", { codespaces: "nuvem (Codespaces)", "github-actions": "nuvem (Actions)", local: "local" }[o.cloud] || o.cloud],
+    ["Banco de dados", o.database_ok ? "íntegro" : "PROBLEMA"], ["Chaves ilegíveis", String(o.credentials_unreadable)],
+    ["Em andamento", String(o.jobs_running.length)], ["Falhas 24 h", String(o.failed_calls_24h)], ["Sessões ativas", String(o.sessions_active)],
+    ["Última execução", o.last_run ? `#${o.last_run.id} ${o.last_run.mode} · ${o.last_run.status} · ${when(o.last_run.created)}` : "nenhuma"]]
+    .map(([a, b]) => el("div", { class: "card" }, el("b", { textContent: a }), b)));
+  $("#opsalerts").replaceChildren(...(o.alerts.length ? o.alerts.map((x) => el("p", { class: "err", role: "alert", textContent: "⚠ " + x }))
+    : [el("p", { class: "okmsg", textContent: "Sem alertas." })]));
+  $("#opsjobs").replaceChildren(table(o.jobs_running, [["kind", "tipo"], ["status", "estado"], [(j) => when(j.created), "início"],
+    [(j) => btn("Cancelar", async () => { await api(`/api/jobs/${j.id}/cancel`, {}); loadOps(); }), "ações"]]));
+  $("#opsaudit").replaceChildren(table(o.audit, [[(a) => when(a.created), "quando"], ["action", "evento"], [(a) => a.detail || "", "detalhe"]]));
+}
+$("#opsrefresh").addEventListener("click", loadOps);
 
 let CREDS = [], USAGE = null, RUNS = [];
 async function loadCreds() {

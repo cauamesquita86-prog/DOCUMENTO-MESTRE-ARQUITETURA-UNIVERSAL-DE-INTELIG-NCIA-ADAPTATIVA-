@@ -3,7 +3,20 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Não lançado] — preparação para usuários reais (versão continua 0.9.0)
+## [Não lançado] — operação 100% em nuvem pelo celular
+
+### Adicionado
+- Painel **Operação** na interface (`/api/ops`): saúde do banco e do cofre, alertas, execuções em andamento com
+  cancelamento, sessões ativas e auditoria da própria conta — sem segredos e isolado por usuário.
+- **GitHub Codespaces** (`.devcontainer/`, `scripts/cloud/codespace_start.sh`): o MAESTRO inicia sozinho, porta
+  privada (login GitHub) + login do MAESTRO, cookie `Secure`, dados persistentes em `/workspaces/.maestro-platform`.
+- **GitHub Actions disparáveis pelo celular:** *Nuvem — testes e demonstração* e *Nuvem — provedores reais*
+  (chaves só em Secrets; preços em `cloud/precos.json`; teto máximo de US$ 2; benchmark exige simulação e `SIM`;
+  execuções pagas nunca em paralelo; resultado no Summary e, opcionalmente, comentado na issue).
+- Protocolo de tarefas (modelo de issue "Tarefa MAESTRO", `docs/PROTOCOLO_TAREFAS.md`), `docs/OPERACAO_CELULAR.md`,
+  `docs/ESTADO_OPERACIONAL_MAESTRO.md`.
+
+## [Não lançado anterior] — preparação para usuários reais (versão continua 0.9.0)
 
 ### Corrigido (auditoria do primeiro uso no navegador; cada item com teste de regressão)
 - Execução sem modelo, com 1 modelo em modo de comparação ou sem provedor conectado: agora a tela diz o que fazer

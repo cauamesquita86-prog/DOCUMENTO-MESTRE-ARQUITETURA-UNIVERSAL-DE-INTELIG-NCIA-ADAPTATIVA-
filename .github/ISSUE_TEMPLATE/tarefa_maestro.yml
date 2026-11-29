@@ -1,0 +1,37 @@
+name: Tarefa MAESTRO
+description: Tarefa de desenvolvimento/validação no protocolo compartilhado (proprietário, ChatGPT, Claude, Actions)
+title: "[TAREFA] "
+labels: [tarefa]
+body:
+  - type: markdown
+    attributes:
+      value: "Protocolo: docs/PROTOCOLO_TAREFAS.md. **Nunca cole chaves, senhas ou dados pessoais aqui** — issues são públicas."
+  - type: textarea
+    id: objetivo
+    attributes: {label: Objetivo, description: "O que deve estar verdadeiro quando a tarefa terminar (critério verificável)."}
+    validations: {required: true}
+  - type: textarea
+    id: contexto
+    attributes: {label: Contexto, description: "Por que, decisões já tomadas, links. Pode colar a análise feita no ChatGPT."}
+  - type: textarea
+    id: arquivos
+    attributes: {label: Arquivos envolvidos (se souber), placeholder: "src/maestro/platform/router.py"}
+  - type: dropdown
+    id: responsavel
+    attributes:
+      label: Responsável pela execução
+      options: ["Claude (sessão do Claude Code)", "GitHub Actions (workflow)", "Proprietário", "Avaliador externo"]
+    validations: {required: true}
+  - type: dropdown
+    id: autorizacao
+    attributes:
+      label: Autorização do proprietário
+      description: "O executor só pode fazer o que estiver marcado aqui."
+      options: ["Somente análise (sem alterar nada)", "Alterar código em branch e abrir PR (sem merge)", "Alterar, abrir PR e fazer merge se o CI passar", "Executar chamadas pagas até o teto informado abaixo"]
+    validations: {required: true}
+  - type: input
+    id: teto
+    attributes: {label: Teto de gasto em provedores (US$), placeholder: "0 (padrão: nenhum gasto)"}
+  - type: markdown
+    attributes:
+      value: "O executor atualiza esta issue com: **Estado** (aberta → em execução → aguardando proprietário → concluída/bloqueada), **Resultado**, **Evidências** (links de PR, execução do Actions, relatórios), **Erros** e **Próxima ação**."
