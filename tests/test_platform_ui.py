@@ -178,3 +178,41 @@ def test_regression_mobile_after_signup_starts_at_top(browser, url):
     assert page.evaluate("scrollY") == 0
     assert page.evaluate("getComputedStyle(document.querySelector('.top')).position") == "static"
     page.close()
+
+
+def test_v091_first_run_guidance_and_run_anyway(browser, url):
+    import time
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.on("dialog", lambda d: d.accept())
+    page.goto(url)
+    page.fill("#register input[name=email]", "primeiro@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    page.click("#runbtn")
+    page.wait_for_selector("#runout .err")
+    assert "conecte um provedor" in page.inner_text("#runout")  # orientação antes de qualquer chamada
+    page.select_option("#prov", "openai")
+    page.fill("#connect input[name=api_key]", "sim-key-333333")
+    page.check("#connect input[name=use_simulator]")
+    page.click("#connect button")
+    page.wait_for_selector("#creds td")
+    page.wait_for_selector(".pk")
+    page.click("#runbtn")
+    page.wait_for_selector("#runout .err")
+    assert "Marque pelo menos um modelo" in page.inner_text("#runout")
+    page.check(".pk >> nth=0")
+    page.click("#runbtn")
+    page.wait_for_selector("#runout .err")
+    assert "marque pelo menos 2" in page.inner_text("#runout")  # paralelo com 1 modelo: orientação local
+    page.select_option("#mode", "single")
+    page.click("#runbtn")
+    page.wait_for_selector("text=Executar mesmo assim", timeout=15000)
+    txt = page.inner_text("#runout")
+    assert "sim-gpt-a" in txt and "null" not in txt
+    page.click("text=Executar mesmo assim")
+    deadline = time.time() + 15
+    while "Custo conhecido" not in page.inner_text("#runout") and time.time() < deadline:
+        time.sleep(0.2)
+    assert "Custo conhecido" in page.inner_text("#runout") and "null" not in page.inner_text("#runout")
+    page.close()

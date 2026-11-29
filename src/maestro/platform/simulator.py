@@ -181,11 +181,18 @@ class _H(BaseHTTPRequestHandler):
             return  # cliente cancelou e fechou a conexão
 
 
+class _Srv(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):  # cliente que cancela fecha a conexão: esperado, sem traceback
+        import sys
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            super().handle_error(request, client_address)
+
+
 class Simulator:
     """Inicia em porta efêmera; ``base_url(provider)`` dá o endereço a usar no lugar do oficial."""
 
     def __init__(self):
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), _H)
+        self.srv = _Srv(("127.0.0.1", 0), _H)
         self.srv.daemon_threads = True
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 

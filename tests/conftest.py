@@ -35,6 +35,7 @@ FILE_MARKERS = {
     "test_v08_security.py": ["security", "regression"],
     "test_platform_v08.py": ["platform", "integration"],
     "test_v09_robustness.py": ["platform", "recovery", "regression"],
+    "test_v091_usability.py": ["platform", "regression"],
 }
 NAME_MARKERS = {"regression": ["regression"], "inject": ["security"], "safe": ["security"], "tamper": ["security"],
                 "secret": ["security"], "validation": ["security"], "snapshot": ["security"]}

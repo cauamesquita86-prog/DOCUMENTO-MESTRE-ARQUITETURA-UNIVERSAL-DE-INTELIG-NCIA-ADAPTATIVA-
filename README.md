@@ -20,7 +20,7 @@ O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma
 ## Plataforma multimodelo (v0.9)
 
 ```bash
-# Windows: clique duas vezes em scripts\start\maestro.bat   ·   Linux/macOS:
+# Windows: duplo clique em scripts\start\maestro.bat · macOS: duplo clique em scripts/start/maestro.command · Linux:
 sh scripts/start/maestro.sh                # instala na primeira vez e abre http://127.0.0.1:8100/
 maestro-platform --simulator --open        # sem chaves: provedores SIMULADOS, rotulados na tela
 ```
@@ -32,6 +32,9 @@ aprovação humana e **memória por projeto**. Conta com 2FA, backup e restaura�
 
 **Estado honesto:** a integração com provedores reais está implementada e testada contra simuladores de protocolo;
 a validação com chamadas reais ainda não foi concluída ([PROVIDERS.md](PROVIDERS.md#estado-da-validação-com-provedores-reais)).
+**Primeiro uso (passo a passo, Windows/macOS/Linux): [docs/PRIMEIRO_USO.md](docs/PRIMEIRO_USO.md)** ·
+Avaliação independente: [docs/AVALIACAO_INDEPENDENTE.md](docs/AVALIACAO_INDEPENDENTE.md) · Para empresas: [docs/comercial/](docs/comercial/README.md) ·
+Benchmarks (simulados): [docs/BENCHMARK_MODOS.md](docs/BENCHMARK_MODOS.md) ·
 Validar com suas chaves: [docs/VALIDACAO_REAL.md](docs/VALIDACAO_REAL.md) · Instalação: [INSTALL.md](INSTALL.md) · Provedores: [PROVIDERS.md](PROVIDERS.md) · Configuração: [CONFIGURATION.md](CONFIGURATION.md) ·
 Arquitetura e API: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).
 

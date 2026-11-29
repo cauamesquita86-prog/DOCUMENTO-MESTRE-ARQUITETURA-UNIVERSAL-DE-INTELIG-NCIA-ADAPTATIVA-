@@ -52,7 +52,7 @@ def _mean_known(vals: dict[str, float | None]) -> float:
 
 def rank(candidates: list[dict[str, Any]], strategy: str = "balanced", weights: dict[str, float] | None = None,
          require_tag: str | None = None, min_context: int | None = None, max_cost_per_call: float | None = None,
-         prompt_chars: int = 0, max_tokens: int = 1024) -> dict[str, Any]:
+         prompt_chars: int = 0, max_tokens: int = 1024, explore_min_calls: int = 0) -> dict[str, Any]:
     """``candidates``: itens de ``Platform.models`` + ``stats`` + ``prefs``. Devolve ranking e exclusões explicadas."""
     if weights is None:
         if strategy not in STRATEGIES:
@@ -126,9 +126,20 @@ def rank(candidates: list[dict[str, Any]], strategy: str = "balanced", weights: 
                      "sources": sources, "unknown_in_strategy": unknown, "estimated_cost_usd": est})
     # desempate determinístico: mais métricas conhecidas, depois nome
     rows.sort(key=lambda r: (-r["score"], len(r["unknown_in_strategy"]), r["provider"], r["model"]))
+    # v0.9.1 — exploração opcional (padrão desligada): sem ela, o roteador pode ficar preso no primeiro modelo barato
+    # que deu certo, porque os outros nunca são observados (medido em scripts/modes_benchmark.py). Com
+    # ``explore_min_calls=k``, candidatos com menos de k chamadas observadas vão para o topo (menos chamados primeiro),
+    # e a explicação diz isso. Custa chamadas extras em modelos ainda desconhecidos — por isso é escolha do usuário.
+    if explore_min_calls > 0:
+        calls = {k: (c.get("stats") or {}).get("calls", 0) for k, c, _ in eligible}
+        for r in rows:
+            r["exploring"] = calls[r["key"]] < explore_min_calls
+        rows.sort(key=lambda r: (not r["exploring"], calls[r["key"]] if r["exploring"] else 0))
     return {"strategy": strategy, "weights": weights, "ranking": rows, "excluded": excluded,
             "note": "pontuação = média ponderada das métricas normalizadas entre os candidatos (0 = pior, 1 = melhor); "
-                    "métrica desconhecida recebe a média dos candidatos conhecidos"}
+                    "métrica desconhecida recebe a média dos candidatos conhecidos"
+                    + (f"; exploração ativa: modelos com menos de {explore_min_calls} chamadas observadas vêm primeiro"
+                       if explore_min_calls > 0 else "")}
 
 
 def pick(ranking: list[dict[str, Any]], n: int, diverse: bool = True) -> list[dict[str, Any]]:

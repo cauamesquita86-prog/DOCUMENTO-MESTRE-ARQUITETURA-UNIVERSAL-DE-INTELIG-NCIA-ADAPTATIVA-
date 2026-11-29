@@ -55,7 +55,7 @@ for (const id of ["login", "register"]) {
     ev.preventDefault();
     const f = form(ev.target); if (!f.totp) delete f.totp;
     const d = await api(`/api/auth/${id}`, f);
-    msg(ev.target.querySelector(".msg"), d, "ok");
+    msg(ev.target.querySelector(".msg"), d, "Entrando…");
     if (d.ok) show(d.user);
   });
 }
@@ -69,7 +69,9 @@ async function loadCreds() {
   $("#creds").replaceChildren(table(CREDS, [["label", "nome"], ["provider_name", "provedor"], ["hint", "chave"],
     [(c) => el("span", { class: "pill " + (c.status === "conectada" ? "ok" : "bad"), textContent: c.status }), "estado"],
     ["status_detail", "detalhe"], [(c) => c.models.length, "modelos"],
-    [(c) => el("span", {}, btn("Testar", async () => { await api(`/api/credentials/${c.id}/test`, {}); refreshAll(); }), " ",
+    [(c) => el("span", {}, btn("Testar", async (e) => { e.target.disabled = true; e.target.textContent = "Testando…"; const d = await api(`/api/credentials/${c.id}/test`, {});
+        $("#connmsg").className = "msg " + (d.ok && d.credential && d.credential.status === "conectada" ? "okmsg" : "err");
+        $("#connmsg").textContent = d.ok ? `Teste de "${c.label}": ${d.credential.status} — ${d.credential.status_detail || ""}` : "Erro: " + d.error; refreshAll(); }), " ",
       btn("Trocar chave", async () => { const k = prompt(`Nova chave para "${c.label}" (a antiga só é substituída se a nova funcionar):`); if (k) { const d = await api(`/api/credentials/${c.id}/rotate`, { api_key: k }); alert(d.ok ? "Chave trocada." : "Erro: " + d.error); refreshAll(); } }), " ",
       btn("Remover", async () => { if (confirm(`Remover a conexão "${c.label}"? A chave cifrada será apagada.`)) { await api(`/api/credentials/${c.id}/delete`, {}); refreshAll(); } })), "ações"]]));
 }
@@ -110,7 +112,7 @@ async function loadModels() {
 }
 $("#price").addEventListener("submit", async (ev) => {
   ev.preventDefault(); const f = form(ev.target); const m = MODELS[+f.key];
-  if (!m) return;
+  if (!m) return msg($("#pricemsg"), { ok: false, error: "nenhum modelo: conecte um provedor primeiro" }, "");
   const d = await api("/api/prices", { provider: m.provider, model: m.model, in_per_1m: f.in_per_1m, out_per_1m: f.out_per_1m });
   msg($("#pricemsg"), d, "Preço salvo."); loadModels();
 });
@@ -131,15 +133,27 @@ $("#runform").addEventListener("submit", async (ev) => {
   const f = form(ev.target); const out = $("#runout"); out.hidden = false;
   const body = { mode: f.mode, prompt: f.prompt, max_tokens: +f.max_tokens || 512, confirm_unknown_cost: !!ev.target.confirm_unknown_cost.checked };
   if (f.mode === "team") body.team_id = f.team_id;
-  else if (f.mode === "auto") body.auto = { strategy: f.strategy, n: +f.n || 2, then: f.then, ...(f.tag ? { tag: f.tag.trim().toLowerCase() } : {}) };
+  else if (f.mode === "auto") body.auto = { strategy: f.strategy, n: +f.n || 2, then: f.then, ...(+f.explore > 0 ? { explore: +f.explore } : {}), ...(f.tag ? { tag: f.tag.trim().toLowerCase() } : {}) };
   else body.targets = picked();
+  // validação antes de enviar, com o que fazer (antes: "escolha de 1 a 6 modelos" vindo do servidor)
+  const hint = !MODELS.length ? "Nenhum modelo disponível: conecte um provedor em Conexões primeiro."
+    : (body.targets && !body.targets.length) ? "Marque pelo menos um modelo na lista “Modelos” acima."
+    : (f.mode === "single" && body.targets.length > 1) ? "O modo Individual usa um modelo só: desmarque os outros ou escolha Paralelo."
+    : (["parallel", "review", "consolidate"].includes(f.mode) && body.targets.length < 2) ? "Este modo compara modelos: marque pelo menos 2 (podem ser do mesmo provedor) ou escolha Individual."
+    : (f.mode === "team" && !f.team_id) ? "Nenhuma equipe salva: crie uma em Equipes." : "";
+  if (hint) { out.replaceChildren(el("p", { class: "err", role: "alert", textContent: hint })); return; }
   if (f.project_id) { body.project_id = +f.project_id; body.use_memory = !!ev.target.use_memory.checked; body.remember = !!ev.target.remember.checked; }
   if (f.consolidator !== "" && f.consolidator !== undefined && MODELS[+f.consolidator]) { const m = MODELS[+f.consolidator]; body.consolidator = { credential_id: m.credential_id, model: m.model, role: "consolidador" }; }
   $("#runbtn").disabled = true; out.replaceChildren(el("p", { class: "muted", textContent: "Enviando…" }));
   const d = await runJob("/api/jobs", body, out); $("#runbtn").disabled = false;
   if (!d.ok) {
-    out.replaceChildren(el("p", { class: "err", role: "alert", textContent: "Erro: " + d.error + (d.request_id ? ` (código ${d.request_id})` : "") }),
-      d.needs_confirmation ? el("p", { textContent: "Modelos sem preço: " + d.detail.unknown_price.join(", ") + ". Cadastre o preço ou marque a caixa de aceite." }) : null);
+    const parts = [el("p", { class: "err", role: "alert", textContent: "Erro: " + d.error + (d.request_id ? ` (código ${d.request_id})` : "") })];
+    if (d.needs_confirmation && d.detail && d.detail.unknown_price) {
+      parts.push(el("p", { textContent: "Modelos sem preço cadastrado: " + d.detail.unknown_price.join(", ") +
+        ". O MAESTRO não inventa preços: cadastre o preço do seu contrato em Modelos, ou execute aceitando que o custo destes fique desconhecido." }),
+        btn("Executar mesmo assim (custo desconhecido)", () => { ev.target.confirm_unknown_cost.checked = true; ev.target.requestSubmit(); }));
+    }
+    out.replaceChildren(...parts);
     return;
   }
   renderRun(out, d.run); refreshAll();
@@ -160,7 +174,7 @@ async function runJob(path, body, out) {
     live.replaceChildren(...j.job.streams.map((s) => el("div", { class: "panel" }, el("h4", { textContent: `${s.step} — ${s.label}` }), el("pre", { className: "answer", textContent: s.text || "…" }))));
     if (j.job.finished) {
       if (j.job.result) return { ok: true, run: j.job.result };
-      return { ok: false, error: j.job.error || j.job.status };
+      return { ok: false, error: j.job.error || j.job.status, ...(j.job.error_detail || {}) };
     }
   }
 }
@@ -188,7 +202,7 @@ function renderRun(out, r) {
   if (r.reviews && r.reviews.length) parts.push(el("h3", { textContent: "Revisão cruzada" }), ...r.reviews.map(card));
   if (r.consolidated) parts.push(el("h3", { textContent: "Consolidação" }), card(r.consolidated));
   parts.push(el("p", { class: "note", textContent: `Custo conhecido: US$ ${r.cost.known_usd} · chamadas sem custo calculável: ${r.cost.calls_without_cost}. ${r.cost.note}` }));
-  out.replaceChildren(...parts);
+  out.replaceChildren(...parts.filter((x) => x !== null && x !== undefined));  // antes: nulos viravam o texto “null”
 }
 
 async function loadTeams() {
@@ -268,9 +282,15 @@ async function loadWorkflows() {
   const d = await api("/api/workflows"); WFS = d.ok ? d.workflows : [];
   $("#wflist").replaceChildren(table(WFS, [["name", "workflow"], [(w) => w.spec.steps.map((s) => `${s.id}(${s.type})`).join(" → "), "etapas"],
     [(w) => el("span", {}, btn("Executar", async () => { const inp = prompt("Entrada do workflow:"); if (!inp) return;
-      const r = await api(`/api/workflows/${w.id}/run`, { input: inp, background: true, confirm_unknown_cost: confirm("Aceitar modelos sem preço cadastrado?") });
-      msg($("#wfmsg"), r, r.ok ? `Execução #${r.run.id} iniciada em segundo plano` : "");
-      if (r.ok && r.run.job_id) { for (let i = 0; i < 600; i++) { await new Promise((x) => setTimeout(x, 500)); const j = await api(`/api/jobs/${r.run.job_id}`); if (!j.ok || j.job.finished) break; } }
+      const r = await api(`/api/workflows/${w.id}/run`, { input: inp, background: true,
+        confirm_unknown_cost: confirm("Algum modelo pode não ter preço cadastrado (custo desconhecido).\nOK = executar mesmo assim · Cancelar = só executar se todos tiverem preço") });
+      msg($("#wfmsg"), r, r.ok ? `Execução #${r.run.id} em andamento… (acompanhe em “Execuções de workflows” abaixo)` : "");
+      if (r.ok && r.run.job_id) {
+        let j = null;
+        for (let i = 0; i < 600; i++) { await new Promise((x) => setTimeout(x, 500)); j = await api(`/api/jobs/${r.run.job_id}`); if (!j.ok || j.job.finished) break; loadWorkflows(); }
+        const rr = await api("/api/workflow-runs"); const run = rr.ok ? rr.runs.find((x) => x.id === r.run.id) : null;
+        if (run) msg($("#wfmsg"), { ok: !/falh|erro/.test(run.status) , error: `execução #${run.id}: ${run.status}` }, `Execução #${run.id}: ${run.status}`);
+      }
       loadWorkflows(); }), " ",
       btn("Editar", () => { $("#wfform").name.value = w.name; $("#wfspec").value = JSON.stringify(w.spec, null, 2); location.hash = "workflows"; }), " ",
       btn("Duplicar", async () => { await api(`/api/workflows/${w.id}/duplicate`, {}); loadWorkflows(); }), " ",

@@ -31,7 +31,9 @@ def add_admin_arguments(ap: argparse.ArgumentParser) -> None:
     sub.add_parser("purge", help="apaga memórias expiradas e sessões vencidas")
     sub.add_parser("check", help="verifica dados, chave mestra e integridade do banco")
     sub.add_parser("forget-credentials", help="apaga as chaves de API cifradas (ex.: chave mestra perdida); contas e histórico ficam")
-    for p in (r, b, s, sub.choices["purge"], sub.choices["check"], sub.choices["forget-credentials"]):
+    rp = sub.add_parser("report", help="relatório de diagnóstico SEM segredos (para avaliação independente ou suporte)")
+    rp.add_argument("--out", default="maestro-diagnostico.json")
+    for p in (r, b, s, sub.choices["purge"], sub.choices["check"], sub.choices["forget-credentials"], rp):
         p.add_argument("--data", default=os.path.expanduser("~/.maestro-platform"))
 
 
@@ -123,6 +125,13 @@ def _admin_cmd(a, m, getpass, time) -> int:
         m.store.x("DELETE FROM sessions WHERE expires < ?", (time.time(),))
         print(f"{n} memórias expiradas apagadas; sessões vencidas removidas")
         return 0
+    if a.admin == "report":
+        rep = diagnostic_report(m)
+        import json
+        with open(a.out, "w", encoding="utf-8") as fh:
+            json.dump(rep, fh, ensure_ascii=False, indent=1)
+        print(f"relatório gravado em {a.out} (sem chaves, e-mails, tarefas ou respostas; revise antes de compartilhar)")
+        return 0
     ok = m.store.q("PRAGMA integrity_check")[0]["integrity_check"] == "ok"
     n_users = m.store.q("SELECT COUNT(*) AS n FROM users")[0]["n"]
     bad = 0
@@ -133,6 +142,37 @@ def _admin_cmd(a, m, getpass, time) -> int:
             bad += 1
     print(f"banco íntegro: {ok}; contas: {n_users}; credenciais que não decifram com a chave mestra atual: {bad}")
     return 0 if ok and not bad else 1
+
+
+def diagnostic_report(m) -> dict:
+    """Só contagens e estados agregados. Nunca: chaves (nem a dica), e-mails, tarefas, respostas, nomes de conexão."""
+    import platform
+    import sys
+
+    from .. import __version__
+    q = m.store.q
+    try:
+        import cryptography
+        crypto = cryptography.__version__
+    except Exception:  # pragma: no cover
+        crypto = None
+    calls = q("SELECT provider, COUNT(*) AS n, SUM(CASE WHEN status='ok' THEN 1 ELSE 0 END) AS ok, "
+              "AVG(latency) AS lat FROM calls GROUP BY provider")
+    return {
+        "maestro": __version__, "python": sys.version.split()[0], "os": platform.system(), "os_release": platform.release(),
+        "machine": platform.machine(), "cryptography": crypto,
+        "database_ok": q("PRAGMA integrity_check")[0]["integrity_check"] == "ok",
+        "accounts": q("SELECT COUNT(*) AS n FROM users")[0]["n"],
+        "connections_by_provider_and_status": q("SELECT provider, status, COUNT(*) AS n FROM credentials GROUP BY provider, status"),
+        "calls_by_provider": [{"provider": c["provider"], "calls": c["n"], "ok": c["ok"],
+                               "mean_latency_s": round(c["lat"] or 0, 3)} for c in calls],
+        "runs_by_mode_and_status": q("SELECT mode, status, COUNT(*) AS n FROM runs GROUP BY mode, status"),
+        "note": "sem chaves, e-mails, tarefas, respostas ou nomes de conexão; conexões de simulador aparecem com o provedor imitado",
+    }
+
+
+def _has_table(m, name: str) -> bool:
+    return bool(m.store.q("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)))
 
 
 def entry() -> int:

@@ -439,10 +439,12 @@ def main(a) -> int:
         print("ATENÇÃO: acessível pela rede. Use HTTPS na frente (proxy) e --secure-cookie; considere --no-signup.")
     if sim:
         print("SIMULADOR LOCAL ativo: conexões marcadas 'simulador' NÃO falam com provedores reais.")
+    print("Para encerrar: Ctrl+C nesta janela. Contas, chaves cifradas e histórico continuam salvos para a próxima vez.")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         srv.server_close()
+        print("MAESTRO encerrado.")
     return 0

@@ -43,6 +43,7 @@ class Job:
         self.streams: list[dict[str, Any]] = []
         self.result: Any = None
         self.error: str | None = None
+        self.error_detail: dict[str, Any] | None = None  # ex.: modelos sem preço (a interface oferece "executar mesmo assim")
         self.created, self.finished = time.time(), None
         self.run_ids: list[int] = []
         self._lock = threading.Lock()
@@ -60,7 +61,7 @@ class Job:
     def view(self) -> dict[str, Any]:
         with self._lock:
             return {"id": self.id, "kind": self.kind, "status": self.status, "streams": [dict(x) for x in self.streams],
-                    "result": self.result, "error": self.error, "created": self.created, "finished": self.finished,
+                    "result": self.result, "error": self.error, "error_detail": self.error_detail, "created": self.created, "finished": self.finished,
                     "cancel_requested": self.cancel.is_set()}
 
 
@@ -95,6 +96,8 @@ class Maestro(Platform):
                 job.status = "cancelada" if job.cancel.is_set() else "concluída"
             except PlatformError as exc:
                 job.status, job.error = ("cancelada", str(exc)) if job.cancel.is_set() else ("falhou", str(exc))
+                if isinstance(exc, NeedsConfirmation):
+                    job.error_detail = {"needs_confirmation": True, "detail": exc.detail}
             except Exception:  # pragma: no cover
                 import logging
                 logging.getLogger("maestro.platform").exception("falha em job %s", job.id)
@@ -296,7 +299,8 @@ class Maestro(Platform):
         try:
             res = router.rank(self._candidates(user_id), opts.get("strategy", "balanced"), opts.get("weights"),
                               require_tag=opts.get("tag") or None, min_context=opts.get("min_context") or None,
-                              max_cost_per_call=b["per_run"], prompt_chars=prompt_chars, max_tokens=max_tokens)
+                              max_cost_per_call=b["per_run"], prompt_chars=prompt_chars, max_tokens=max_tokens,
+                              explore_min_calls=max(0, min(20, int(opts.get("explore") or 0))))
         except (ValueError, TypeError) as exc:
             raise PlatformError(str(exc)) from None
         return res
@@ -640,17 +644,26 @@ class Maestro(Platform):
             raise PlatformError(f"execução está '{run['status']}', não aguarda aprovação")
         r = self.store.q("SELECT state FROM wf_runs WHERE id=?", (run["id"],))[0]
         st = json.loads(r["state"])
+        if "waiting" not in st:  # outra decisão chegou entre a verificação acima e esta leitura
+            raise PlatformError("esta aprovação já foi decidida")
         if decision == "approve":
             st["log"].append({"step": st["waiting"], "type": "approval", "result": "aprovado pelo usuário", "t": time.time()})
             st["pos"] += 1
             st.pop("waiting", None)
-            self.store.x("UPDATE wf_runs SET state=?, status='executando', updated=? WHERE id=?", (json.dumps(st), time.time(), run["id"]))
+            # compara-e-troca: duas aprovações simultâneas (dois cliques, duas abas) não podem avançar duas vezes
+            n = self.store.xc("UPDATE wf_runs SET state=?, status='executando', updated=? WHERE id=? AND user_id=? "
+                              "AND status='aguardando aprovação'", (json.dumps(st), time.time(), run["id"], user_id))
+            if n != 1:
+                raise PlatformError("esta aprovação já foi decidida")
             return self._advance(user_id, run["id"])
         if decision in ("reject", "cancel"):
             st["log"].append({"step": st.get("waiting"), "type": "approval",
                               "result": "rejeitado" if decision == "reject" else "cancelado", "t": time.time()})
-            self.store.x("UPDATE wf_runs SET state=?, status=?, updated=? WHERE id=?",
-                         (json.dumps(st), "rejeitada" if decision == "reject" else "cancelada", time.time(), run["id"]))
+            if self.store.xc("UPDATE wf_runs SET state=?, status=?, updated=? WHERE id=? AND user_id=? "
+                             "AND status='aguardando aprovação'",
+                             (json.dumps(st), "rejeitada" if decision == "reject" else "cancelada", time.time(), run["id"],
+                              user_id)) != 1:
+                raise PlatformError("esta aprovação já foi decidida")
             return self.wf_run(user_id, run["id"])
         raise PlatformError("decisão deve ser approve, reject ou cancel")
 

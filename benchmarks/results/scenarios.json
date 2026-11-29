@@ -1,0 +1,406 @@
+{
+ "simulated": true,
+ "passed": 57,
+ "total": 57,
+ "results": [
+  {
+   "group": "provedor:openai",
+   "check": "credencial: conectar e validar autenticação",
+   "ok": true,
+   "evidence": "conectada — 2 modelos acessíveis",
+   "s": 0.04
+  },
+  {
+   "group": "provedor:openai",
+   "check": "armazenamento: chave cifrada, só a dica fica legível",
+   "ok": true,
+   "evidence": "cifrada no banco; dica …0001",
+   "s": 0.0
+  },
+  {
+   "group": "provedor:openai",
+   "check": "consulta de modelos",
+   "ok": true,
+   "evidence": "['sim-gpt-a', 'sim-gpt-b']",
+   "s": 0.002
+  },
+  {
+   "group": "provedor:openai",
+   "check": "execução de uma tarefa",
+   "ok": true,
+   "evidence": "42 na resposta",
+   "s": 0.002
+  },
+  {
+   "group": "provedor:openai",
+   "check": "streaming (SSE)",
+   "ok": true,
+   "evidence": "5 pedaços; tokens 3/9",
+   "s": 0.052
+  },
+  {
+   "group": "provedor:openai",
+   "check": "erro de autenticação (401) reconhecido",
+   "ok": true,
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "s": 0.002
+  },
+  {
+   "group": "provedor:openai",
+   "check": "limite de taxa (429) reconhecido",
+   "ok": true,
+   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:openai",
+   "check": "timeout",
+   "ok": true,
+   "evidence": "ProviderTimeout: sem resposta em 0s",
+   "s": 0.502
+  },
+  {
+   "group": "provedor:openai",
+   "check": "cancelamento durante streaming",
+   "ok": true,
+   "evidence": "interrompido em 0.60s; parcial=True",
+   "s": 0.603
+  },
+  {
+   "group": "provedor:openai",
+   "check": "estimativa e registro de custo",
+   "ok": true,
+   "evidence": "tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado)",
+   "s": 0.008
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "credencial: conectar e validar autenticação",
+   "ok": true,
+   "evidence": "conectada — 1 modelo acessível",
+   "s": 0.003
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "armazenamento: chave cifrada, só a dica fica legível",
+   "ok": true,
+   "evidence": "cifrada no banco; dica …0001",
+   "s": 0.0
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "consulta de modelos",
+   "ok": true,
+   "evidence": "['sim-claude-a']",
+   "s": 0.002
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "execução de uma tarefa",
+   "ok": true,
+   "evidence": "42 na resposta",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "streaming (SSE)",
+   "ok": true,
+   "evidence": "5 pedaços; tokens 3/10",
+   "s": 0.052
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "erro de autenticação (401) reconhecido",
+   "ok": true,
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "limite de taxa (429) reconhecido",
+   "ok": true,
+   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "timeout",
+   "ok": true,
+   "evidence": "ProviderTimeout: sem resposta em 0s",
+   "s": 0.51
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "cancelamento durante streaming",
+   "ok": true,
+   "evidence": "interrompido em 0.60s; parcial=True",
+   "s": 0.603
+  },
+  {
+   "group": "provedor:anthropic",
+   "check": "estimativa e registro de custo",
+   "ok": true,
+   "evidence": "tokens 125/10 × preço cadastrado = US$ 0.00033000 (registrado)",
+   "s": 0.007
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "credencial: conectar e validar autenticação",
+   "ok": true,
+   "evidence": "conectada — 1 modelo acessível",
+   "s": 0.004
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "armazenamento: chave cifrada, só a dica fica legível",
+   "ok": true,
+   "evidence": "cifrada no banco; dica …0001",
+   "s": 0.0
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "consulta de modelos",
+   "ok": true,
+   "evidence": "['sim-gemini-a']",
+   "s": 0.002
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "execução de uma tarefa",
+   "ok": true,
+   "evidence": "42 na resposta",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "streaming (SSE)",
+   "ok": true,
+   "evidence": "5 pedaços; tokens 3/10",
+   "s": 0.052
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "erro de autenticação (401) reconhecido",
+   "ok": true,
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "limite de taxa (429) reconhecido",
+   "ok": true,
+   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "timeout",
+   "ok": true,
+   "evidence": "ProviderTimeout: sem resposta em 0s",
+   "s": 0.501
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "cancelamento durante streaming",
+   "ok": true,
+   "evidence": "interrompido em 0.60s; parcial=True",
+   "s": 0.603
+  },
+  {
+   "group": "provedor:gemini",
+   "check": "estimativa e registro de custo",
+   "ok": true,
+   "evidence": "tokens 3/10 × preço cadastrado = US$ 0.00008600 (registrado)",
+   "s": 0.006
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "credencial: conectar e validar autenticação",
+   "ok": true,
+   "evidence": "conectada — 2 modelos acessíveis",
+   "s": 0.003
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "armazenamento: chave cifrada, só a dica fica legível",
+   "ok": true,
+   "evidence": "cifrada no banco; dica …0001",
+   "s": 0.0
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "consulta de modelos",
+   "ok": true,
+   "evidence": "['sim-gpt-a', 'sim-gpt-b']",
+   "s": 0.002
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "execução de uma tarefa",
+   "ok": true,
+   "evidence": "42 na resposta",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "streaming (SSE)",
+   "ok": true,
+   "evidence": "5 pedaços; tokens 3/9",
+   "s": 0.052
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "erro de autenticação (401) reconhecido",
+   "ok": true,
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "limite de taxa (429) reconhecido",
+   "ok": true,
+   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "timeout",
+   "ok": true,
+   "evidence": "ProviderTimeout: sem resposta em 0s",
+   "s": 0.501
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "cancelamento durante streaming",
+   "ok": true,
+   "evidence": "interrompido em 0.60s; parcial=True",
+   "s": 0.603
+  },
+  {
+   "group": "provedor:deepseek",
+   "check": "estimativa e registro de custo",
+   "ok": true,
+   "evidence": "tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado)",
+   "s": 0.006
+  },
+  {
+   "group": "provedor:xai",
+   "check": "credencial: conectar e validar autenticação",
+   "ok": true,
+   "evidence": "conectada — 2 modelos acessíveis",
+   "s": 0.003
+  },
+  {
+   "group": "provedor:xai",
+   "check": "armazenamento: chave cifrada, só a dica fica legível",
+   "ok": true,
+   "evidence": "cifrada no banco; dica …0001",
+   "s": 0.0
+  },
+  {
+   "group": "provedor:xai",
+   "check": "consulta de modelos",
+   "ok": true,
+   "evidence": "['sim-gpt-a', 'sim-gpt-b']",
+   "s": 0.003
+  },
+  {
+   "group": "provedor:xai",
+   "check": "execução de uma tarefa",
+   "ok": true,
+   "evidence": "42 na resposta",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:xai",
+   "check": "streaming (SSE)",
+   "ok": true,
+   "evidence": "5 pedaços; tokens 3/9",
+   "s": 0.052
+  },
+  {
+   "group": "provedor:xai",
+   "check": "erro de autenticação (401) reconhecido",
+   "ok": true,
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "s": 0.003
+  },
+  {
+   "group": "provedor:xai",
+   "check": "limite de taxa (429) reconhecido",
+   "ok": true,
+   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "s": 0.001
+  },
+  {
+   "group": "provedor:xai",
+   "check": "timeout",
+   "ok": true,
+   "evidence": "ProviderTimeout: sem resposta em 0s",
+   "s": 0.501
+  },
+  {
+   "group": "provedor:xai",
+   "check": "cancelamento durante streaming",
+   "ok": true,
+   "evidence": "interrompido em 0.60s; parcial=True",
+   "s": 0.603
+  },
+  {
+   "group": "provedor:xai",
+   "check": "estimativa e registro de custo",
+   "ok": true,
+   "evidence": "tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado)",
+   "s": 0.008
+  },
+  {
+   "group": "cenário",
+   "check": "A — execução individual",
+   "ok": true,
+   "evidence": "[sim-claude-a · SIMULADO] Resultado: 395.",
+   "s": 0.003
+  },
+  {
+   "group": "cenário",
+   "check": "B — execução paralela",
+   "ok": true,
+   "evidence": "3 respostas lado a lado em 0.01s",
+   "s": 0.01
+  },
+  {
+   "group": "cenário",
+   "check": "C — comparação por critérios explícitos (sem nota inventada)",
+   "ok": true,
+   "evidence": "divergência: 2 grupos de respostas distintas; método: similaridade textual (difflib) e conjuntos de números; sem uso de IA",
+   "s": 0.009
+  },
+  {
+   "group": "cenário",
+   "check": "D — consolidação preservando divergências",
+   "ok": true,
+   "evidence": "consolidação preserva a seção de divergências",
+   "s": 0.011
+  },
+  {
+   "group": "cenário",
+   "check": "E — roteamento muda conforme a estratégia (qualidade/custo/latência)",
+   "ok": true,
+   "evidence": "{'quality': 'sim-gemini-a', 'cheapest': 'sim-gemini-a', 'fastest': 'sim-gpt-a', 'balanced': 'sim-gemini-a'}",
+   "s": 0.017
+  },
+  {
+   "group": "cenário",
+   "check": "F — workflow em etapas, persistência e retomada",
+   "ok": true,
+   "evidence": "pausa persistida após reabrir; aprovado → concluída",
+   "s": 0.013
+  },
+  {
+   "group": "cenário",
+   "check": "G — falha de um provedor isolada",
+   "ok": true,
+   "evidence": "{'sim-anthropic·sim-claude-a': 'ok', 'fora-do-ar·sim-gpt-a': 'error'}; execução: concluída (a falha de um provedor não derrubou o outro)",
+   "s": 0.008
+  }
+ ]
+}

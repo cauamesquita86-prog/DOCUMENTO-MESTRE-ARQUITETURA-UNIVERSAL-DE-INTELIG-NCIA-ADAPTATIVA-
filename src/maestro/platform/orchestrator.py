@@ -166,7 +166,7 @@ class Platform:
     def _probe(self, prov: Provider) -> tuple[str, str, list[dict[str, Any]]]:
         try:
             ms = prov.list_models()
-            return "conectada", f"{len(ms)} modelos acessíveis", [m.__dict__ for m in ms]
+            return "conectada", f"{len(ms)} modelo{'s' if len(ms) != 1 else ''} acessíve{'is' if len(ms) != 1 else 'l'}", [m.__dict__ for m in ms]
         except AuthError as exc:
             return "credencial recusada", redact(str(exc), (prov.key,))[:300], []
         except ProviderError as exc:
