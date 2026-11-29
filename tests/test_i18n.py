@@ -135,6 +135,7 @@ def test_switch_persist_and_restore_portuguese_exactly(browser, server):
     assert page.get_attribute("a.skip", "href") == "#main" and page.inner_text("a.skip") == "Skip to content"
     page.reload()
     page.wait_for_selector("#lang")  # criado quando o i18n inicializa (seletor, não eval: a CSP proíbe)
+    page.wait_for_selector("#ver:not(:empty)", state="attached")  # mesma condição da captura de referência
     assert page.evaluate("MaestroI18n.lang") == "en", "preferência não persistiu"
     assert page.input_value("#lang") == "en"
     page.select_option("#lang", "pt-BR")
