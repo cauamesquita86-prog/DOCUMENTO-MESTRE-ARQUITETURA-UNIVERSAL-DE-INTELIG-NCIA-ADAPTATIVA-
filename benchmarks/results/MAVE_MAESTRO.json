@@ -1,8 +1,329 @@
 {
  "run_id": 1,
+ "mave_version": "2.0",
  "project": "MAESTRO",
- "version": "31f2793",
+ "source": "maestro",
+ "version": "dfbe625",
+ "worktree": {
+  "commit": "dfbe625",
+  "dirty": 0,
+  "dirty_sha256": null,
+  "dirty_files": [],
+  "label": "dfbe625"
+ },
  "objective": "validar tudo",
+ "permissions": {
+  "allow_exec": true,
+  "allow_fix": false,
+  "allow_net": true,
+  "allow_install": false,
+  "budget_usd": 0.0
+ },
+ "plan_detail": {
+  "objective": "validar tudo",
+  "areas": [
+   "estrutura",
+   "testes",
+   "qualidade",
+   "seguranca",
+   "dependencias",
+   "desempenho",
+   "api_web",
+   "provedores"
+  ],
+  "uncertainty": null,
+  "hypotheses": [
+   "os testes existentes representam o comportamento esperado do projeto",
+   "o ambiente de execução tem as dependências declaradas (verificado em ambiente.dependencias)"
+  ],
+  "steps": [
+   {
+    "id": "estrutura.python",
+    "requirement": "Todos os arquivos Python compilam",
+    "level": "1. análise estática",
+    "acceptance": "a ferramenta conclui sem apontamentos/erros",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "leitura"
+   },
+   {
+    "id": "estrutura.configs",
+    "requirement": "Arquivos de configuração JSON válidos",
+    "level": "1. análise estática",
+    "acceptance": "a ferramenta conclui sem apontamentos/erros",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "leitura"
+   },
+   {
+    "id": "qualidade.ruff",
+    "requirement": "Análise estática (ruff, regras do projeto)",
+    "level": "1. análise estática",
+    "acceptance": "a ferramenta conclui sem apontamentos/erros",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "leitura"
+   },
+   {
+    "id": "seguranca.segredos",
+    "requirement": "Nenhum segredo com formato conhecido no código",
+    "level": "1. análise estática",
+    "acceptance": "a ferramenta conclui sem apontamentos/erros",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "leitura"
+   },
+   {
+    "id": "seguranca.env",
+    "requirement": "Arquivos .env não versionados",
+    "level": "1. análise estática",
+    "acceptance": "a ferramenta conclui sem apontamentos/erros",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "leitura"
+   },
+   {
+    "id": "dependencias.vulnerabilidades",
+    "requirement": "Dependências sem vulnerabilidades conhecidas (pip-audit)",
+    "level": "1. análise estática",
+    "acceptance": "a ferramenta conclui sem apontamentos/erros",
+    "depends_on": [],
+    "needs": [
+     "net"
+    ],
+    "human_authorization": [
+     "net"
+    ],
+    "risk": "leitura"
+   },
+   {
+    "id": "ambiente.dependencias",
+    "requirement": "Dependências declaradas disponíveis no ambiente",
+    "level": "1. análise estática",
+    "acceptance": "a ferramenta conclui sem apontamentos/erros",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "leitura"
+   },
+   {
+    "id": "testes.suite",
+    "requirement": "Suíte de testes existente (pytest)",
+    "level": "2. teste local",
+    "acceptance": "execução local termina com sucesso verificado na saída",
+    "depends_on": [
+     "estrutura.python"
+    ],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "executa código do projeto"
+   },
+   {
+    "id": "desempenho.suite",
+    "requirement": "Tempo da suíte de testes (desempenho)",
+    "level": "2. teste local",
+    "acceptance": "execução local termina com sucesso verificado na saída",
+    "depends_on": [
+     "testes.suite"
+    ],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "leitura"
+   },
+   {
+    "id": "api_web.ciclo",
+    "requirement": "Servidor: iniciar, usar, encerrar, reiniciar, persistência",
+    "level": "2. teste local",
+    "acceptance": "execução local termina com sucesso verificado na saída",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "executa código do projeto"
+   },
+   {
+    "id": "api_web.navegador",
+    "requirement": "Interface no navegador (desktop e celular)",
+    "level": "2. teste local",
+    "acceptance": "execução local termina com sucesso verificado na saída",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "executa código do projeto"
+   },
+   {
+    "id": "provedores.simulados",
+    "requirement": "5+2 adaptadores e cenários multimodelo A–G contra simulador",
+    "level": "3. teste simulado",
+    "acceptance": "todas as verificações do simulador aprovadas",
+    "depends_on": [],
+    "needs": [],
+    "human_authorization": [],
+    "risk": "executa código do projeto"
+   },
+   {
+    "id": "provedores.reais",
+    "requirement": "Provedores reais com as conexões da sua conta (teto de gasto)",
+    "level": "4. teste de integração real",
+    "acceptance": "chamada real concluída com evidência do provedor",
+    "depends_on": [],
+    "needs": [
+     "budget",
+     "conexão real de provedor"
+    ],
+    "human_authorization": [
+     "budget"
+    ],
+    "risk": "custo"
+   }
+  ]
+ },
+ "architecture": {
+  "modules": 59,
+  "test_modules": 35,
+  "truncated": false,
+  "edges": 271,
+  "entry_points": [
+   "examples.quickstart",
+   "maestro.__main__",
+   "maestro.benchmark",
+   "scripts.build_site",
+   "scripts.cloud.actions_providers",
+   "scripts.demo_empresarial",
+   "scripts.evaluate_detector",
+   "scripts.load_platform",
+   "scripts.load_web",
+   "scripts.mave_run",
+   "scripts.modes_benchmark",
+   "scripts.multimodel_scenarios"
+  ],
+  "most_depended": [
+   [
+    "maestro",
+    27
+   ],
+   [
+    "maestro.platform.services",
+    19
+   ],
+   [
+    "maestro.types",
+    18
+   ],
+   [
+    "maestro.specialists",
+    16
+   ],
+   [
+    "maestro.routing",
+    13
+   ],
+   [
+    "maestro.platform",
+    13
+   ],
+   [
+    "maestro.platform.simulator",
+    12
+   ],
+   [
+    "maestro.benchmark",
+    10
+   ],
+   [
+    "maestro.memory",
+    10
+   ],
+   [
+    "maestro.platform.providers",
+    10
+   ],
+   [
+    "maestro.platform.orchestrator",
+    10
+   ],
+   [
+    "maestro.coordinator",
+    8
+   ]
+  ],
+  "most_coupled": [
+   [
+    "maestro.platform.services",
+    14
+   ],
+   [
+    "maestro.__main__",
+    12
+   ],
+   [
+    "maestro",
+    10
+   ],
+   [
+    "maestro.demo",
+    10
+   ],
+   [
+    "maestro.server",
+    10
+   ],
+   [
+    "maestro.benchmark",
+    9
+   ],
+   [
+    "maestro.platform.app",
+    9
+   ],
+   [
+    "maestro.coordinator",
+    8
+   ],
+   [
+    "maestro.showcase",
+    6
+   ],
+   [
+    "maestro.policy",
+    5
+   ],
+   [
+    "maestro.platform.cli",
+    4
+   ],
+   [
+    "maestro.platform.orchestrator",
+    4
+   ]
+  ],
+  "cycles": [],
+  "lazy_imports": 51,
+  "untested_modules": 3,
+  "untested_sample": [
+   "maestro.faults",
+   "maestro.web",
+   "scripts.screenshots"
+  ],
+  "external_dependencies": {
+   "cryptography": 3,
+   "serve_site": 1,
+   "playwright": 1
+  },
+  "parse_errors": {},
+  "limitations": "só importações estáticas; importações dinâmicas e chamadas não são mapeadas"
+ },
+ "issues": [],
+ "environment": {
+  "python": "/usr/local/bin/python",
+  "freeze_sha256": "397c73bb71e91df0",
+  "packages": 120,
+  "missing": []
+ },
  "areas": [
   "estrutura",
   "testes",
@@ -15,9 +336,16 @@
  ],
  "discovery": {
   "root": "/home/user/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-",
-  "commit": "31f2793",
+  "commit": "dfbe625",
+  "worktree": {
+   "commit": "dfbe625",
+   "dirty": 0,
+   "dirty_sha256": null,
+   "dirty_files": [],
+   "label": "dfbe625"
+  },
   "languages": {
-   "Python": 91,
+   "Python": 94,
    "JavaScript": 7,
    "HTML": 6,
    "CSS": 2,
@@ -26,7 +354,7 @@
   "frameworks": [],
   "databases": [],
   "tests": {
-   "files": 33,
+   "files": 34,
    "sample": [
     "tests/test_isolation.py",
     "tests/test_demo.py",
@@ -35,14 +363,14 @@
     "tests/test_specialists_tasks.py",
     "tests/test_showcase.py",
     "tests/test_azure.py",
+    "tests/test_mave2.py",
     "tests/test_routing.py",
     "tests/test_examples.py",
     "tests/test_platform_v07.py",
     "tests/test_platform_v08.py",
     "tests/test_v2_memory_policy_knowledge.py",
     "tests/test_v08_security.py",
-    "tests/test_v09_robustness.py",
-    "tests/test_detector.py"
+    "tests/test_v09_robustness.py"
    ],
    "runner": "pytest"
   },
@@ -61,7 +389,6 @@
    "MAESTRO_MASTER_KEY",
    "MAESTRO_MAVE_LOCAL_ROOTS",
    "OPENAI_API_KEY",
-   "PATH",
    "PYODIDE_DIR",
    "PYTHONPATH"
   ],
@@ -97,7 +424,7 @@
   },
   {
    "id": "qualidade.ruff",
-   "title": "Análise estática (ruff)",
+   "title": "Análise estática (ruff, regras do projeto)",
    "level": "1. análise estática",
    "needs": [],
    "depends": [],
@@ -126,6 +453,14 @@
    "needs": [
     "net"
    ],
+   "depends": [],
+   "cost_estimate_usd": 0.0
+  },
+  {
+   "id": "ambiente.dependencias",
+   "title": "Dependências declaradas disponíveis no ambiente",
+   "level": "1. análise estática",
+   "needs": [],
    "depends": [],
    "cost_estimate_usd": 0.0
   },
@@ -196,15 +531,19 @@
    "needs": [],
    "cost_estimate_usd": 0.0,
    "evidence": {
-    "command": "/usr/local/bin/python3 -m compileall -q -x (\\.venv|node_modules|/build/|/public/) .",
+    "command": "/usr/local/bin/python -m compileall -q -x (\\.venv|node_modules|/build/|/public/) .",
     "exit_code": 0,
-    "duration_s": 0.06,
-    "started": 1795962947.4595287,
+    "duration_s": 0.14,
+    "started": 1795971016.3341897,
     "output_tail": "",
     "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "output_bytes": 0,
-    "commit": "31f2793",
-    "extra": {}
+    "commit": "dfbe625",
+    "extra": {
+     "diag": [],
+     "lint": [],
+     "lint_count": 0
+    }
    },
    "verified_by": "Verifier (independente do executor)"
   },
@@ -220,19 +559,19 @@
    "evidence": {
     "command": "[verificação interna] json_configs",
     "exit_code": 0,
-    "duration_s": 0.02,
-    "started": 1795962947.5270708,
+    "duration_s": 0.05,
+    "started": 1795971016.4858146,
     "output_tail": "7 arquivo(s) JSON válidos",
     "output_sha256": "b79581543b6f6b4a975b5a68da78275b339a0e3a9a8b8887b25288367d73af28",
     "output_bytes": 25,
-    "commit": "31f2793",
+    "commit": "dfbe625",
     "extra": {}
    },
    "verified_by": "Verifier (independente do executor)"
   },
   {
    "id": "qualidade.ruff",
-   "title": "Análise estática (ruff)",
+   "title": "Análise estática (ruff, regras do projeto)",
    "area": "qualidade",
    "level": "1. análise estática",
    "status": "APROVADO EM TESTE LOCAL",
@@ -242,13 +581,17 @@
    "evidence": {
     "command": "ruff check --output-format=concise .",
     "exit_code": 0,
-    "duration_s": 0.02,
-    "started": 1795962947.5509286,
+    "duration_s": 0.09,
+    "started": 1795971016.554249,
     "output_tail": "All checks passed!\n",
     "output_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
     "output_bytes": 19,
-    "commit": "31f2793",
-    "extra": {}
+    "commit": "dfbe625",
+    "extra": {
+     "diag": [],
+     "lint": [],
+     "lint_count": 0
+    }
    },
    "verified_by": "Verifier (independente do executor)"
   },
@@ -264,12 +607,12 @@
    "evidence": {
     "command": "[verificação interna] secrets",
     "exit_code": 0,
-    "duration_s": 0.02,
-    "started": 1795962947.5718849,
+    "duration_s": 0.04,
+    "started": 1795971016.6618712,
     "output_tail": "nenhum segredo com formato conhecido encontrado",
     "output_sha256": "8d8cbe2f5ed0f8dd7ea77e49528f5dca6f72f9aa0be98ff3a3ea18e2deac43c9",
     "output_bytes": 47,
-    "commit": "31f2793",
+    "commit": "dfbe625",
     "extra": {}
    },
    "verified_by": "Verifier (independente do executor)"
@@ -286,12 +629,12 @@
    "evidence": {
     "command": "[verificação interna] env_tracked",
     "exit_code": 0,
-    "duration_s": 0.0,
-    "started": 1795962947.5943959,
+    "duration_s": 0.01,
+    "started": 1795971016.717788,
     "output_tail": "nenhum .env versionado",
     "output_sha256": "59327871f1febe13030e79d95a591b00ef766d380bafd20f5095618020b74cf3",
     "output_bytes": 22,
-    "commit": "31f2793",
+    "commit": "dfbe625",
     "extra": {}
    },
    "verified_by": "Verifier (independente do executor)"
@@ -310,12 +653,38 @@
    "evidence": {
     "command": "pip-audit .",
     "exit_code": 0,
-    "duration_s": 5.68,
-    "started": 1795962947.6011262,
+    "duration_s": 6.96,
+    "started": 1795971016.738158,
     "output_tail": "No known vulnerabilities found\n",
     "output_sha256": "15950a68a7ed99c59779717acefdceb3f69cfd31bde67d2c954f2a3cea4d7955",
     "output_bytes": 31,
-    "commit": "31f2793",
+    "commit": "dfbe625",
+    "extra": {
+     "diag": [],
+     "lint": [],
+     "lint_count": 0
+    }
+   },
+   "verified_by": "Verifier (independente do executor)"
+  },
+  {
+   "id": "ambiente.dependencias",
+   "title": "Dependências declaradas disponíveis no ambiente",
+   "area": "dependencias",
+   "level": "1. análise estática",
+   "status": "APROVADO EM TESTE LOCAL",
+   "detail": "0 declarada(s), todas disponíveis",
+   "needs": [],
+   "cost_estimate_usd": 0.0,
+   "evidence": {
+    "command": "[verificação interna] env_deps",
+    "exit_code": 0,
+    "duration_s": 0.53,
+    "started": 1795971023.7058015,
+    "output_tail": "declaradas: nenhuma\nausentes: nenhuma\nambiente: /usr/local/bin/python · 120 pacotes · impressão digital 397c73bb71e91df0",
+    "output_sha256": "6db39605e73bb80f76deba6b17da40c9c5aec2876c174eb75d4322e626f45a8e",
+    "output_bytes": 120,
+    "commit": "dfbe625",
     "extra": {}
    },
    "verified_by": "Verifier (independente do executor)"
@@ -326,19 +695,23 @@
    "area": "testes",
    "level": "2. teste local",
    "status": "APROVADO EM TESTE LOCAL",
-   "detail": "932 aprovados, 0 falhas (código 0)",
+   "detail": "949 aprovados, 0 falhas (código 0)",
    "needs": [],
    "cost_estimate_usd": 0.0,
    "evidence": {
-    "command": "/usr/local/bin/python3 -m pytest -q -p no:cacheprovider --no-header",
+    "command": "/usr/local/bin/python -m pytest -q -p no:cacheprovider --no-header",
     "exit_code": 0,
-    "duration_s": 155.77,
-    "started": 1795962953.2803426,
-    "output_tail": "........................................................................ [  7%]\n........................................................................ [ 15%]\n.......sssssss.......................................................... [ 23%]\n........................................................................ [ 30%]\n........................................................................ [ 38%]\n........................................................................ [ 46%]\n........................................................................ [ 53%]\n........................................................................ [ 61%]\n........................................................................ [ 69%]\n........................................................................ [ 76%]\n........................................................................ [ 84%]\n........................................................................ [ 92%]\n........................................................................ [ 99%]\n...                                                                      [100%]\n932 passed, 8 skipped in 155.30s (0:02:35)\n",
-    "output_sha256": "7e2729a023a05343d70b7ccb18807e96fa40844d67627db227e5db468f7efcf7",
+    "duration_s": 226.42,
+    "started": 1795971024.2503324,
+    "output_tail": "........................................................................ [  7%]\n........................................................................ [ 15%]\n.......................sssssss.......................................... [ 22%]\n........................................................................ [ 30%]\n........................................................................ [ 37%]\n........................................................................ [ 45%]\n........................................................................ [ 52%]\n........................................................................ [ 60%]\n........................................................................ [ 67%]\n........................................................................ [ 75%]\n........................................................................ [ 82%]\n........................................................................ [ 90%]\n........................................................................ [ 97%]\n....................                                                     [100%]\n949 passed, 8 skipped in 225.75s (0:03:45)\n",
+    "output_sha256": "db49e88bcc0d1beabc7190bf7a9e40af75eef7ba88f6fef525acddc83c309029",
     "output_bytes": 1163,
-    "commit": "31f2793",
-    "extra": {}
+    "commit": "dfbe625",
+    "extra": {
+     "diag": [],
+     "lint": [],
+     "lint_count": 0
+    }
    },
    "verified_by": "Verifier (independente do executor)"
   },
@@ -348,18 +721,18 @@
    "area": "desempenho",
    "level": "2. teste local",
    "status": "APROVADO EM TESTE LOCAL",
-   "detail": "155.77s (medido)",
+   "detail": "226.42s (medido)",
    "needs": [],
    "cost_estimate_usd": 0.0,
    "evidence": {
     "command": "[verificação interna] duration_of:testes.suite",
     "exit_code": 0,
     "duration_s": 0.0,
-    "started": 1795963109.0557966,
-    "output_tail": "duração da suíte: 155.77s",
-    "output_sha256": "346156411d9f9af0ce22d6ee0eb8a3de8cfaffe7a2d3efa9daffb29914bd135d",
+    "started": 1795971250.6784382,
+    "output_tail": "duração da suíte: 226.42s",
+    "output_sha256": "73c67bcf9fbd01302bf7f4abd83eccb3e58bf4a4c6466a9eb5b5177b66ad86cc",
     "output_bytes": 25,
-    "commit": "31f2793",
+    "commit": "dfbe625",
     "extra": {}
    },
    "verified_by": "Verifier (independente do executor)"
@@ -374,15 +747,19 @@
    "needs": [],
    "cost_estimate_usd": 0.0,
    "evidence": {
-    "command": "/usr/local/bin/python3 scripts/smoke_platform.py",
+    "command": "/usr/local/bin/python scripts/smoke_platform.py",
     "exit_code": 0,
-    "duration_s": 0.98,
-    "started": 1795963109.0590417,
+    "duration_s": 1.65,
+    "started": 1795971250.6861393,
     "output_tail": "ok  - interface responde e anuncia o simulador\nok  - cria conta\nok  - conecta openai (simulado)\nok  - conecta anthropic (simulado)\nok  - execução paralela com 2 modelos\nok  - terminal explica como encerrar\nok  - dados gravados na pasta (caminho com espaço e acento)\nok  - segunda cópia na mesma porta: mensagem clara, sem traceback\nok  - entra de novo após reiniciar\nok  - conexões persistidas e decifráveis\nok  - histórico persistido\nFUMAÇA OK em linux\n",
     "output_sha256": "4a21d77900cc63e4928bf704dfc53563b1b96e1a9aeb31c6d019cd451b358391",
     "output_bytes": 454,
-    "commit": "31f2793",
-    "extra": {}
+    "commit": "dfbe625",
+    "extra": {
+     "diag": [],
+     "lint": [],
+     "lint_count": 0
+    }
    },
    "verified_by": "Verifier (independente do executor)"
   },
@@ -392,19 +769,23 @@
    "area": "api_web",
    "level": "2. teste local",
    "status": "APROVADO EM TESTE LOCAL",
-   "detail": "10 aprovados, 0 falhas (código 0)",
+   "detail": "11 aprovados, 0 falhas (código 0)",
    "needs": [],
    "cost_estimate_usd": 0.0,
    "evidence": {
-    "command": "/usr/local/bin/python3 -m pytest -q -p no:cacheprovider tests/test_platform_ui.py",
+    "command": "/usr/local/bin/python -m pytest -q -p no:cacheprovider tests/test_platform_ui.py",
     "exit_code": 0,
-    "duration_s": 26.74,
-    "started": 1795963110.047312,
-    "output_tail": "..........                                                               [100%]\n10 passed in 26.17s\n",
-    "output_sha256": "91d1c5cb54ef24e53f571ddd1072ed859d16ee2ed1fa9e163d1ad001bcf2a209",
+    "duration_s": 37.61,
+    "started": 1795971252.3463275,
+    "output_tail": "...........                                                              [100%]\n11 passed in 36.95s\n",
+    "output_sha256": "8ea814bf7660222150cc284e48cc9aca0c16b1b9d843e23e732ce8bd4a8412dd",
     "output_bytes": 100,
-    "commit": "31f2793",
-    "extra": {}
+    "commit": "dfbe625",
+    "extra": {
+     "diag": [],
+     "lint": [],
+     "lint_count": 0
+    }
    },
    "verified_by": "Verifier (independente do executor)"
   },
@@ -418,15 +799,19 @@
    "needs": [],
    "cost_estimate_usd": 0.0,
    "evidence": {
-    "command": "/usr/local/bin/python3 scripts/multimodel_scenarios.py --out /home/user/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/.mave-tmp",
+    "command": "/usr/local/bin/python scripts/multimodel_scenarios.py --out /tmp/mave-eyoafw46",
     "exit_code": 0,
-    "duration_s": 6.73,
-    "started": 1795963136.790809,
-    "output_tail": "# Auditoria dos provedores e cenários multimodelo — SIMULADO\n\n> **Tudo abaixo roda contra o SIMULADOR LOCAL** (`maestro.platform.simulator`). O protocolo HTTP, a autenticação,\n> o SSE, os códigos de erro e o registro de custo são os de produção; as respostas são sintéticas.\n> **Isto não é validação com provedores reais** — para isso, veja `docs/VALIDACAO_REAL.md`.\n\nReproduzir: `python scripts/multimodel_scenarios.py` · resultado: **57/57 verificações aprovadas**\n\n| grupo | verificação | resultado | evidência |\n|---|---|---|---|\n| provedor:openai | credencial: conectar e validar autenticação | APROVADO | conectada — 2 modelos acessíveis |\n| provedor:openai | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:openai | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |\n| provedor:openai | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:openai | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |\n| provedor:openai | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43793 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:openai | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43793 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:openai | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:openai | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:openai | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |\n| provedor:anthropic | credencial: conectar e validar autenticação | APROVADO | conectada — 1 modelo acessível |\n| provedor:anthropic | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:anthropic | consulta de modelos | APROVADO | ['sim-claude-a'] |\n| provedor:anthropic | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:anthropic | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/10 |\n| provedor:anthropic | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43793 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:anthropic | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43793 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:anthropic | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:anthropic | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:anthropic | estimativa e registro de custo | APROVADO | tokens 125/10 × preço cadastrado = US$ 0.00033000 (registrado) |\n| provedor:gemini | credencial: conectar e validar autenticação | APROVADO | conectada — 1 modelo acessível |\n| provedor:gemini | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:gemini | consulta de modelos | APROVADO | ['sim-gemini-a'] |\n| provedor:gemini | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:gemini | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/10 |\n| provedor:gemini | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43793 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:gemini | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43793 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:gemini | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:gemini | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:gemini | estimativa e registro de custo | APROVADO | tokens 3/10 × preço cadastrado = US$ 0.00008600 (registrado) |\n| provedor:deepseek | credencial: conectar e validar autenticação | APROVADO | conectada — 2 modelos acessíveis |\n| provedor:deepseek | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:deepseek | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |\n| provedor:deepseek | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:deepseek | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |\n| provedor:deepseek | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43793 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:deepseek | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43793 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:deepseek | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:deepseek | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:deepseek | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |\n| provedor:xai | credencial: conectar e validar autenticação | APROVADO | conectada — 2 modelos acessíveis |\n| provedor:xai | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:xai | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |\n| provedor:xai | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:xai | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |\n| provedor:xai | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43793 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:xai | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43793 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:xai | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:xai | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:xai | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |\n| cenário | A — execução individual | APROVADO | [sim-claude-a · SIMULADO] Resultado: 395. |\n| cenário | B — execução paralela | APROVADO | 3 respostas lado a lado em 0.01s |\n| cenário | C — comparação por critérios explícitos (sem nota inventada) | APROVADO | divergência: 2 grupos de respostas distintas; método: similaridade textual (difflib) e conjuntos de números; sem uso de IA |\n| cenário | D — consolidação preservando divergências | APROVADO | consolidação preserva a seção de divergências |\n| cenário | E — roteamento muda conforme a estratégia (qualidade/custo/latência) | APROVADO | {'quality': 'sim-gemini-a', 'cheapest': 'sim-gemini-a', 'fastest': 'sim-gpt-a', 'balanced': 'sim-gpt-a'} |\n| cenário | F — workflow em etapas, persistência e retomada | APROVADO | pausa persistida após reabrir; aprovado → concluída |\n| cenário | G — falha de um provedor isolada | APROVADO | {'sim-anthropic·sim-claude-a': 'ok', 'fora-do-ar·sim-gpt-a': 'error'}; execução: concluída (a falha de um provedor não derrubou o outro) |\n\nLimitações: o simulador não mede qualidade de resposta, latência real de rede, preços reais nem\nparticularidades de cada provedor fora do protocolo (moderação, modelos novos, cotas de conta).\n",
-    "output_sha256": "e76a0ff133e9b2cc2479f5baa0392d6e5a12778553db021ea94e51f289a85e03",
-    "output_bytes": 7401,
-    "commit": "31f2793",
-    "extra": {}
+    "duration_s": 7.33,
+    "started": 1795971289.9662335,
+    "output_tail": "# Auditoria dos provedores e cenários multimodelo — SIMULADO\n\n> **Tudo abaixo roda contra o SIMULADOR LOCAL** (`maestro.platform.simulator`). O protocolo HTTP, a autenticação,\n> o SSE, os códigos de erro e o registro de custo são os de produção; as respostas são sintéticas.\n> **Isto não é validação com provedores reais** — para isso, veja `docs/VALIDACAO_REAL.md`.\n\nReproduzir: `python scripts/multimodel_scenarios.py` · resultado: **57/57 verificações aprovadas**\n\n| grupo | verificação | resultado | evidência |\n|---|---|---|---|\n| provedor:openai | credencial: conectar e validar autenticação | APROVADO | conectada — 2 modelos acessíveis |\n| provedor:openai | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:openai | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |\n| provedor:openai | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:openai | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |\n| provedor:openai | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43001 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:openai | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43001 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:openai | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:openai | cancelamento durante streaming | APROVADO | interrompido em 0.61s; parcial=True |\n| provedor:openai | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |\n| provedor:anthropic | credencial: conectar e validar autenticação | APROVADO | conectada — 1 modelo acessível |\n| provedor:anthropic | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:anthropic | consulta de modelos | APROVADO | ['sim-claude-a'] |\n| provedor:anthropic | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:anthropic | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/10 |\n| provedor:anthropic | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43001 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:anthropic | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43001 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:anthropic | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:anthropic | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:anthropic | estimativa e registro de custo | APROVADO | tokens 125/10 × preço cadastrado = US$ 0.00033000 (registrado) |\n| provedor:gemini | credencial: conectar e validar autenticação | APROVADO | conectada — 1 modelo acessível |\n| provedor:gemini | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:gemini | consulta de modelos | APROVADO | ['sim-gemini-a'] |\n| provedor:gemini | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:gemini | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/10 |\n| provedor:gemini | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43001 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:gemini | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43001 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:gemini | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:gemini | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:gemini | estimativa e registro de custo | APROVADO | tokens 3/10 × preço cadastrado = US$ 0.00008600 (registrado) |\n| provedor:deepseek | credencial: conectar e validar autenticação | APROVADO | conectada — 2 modelos acessíveis |\n| provedor:deepseek | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:deepseek | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |\n| provedor:deepseek | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:deepseek | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |\n| provedor:deepseek | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43001 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:deepseek | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43001 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:deepseek | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:deepseek | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:deepseek | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |\n| provedor:xai | credencial: conectar e validar autenticação | APROVADO | conectada — 2 modelos acessíveis |\n| provedor:xai | armazenamento: chave cifrada, só a dica fica legível | APROVADO | cifrada no banco; dica …0001 |\n| provedor:xai | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |\n| provedor:xai | execução de uma tarefa | APROVADO | 42 na resposta |\n| provedor:xai | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |\n| provedor:xai | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:43001 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}} |\n| provedor:xai | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:43001 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}} |\n| provedor:xai | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |\n| provedor:xai | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |\n| provedor:xai | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |\n| cenário | A — execução individual | APROVADO | [sim-claude-a · SIMULADO] Resultado: 395. |\n| cenário | B — execução paralela | APROVADO | 3 respostas lado a lado em 0.02s |\n| cenário | C — comparação por critérios explícitos (sem nota inventada) | APROVADO | divergência: 2 grupos de respostas distintas; método: similaridade textual (difflib) e conjuntos de números; sem uso de IA |\n| cenário | D — consolidação preservando divergências | APROVADO | consolidação preserva a seção de divergências |\n| cenário | E — roteamento muda conforme a estratégia (qualidade/custo/latência) | APROVADO | {'quality': 'sim-gemini-a', 'cheapest': 'sim-gemini-a', 'fastest': 'sim-gpt-b', 'balanced': 'sim-gemini-a'} |\n| cenário | F — workflow em etapas, persistência e retomada | APROVADO | pausa persistida após reabrir; aprovado → concluída |\n| cenário | G — falha de um provedor isolada | APROVADO | {'sim-anthropic·sim-claude-a': 'ok', 'fora-do-ar·sim-gpt-a': 'error'}; execução: concluída (a falha de um provedor não derrubou o outro) |\n\nLimitações: o simulador não mede qualidade de resposta, latência real de rede, preços reais nem\nparticularidades de cada provedor fora do protocolo (moderação, modelos novos, cotas de conta).\n",
+    "output_sha256": "d826cff5b6fa45f2fcf7aee2a3235e2ec09520cb4abf1b9738308925ca6c166a",
+    "output_bytes": 7404,
+    "commit": "dfbe625",
+    "extra": {
+     "diag": [],
+     "lint": [],
+     "lint_count": 0
+    }
    },
    "verified_by": "Verifier (independente do executor)"
   },
@@ -447,7 +832,7 @@
   }
  ],
  "counts_by_status": {
-  "APROVADO EM TESTE LOCAL": 10,
+  "APROVADO EM TESTE LOCAL": 11,
   "APROVADO EM SIMULAÇÃO": 1,
   "AGUARDANDO AUTORIZAÇÃO": 1
  },
@@ -457,9 +842,9 @@
  "pending": [
   "Provedores reais com as conexões da sua conta (teto de gasto): requer orçamento de pelo menos US$ 0.01 no projeto"
  ],
- "started": 1795962947.4097142,
- "finished": 1795963143.5212715,
+ "started": 1795971015.5508194,
+ "finished": 1795971297.305628,
  "note": "Cada item mostra o próprio estado e nível de prova; não há nota geral que esconda itens não validados.",
- "report_sha256": "c739deb63e9f7982db7b502f3bcb3f00eaca9da3764566b2028f487c955c1030",
+ "report_sha256": "527d9ee30b98d77bfba3482b7cbfc6dbe2495a143934d5b96f64bb1e92cd95f8",
  "independent_report_check": "ok"
 }
