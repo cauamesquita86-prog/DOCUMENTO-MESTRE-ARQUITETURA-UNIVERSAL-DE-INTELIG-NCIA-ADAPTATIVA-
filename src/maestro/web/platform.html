@@ -203,6 +203,9 @@
         <label><span><input type="checkbox" name="allow_exec"> permitir executar o código e os testes do projeto (ambiente isolado)</span></label>
         <label><span><input type="checkbox" name="allow_fix"> permitir correções automáticas seguras (nunca em testes; nada é enviado ao repositório)</span></label>
         <label><span><input type="checkbox" name="allow_net" checked> permitir acesso à internet (ex.: auditoria de dependências)</span></label>
+        <label><span><input type="checkbox" name="allow_install"> permitir instalar dependências (em ambiente isolado; nunca no sistema)</span></label>
+        <label>Máximo de arquivos por correção automática (acima disso vira proposta) <input name="max_fix_files" type="number" min="1" max="500" value="20"></label>
+        <p class="note">Indisponível nesta versão: commit/PR/escrita no repositório remoto e implantação — as correções ficam como diff no relatório.</p>
         <button type="submit">Cadastrar projeto</button></form>
       <div id="mvprojects" class="scroll"></div>
       <form id="mvsecret" class="form panel"><label>Credencial (nome) <input name="name" required placeholder="GIT_TOKEN ou TRADW_API_KEY" autocomplete="off"></label>
@@ -217,6 +220,10 @@
       <p id="mvmsg" class="msg" aria-live="polite"></p>
       <h3>Execuções</h3><div id="mvruns" class="scroll"></div>
       <div id="mvreport" class="panel" hidden></div>
+      <h3>Memória técnica</h3><p class="note">O que o MAVE aprendeu por projeto, com tipo e confiança. Nunca é aplicado
+        automaticamente; você pode invalidar registros.</p>
+      <div class="row"><label>Projeto <select id="mvkproj"></select></label><button type="button" id="mvkload" class="ghost">Ver</button></div>
+      <div id="mvknow" class="scroll"></div>
     </section>
 
     <section id="operacao"><h2>Operação</h2>

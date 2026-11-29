@@ -323,3 +323,46 @@ def test_mave_section_creates_project_and_runs_on_mobile(browser, url):
     assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
     time.sleep(0)
     page.close()
+
+
+def test_mave2_report_shows_diagnosis_architecture_and_memory(browser, tmp_path, monkeypatch):
+    import subprocess
+    # servidor próprio: o compartilhado já recebeu muitos cadastros e o limitador (proteção mantida) recusaria
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    (tmp_path / "dados").mkdir()
+    srv = PlatformServer(("127.0.0.1", 0), Maestro(str(tmp_path / "dados")), None)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    proj = tmp_path / "falho"
+    (proj / "tests").mkdir(parents=True)
+    (proj / "svc.py").write_text("def cfg():\n    return {}['URL']\n")
+    (proj / "tests" / "test_svc.py").write_text("from svc import cfg\n\ndef test_1():\n    cfg()\n\ndef test_2():\n    cfg()\n")
+    (proj / "pyproject.toml").write_text("[project]\nname='p'\nversion='0'\n[tool.pytest.ini_options]\npythonpath=['.']\n")
+    subprocess.run("git init -q && git add -A && git -c user.email=a@b -c user.name=t commit -qm i", shell=True, cwd=proj, check=True)
+    monkeypatch.setenv("MAESTRO_MAVE_LOCAL_ROOTS", str(tmp_path))
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    page.on("dialog", lambda d: d.accept())
+    page.goto(url)
+    page.fill("#register input[name=email]", "mave2@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    page.fill("#mvproj input[name=name]", "falho")
+    page.fill("#mvproj input[name=source]", f"local:{proj}")
+    page.check("#mvproj input[name=allow_exec]")
+    page.click("#mvproj button[type=submit]")
+    page.wait_for_selector("#mvprojects td:has-text('falho')")
+    page.fill("#mvrun textarea[name=objective]", "rodar os testes")
+    page.click("#mvrun button[type=submit]")
+    page.wait_for_selector("#mvreport:not([hidden]) h3", timeout=120000)
+    txt = page.inner_text("#mvreport")
+    assert "Diagnóstico" in txt and "HIPÓTESE" in txt and "causa comum" in txt and "Arquitetura" in txt and "MAVE 2.0" in txt
+    page.select_option("#mvkproj", label="falho")
+    page.click("#mvkload")
+    page.wait_for_selector("#mvknow td:has-text('hipótese')")
+    page.click("#mvknow button:has-text('Invalidar')")
+    page.wait_for_selector("#mvknow td:has-text('obsoleto')")
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
+    page.close()
+    srv.shutdown()
+    srv.server_close()

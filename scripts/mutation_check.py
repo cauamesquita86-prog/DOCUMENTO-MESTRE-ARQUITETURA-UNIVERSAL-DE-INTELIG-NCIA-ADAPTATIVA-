@@ -56,6 +56,14 @@ MUTANTS = [
      "tests/test_v09_robustness.py", "orçamento sem reserva concorrente"),
     ("resilience.py", "self.failures >= self.failure_threshold", "self.failures > self.failure_threshold",
      "tests/test_properties.py tests/test_isolation.py", "circuito abre uma falha tarde"),
+    # MAVE 2.0: controles de integridade da correção automática
+    ("platform/mave.py", "cand = [f for f in flagged if f not in excluded[\"testes (protegidos)\"] and f not in pre_dirty]",
+     "cand = [f for f in flagged if f not in excluded[\"testes (protegidos)\"]]",
+     "tests/test_mave2.py", "MAVE sobrescreve mudanças de terceiros"),
+    ("platform/mave.py", "                        self.rollback(fix)  # desfaz só os arquivos desta correção", "                        pass",
+     "tests/test_mave2.py", "MAVE não reverte correção que causou regressão"),
+    ("platform/mave.py", "        if len(cand) > limit:", "        if False:",
+     "tests/test_mave2.py", "MAVE aplica correção ampla sem autorização"),
 ]
 
 

@@ -3,6 +3,19 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — MAVE 2.0
+
+### Adicionado
+- `mave_arch.py` (modelo arquitetural com origem rastreável), `mave_diag.py` (diagnóstico causal com correlação),
+  plano explicado com incerteza, correção proporcional/reversível com verificação independente (`verify_fix`),
+  ambiente reproduzível (instalação isolada com permissão), memória técnica (banco v5), relatório e interface 2.0.
+- 14 testes do MAVE 2.0 (cenários adversariais) + 1 de interface; 3 mutantes novos (30/30 detectados).
+
+### Corrigido
+- Contagem de lint a partir da evidência truncada (TRADW: "95" → real 1369); correção desproporcional (311 arquivos de
+  estilo); versão sem indicar árvore suja; `__pycache__` deixado no projeto validado; falha sem mensagem diagnosticada
+  como se tivesse causa.
+
 ## [Não lançado] — MAVE: validação autônoma
 
 ### Adicionado

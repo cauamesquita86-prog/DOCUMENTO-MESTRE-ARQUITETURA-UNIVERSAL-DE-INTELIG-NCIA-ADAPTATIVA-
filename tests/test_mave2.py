@@ -1,0 +1,239 @@
+"""MAVE 2.0 — arquitetura, diagnóstico causal, correção proporcional/reversível, ambiente, memória, cenários adversariais.
+Tudo verificado por efeitos observáveis (arquivos, git, saídas), não pelo que o motor declara."""
+import json
+import subprocess
+import sys
+import time
+
+import pytest
+
+pytest.importorskip("cryptography")
+from maestro.platform import mave  # noqa: E402
+from maestro.platform.mave_arch import ArchModel  # noqa: E402
+from maestro.platform.mave_diag import diagnose  # noqa: E402
+from maestro.platform.services import Maestro  # noqa: E402
+
+GIT = "git -c user.email=a@b -c user.name=t"
+
+
+def repo(tmp_path, files: dict, name="proj"):
+    root = tmp_path / name
+    for rel, txt in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(txt)
+    subprocess.run(f"git init -q && git add -A && {GIT} commit -qm i", shell=True, cwd=root, check=True)
+    return root
+
+
+PY = "[project]\nname='p'\nversion='0'\n[tool.pytest.ini_options]\npythonpath=['.']\n[tool.ruff.lint]\nselect=['F401']\n"
+
+
+@pytest.fixture()
+def m(tmp_path, monkeypatch):
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    monkeypatch.setenv("MAESTRO_MAVE_LOCAL_ROOTS", str(tmp_path))
+    d = tmp_path / "dados"
+    d.mkdir()
+    return Maestro(str(d))
+
+
+def run(m, uid, proj, objective, **perm):
+    p = m.mave_save_project(uid, {"name": proj.name, "source": f"local:{proj}", **perm})
+    rid = m.mave_start(uid, p["id"], objective)["run_id"]
+    end = time.time() + 240
+    while time.time() < end:
+        r = m.mave_run_detail(uid, rid)
+        if r["status"] not in ("na fila", "executando"):
+            return p, r["report"]
+        time.sleep(0.3)
+    raise AssertionError("não terminou")
+
+
+def res(rep, cid):
+    return next(r for r in rep["results"] if r["id"] == cid)
+
+
+# -- inteligência arquitetural ------------------------------------------------------------------------------------
+def test_architecture_model_is_evidence_based(tmp_path):
+    root = repo(tmp_path, {
+        "app/__init__.py": "", "app/a.py": "from app import b\n", "app/b.py": "import app.c\nimport numpy\n",
+        "app/c.py": "x = 1\n", "app/d.py": "from app import e\n", "app/e.py": "from app import d\n",
+        "app/f.py": "def g():\n    from app import a\n    return a\n", "tests/test_c.py": "from app import c\n"})
+    am = ArchModel(root)
+    assert am.edges["app.a"]["app.b"] == "app/a.py:1" and am.edges["app.b"]["app.c"] == "app/b.py:1"  # origem rastreável
+    assert am.external["app.b"] == {"numpy"} and "numpy" not in am.modules  # dependência externa separada
+    assert am.cycles() == [["app.d", "app.e"]]  # ciclo real; o import tardio de f não fecha ciclo
+    assert ("app.f", "app.a") in am.lazy
+    imp = am.impact("app.c")
+    assert set(imp["direct_dependents"]) == {"app.b", "tests.test_c"} and "app.a" in am.dependents("app.c")
+    assert imp["tests"] == ["tests.test_c"]
+    assert am.impact("nao.existe") == {"module": "nao.existe", "known": False}  # nada inventado
+
+
+# -- diagnóstico causal ------------------------------------------------------------------------------------------
+def test_causal_diagnosis_correlates_and_never_overclaims():
+    lines = ["app/config.py:12: KeyError",
+             "FAILED tests/test_api.py::test_a - KeyError: 'DATABASE_URL'",
+             "FAILED tests/test_api.py::test_b - KeyError: 'DATABASE_URL'",
+             "FAILED tests/test_api.py::test_c - KeyError: 'DATABASE_URL'",
+             "FAILED tests/test_x.py::test_d - AssertionError",
+             "E   ModuleNotFoundError: No module named 'requests'",
+             "ERROR tests/test_net.py - ModuleNotFoundError: No module named 'requests'"]
+    issues = diagnose(lines, "pytest -q")
+    common = next(i for i in issues if i["affected_count"] == 3)
+    assert "causa comum" in common["probable_cause"] and common["status"] == "HIPÓTESE" and common["location"] == "app/config.py:12"
+    assert common["alternatives"] and common["proof_needed"]
+    dep = next(i for i in issues if "ausente" in i["description"])
+    assert "requests" in dep["probable_cause"] and dep["severity"] == "alta"
+    lone = next(i for i in issues if i["affected"] == ["tests/test_x.py::test_d"])
+    assert lone["status"] == "INCONCLUSIVO" and lone["confidence"] == "nenhuma"  # sem mensagem: não chuta causa
+    assert all(i["status"] in ("HIPÓTESE", "INCONCLUSIVO") for i in issues)  # nada nasce "confirmado"
+
+
+def test_failure_diagnosis_end_to_end_with_component_mapping(m, tmp_path):
+    proj = repo(tmp_path, {"pyproject.toml": PY, "svc.py": "def cfg():\n    return {}['URL']\n",
+                           "tests/test_svc.py": "from svc import cfg\n\ndef test_1():\n    cfg()\n\ndef test_2():\n    cfg()\n"})
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, rep = run(m, uid, proj, "testes", allow_exec=True)
+    assert res(rep, "testes.suite")["status"] == mave.FAIL
+    it = next(i for i in rep["issues"] if i["affected_count"] == 2)
+    assert it["component"] == "svc" and it["location"].startswith("svc.py:")  # liga a falha ao componente real
+    assert rep["architecture"]["modules"] >= 1
+
+
+# -- integridade (P0) --------------------------------------------------------------------------------------------
+def test_lint_count_comes_from_tool_summary_not_truncated_evidence():
+    ev = mave.Evidence("ruff", 1, 0.1, time.time(), "x.py:1:1: F401 ...\n[… trecho omitido …]\nFound 1369 errors.", "", 0, None,
+                       {"lint_count": 3})
+    assert mave.Verifier.passed("ruff", ev) == (False, "1369 apontamentos")
+
+
+def test_report_version_flags_uncommitted_changes(m, tmp_path):
+    proj = repo(tmp_path, {"pyproject.toml": PY, "a.py": "x = 1\n"})
+    (proj / "a.py").write_text("x = 2\n")
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, rep = run(m, uid, proj, "estrutura")
+    assert "alteração(ões) não commitada(s)" in rep["version"] and rep["worktree"]["dirty"] == 1
+
+
+def test_no_project_lint_config_means_conservative_rules(tmp_path):
+    root = repo(tmp_path, {"pyproject.toml": "[project]\nname='p'\nversion='0'\n", "a.py": "import os\n"})
+    c = next(c for c in mave.plan(mave.discover(root), "qualidade", {}) if c.id == "qualidade.ruff")
+    assert "--isolated" in c.cmd and "E9,F63,F7,F82" in c.cmd and "conservadoras" in c.title
+
+
+# -- correção proporcional, reversível, que preserva terceiros ----------------------------------------------------
+def _lint_proj(tmp_path, n=3, extra=None):
+    files = {"pyproject.toml": PY, **{f"m{i}.py": "import os\n\ndef f():\n    return 1\n" for i in range(n)},
+             "tests/test_m.py": "".join(f"import m{i}\n" for i in range(n)) + "\ndef test_ok():\n    assert m0.f() == 1\n"}
+    files.update(extra or {})
+    return repo(tmp_path, files)
+
+
+def test_broad_fix_becomes_proposal_and_changes_nothing(m, tmp_path):
+    proj = _lint_proj(tmp_path, 3)
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True, max_fix_files=1)
+    f = rep["fixes"][0]
+    assert f["state"] == "AGUARDANDO AUTORIZAÇÃO" and len(f["proposal_files"]) == 3 and "limite" in f["reason"]
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=proj, capture_output=True, text=True).stdout == ""
+
+
+def test_fix_preserves_third_party_changes_and_skips_untested_files(m, tmp_path):
+    proj = _lint_proj(tmp_path, 2, {"orphan.py": "import os\n"})  # orphan: nenhum teste o importa
+    (proj / "m1.py").write_text("import os\n\ndef f():\n    return 1  # edição de outra pessoa\n")
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True)
+    f = rep["fixes"][0]
+    assert f["files"] == ["m0.py"] and f["state"] == "PARCIALMENTE VALIDADA"  # resolveu m0; restam apontamentos excluídos
+    assert "m1.py" in f["excluded"]["alterados por terceiros antes da correção"]
+    assert "orphan.py" in f["excluded"]["sem testes que exercitem o arquivo (regressão não detectável)"]
+    # o arquivo de terceiros fica EXATAMENTE como a pessoa deixou (nem a parte que o MAVE "corrigiria" é tocada)
+    assert (proj / "m1.py").read_text() == "import os\n\ndef f():\n    return 1  # edição de outra pessoa\n"
+    assert "import os" in (proj / "orphan.py").read_text()
+    assert "import os" not in (proj / "m0.py").read_text()
+
+
+def test_fix_that_causes_regression_is_reverted_only_for_its_files(m, tmp_path):
+    proj = repo(tmp_path, {"pyproject.toml": PY, "calc.py": "import os\n\ndef f():\n    return 1\n",
+                           "tests/test_calc.py": "import calc\n\ndef test_reexporta_os():\n    assert hasattr(calc, 'os')\n"})
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True)
+    f = rep["fixes"][0]
+    assert f["state"] == "REVERTIDA" and "regressão" in f["reason"]
+    assert "import os" in (proj / "calc.py").read_text()  # estado anterior restaurado
+    assert res(rep, "qualidade.ruff")["regression"]["status"] == mave.FAIL
+    assert rep["independent_report_check"] == "ok"
+
+
+def test_verify_report_rejects_approved_fix_without_regression():
+    rep = {"results": [{"id": "qualidade.ruff", "status": mave.LOCAL, "level": mave.LEVELS["static"], "evidence": None}],
+           "fixes": [{"check": "qualidade.ruff", "state": "APROVADA", "files": ["a.py"], "diff_sha256": "x"}], "issues": []}
+    body = dict(rep)
+    import hashlib
+    rep["report_sha256"] = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+    probs = mave.verify_report(rep)
+    assert any("sem regressão" in p for p in probs) and any("sem evidência" in p for p in probs)
+
+
+# -- ambiente reproduzível ---------------------------------------------------------------------------------------
+def test_missing_dependency_detected_and_installed_only_with_permission(m, tmp_path):
+    dep = tmp_path / "localdep"
+    (dep / "localdep_mave").mkdir(parents=True)
+    (dep / "localdep_mave" / "__init__.py").write_text("VALOR = 42\n")
+    (dep / "pyproject.toml").write_text("[build-system]\nrequires=['setuptools']\nbuild-backend='setuptools.build_meta'\n"
+                                        "[project]\nname='localdep-mave'\nversion='0.1'\n")
+    proj = repo(tmp_path, {"pyproject.toml": "[project]\nname='p'\nversion='0'\n[tool.pytest.ini_options]\npythonpath=['.']\n",
+                           "requirements.txt": f"localdep-mave @ file://{dep}\n",
+                           "tests/test_dep.py": "def test_dep():\n    import localdep_mave\n    assert localdep_mave.VALOR == 42\n"})
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, rep = run(m, uid, proj, "testes", allow_exec=True)
+    env = res(rep, "ambiente.dependencias")
+    assert env["status"] == mave.INCOMPLETE and "localdep-mave" in env["detail"] and "autorize" in env["detail"], env
+    assert any("localdep" in i["probable_cause"] for i in rep["issues"])  # diagnóstico liga a falha à dependência
+    _p, rep = run(m, uid, proj, "testes", allow_exec=True, allow_install=True)
+    assert res(rep, "ambiente.dependencias")["status"] == mave.LOCAL, res(rep, "ambiente.dependencias")["evidence"]["output_tail"]
+    assert res(rep, "testes.suite")["status"] == mave.LOCAL and rep["environment"]["freeze_sha256"]
+    assert "mave-venv-" in rep["environment"]["python"]  # instalado em ambiente isolado, não no Python do sistema
+    import importlib.util
+    assert importlib.util.find_spec("localdep_mave") is None
+
+
+# -- serviço que inicia mas não responde ---------------------------------------------------------------------------
+def test_declared_service_that_never_answers_is_reported(m, tmp_path):
+    decl = {"start": [sys.executable, "-c", "import time; time.sleep(60)"], "health": "http://127.0.0.1:9/", "wait_s": 2,
+            "routes": ["/"]}
+    proj = repo(tmp_path, {"maestro-validate.json": json.dumps(decl), "a.py": "x = 1\n"})
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, rep = run(m, uid, proj, "api", allow_exec=True)
+    r = res(rep, "api_web.servico")
+    assert r["status"] == mave.FAIL and "sem resposta" in r["evidence"]["output_tail"]
+
+
+# -- memória técnica ---------------------------------------------------------------------------------------------
+def test_technical_memory_records_with_confidence_and_can_be_invalidated(m, tmp_path):
+    proj = repo(tmp_path, {"pyproject.toml": PY, "svc.py": "def cfg():\n    return {}['URL']\n",
+                           "tests/test_svc.py": "from svc import cfg\n\ndef test_1():\n    cfg()\n"})
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    p, rep1 = run(m, uid, proj, "testes", allow_exec=True)
+    rid2 = m.mave_start(uid, p["id"], "testes")["run_id"]
+    while m.mave_run_detail(uid, rid2)["status"] in ("na fila", "executando"):
+        time.sleep(0.3)
+    rep2 = m.mave_run_detail(uid, rid2)["report"]
+    kn = m.mave_knowledge(uid, p["id"])
+    assert kn and kn[0]["kind"] == "hipótese" and kn[0]["seen"] == 2  # recorrência contada, nunca promovida a fato
+    assert any(i.get("memory") for i in rep2["issues"])  # usada como contexto, não como regra
+    m.mave_invalidate_knowledge(uid, kn[0]["id"])
+    assert m.mave_knowledge(uid, p["id"]) == []
+    other = m.store.create_user("b@x.io", "senha-forte-123")
+    from maestro.platform.orchestrator import PlatformError
+    with pytest.raises(PlatformError):
+        m.mave_knowledge(other, p["id"])  # isolamento entre usuários
+    assert rep1["issues"]
+
+
+def test_plan_detail_declares_uncertainty_instead_of_guessing():
+    d = mave.plan_detail("xyzzy plugh", [])
+    assert d["uncertainty"] and d["areas"] == ["estrutura", "testes", "seguranca"]
+    assert mave.plan_detail("validar a segurança", [])["uncertainty"] is None

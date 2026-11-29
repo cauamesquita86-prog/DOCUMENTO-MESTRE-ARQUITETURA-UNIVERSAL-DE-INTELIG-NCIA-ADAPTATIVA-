@@ -208,6 +208,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/mave/runs/(\d{1,12})", path)
             if m:
                 return self._json(200, {"ok": True, "run": p.mave_run_detail(uid, m.group(1))})
+            m = re.fullmatch(r"/api/mave/projects/(\d{1,12})/knowledge", path)
+            if m:
+                return self._json(200, {"ok": True, "knowledge": p.mave_knowledge(uid, m.group(1), include_invalid=True)})
             if path == "/api/ops":
                 return self._json(200, {"ok": True, "ops": p.ops_status(uid)})
             if path == "/api/route":
@@ -298,6 +301,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                                  body.get("project_id"))})
             if path == "/api/mave/runs":
                 return self._json(200, {"ok": True, "run": p.mave_start(uid, body.get("project_id"), body.get("objective"))})
+            m = re.fullmatch(r"/api/mave/knowledge/(\d{1,12})/invalidate", path)
+            if m:
+                p.mave_invalidate_knowledge(uid, m.group(1))
+                return self._json(200, {"ok": True})
             m = re.fullmatch(r"/api/mave/(projects|secrets|runs)/(\d{1,12})/(delete|cancel)", path)
             if m:
                 kind, ident, act = m.groups()

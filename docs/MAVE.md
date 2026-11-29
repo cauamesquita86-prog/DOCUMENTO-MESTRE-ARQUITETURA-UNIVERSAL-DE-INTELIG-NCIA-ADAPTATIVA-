@@ -4,6 +4,33 @@ Você escolhe um projeto, escreve o que quer validar e o MAVE faz o resto: desco
 verifica de forma independente, corrige o que você autorizou, repete os testes e entrega um relatório com evidências.
 Interface: **Validação** (celular ou computador). Linha de comando: `python scripts/mave_run.py`.
 
+## MAVE 2.0 (2026-11-29)
+
+| Capacidade | Como funciona | Limite honesto |
+|---|---|---|
+| **Modelo arquitetural** (`mave_arch.py`) | grafo de imports Python a partir do AST; cada dependência guarda `arquivo:linha`; distingue import tardio (dentro de função) de import na carga; ciclos (Tarjan), dependentes diretos/transitivos, testes que exercitam cada módulo, dependências externas, pontos de entrada, risco de alteração | só Python e só importações estáticas; chamadas e importações dinâmicas não são vistas |
+| **Diagnóstico causal** (`mave_diag.py`) | extrai falhas da saída **completa**; agrupa falhas com a mesma assinatura como causa comum provável; liga ao componente pelo modelo; cada problema tem evidência, alternativas, confiança, riscos de correção e como comprovar | tudo nasce **HIPÓTESE**; sem mensagem explicativa → **INCONCLUSIVO**; heurístico, sem IA |
+| **Plano explicado** | requisito, nível de prova, critério de aceitação, dependências, autorizações e risco por passo; **incerteza declarada** quando o objetivo não é reconhecido | interpretação ainda por vocabulário |
+| **Correção proporcional e reversível** | alvo = só arquivos apontados, **menos** testes, **menos** arquivos já alterados por terceiros, **menos** arquivos que nenhum teste exercita; acima de `max_fix_files` vira **proposta AGUARDANDO AUTORIZAÇÃO** com análise de impacto; depois da correção: reverificação + regressão; regressão falhou → **reverte só os arquivos da correção** | correções só por ferramenta determinística; falhas de lógica são diagnosticadas, não corrigidas |
+| **Verificação independente da correção** | `verify_fix` compara antes × depois × regressão: APROVADA · PARCIALMENTE VALIDADA · REPROVADA → REVERTIDA · INCONCLUSIVA · AGUARDANDO AUTORIZAÇÃO · NÃO EXECUTADA | — |
+| **Lint conforme o projeto** | com configuração do projeto, as regras dele; **sem** configuração, só regras de erro real (`E9,F63,F7,F82`), não estilo | — |
+| **Ambiente reproduzível** | confere dependências declaradas; com a permissão **instalar dependências**, instala em ambiente virtual isolado (nunca no Python do sistema); registra impressão digital (`pip freeze`) | requirements.txt/pyproject; outros ecossistemas ainda não |
+| **Memória técnica** (banco v5) | por projeto: hipóteses (recorrência contada; ≥3 → "padrão recorrente", nunca "confirmado"), correções confirmadas **neste** projeto, estratégias rejeitadas; mostrada como contexto; invalidação pela interface | nunca aplicada automaticamente nem levada a outro projeto |
+| **Rastreabilidade** | versão = commit **+ alterações não commitadas** (com hash); permissões usadas; versão do MAVE; não deixa `__pycache__` no projeto | — |
+| **Permissões** | ler · executar · corrigir (com limite de arquivos) · internet · instalar · orçamento — independentes | escrita remota, commit, PR e implantação: **não implementados** (indisponíveis) |
+
+### Auditoria que motivou o 2.0 (correções de afirmações anteriores)
+
+* **"95 apontamentos" no TRADW estava errado.** O MAVE contava linhas da evidência *truncada*; o `ruff` (0.16, sem
+  configuração do projeto) aponta **1369**. Agora a contagem vem do resumo da própria ferramenta.
+* **A correção anterior no TRADW foi desproporcional:** 311 arquivos reescritos (ordenação de imports, imports não
+  usados, anotações) — majoritariamente estilo, inclusive em `competicao/*`, que os 122 testes não exercitam; a
+  "regressão aprovada" não cobria esses arquivos. Com o 2.0 (regras de erro real), o TRADW tem **0 erros reais** e
+  **nenhuma** correção é aplicada.
+* **933 × 932:** medições de **momentos diferentes** (testes foram acrescentados entre elas), publicadas lado a lado.
+  No mesmo commit (`e2a20cd`), a suíte comum e a suíte rodada pelo MAVE deram **934 aprovados, 8 ignorados** — iguais.
+* A autovalidação anterior registrou a versão `31f2793` com alterações não commitadas — agora a versão indica isso.
+
 ## Fluxo
 
 1. **Projeto** — origem: `maestro` (o próprio MAESTRO), URL `https://` de repositório (github.com, gitlab.com,
