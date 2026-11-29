@@ -127,6 +127,7 @@ def test_switch_persist_and_restore_portuguese_exactly(browser, server):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(server)
     page.wait_for_function("window.MaestroI18n")
+    page.wait_for_function("document.getElementById('ver').textContent.trim() !== ''")  # versão chega da API depois
     before = page.inner_text("body")
     ph_before = page.get_attribute("#register input[name=password]", "minlength")
     page.select_option("#lang", "en")
