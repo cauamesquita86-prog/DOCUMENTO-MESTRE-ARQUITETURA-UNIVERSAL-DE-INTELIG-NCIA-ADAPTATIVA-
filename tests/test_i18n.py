@@ -217,6 +217,8 @@ def test_english_mave_report_and_dashboard_are_translated_but_data_is_not(browse
     page.fill("#mvproj input[name=max_fix_files]", "1")
     page.click("#mvproj button[type=submit]")
     page.wait_for_selector("#mvmsg:has-text('registered')")
+    # objetivo em inglês e curto (como os testes em português): o planejador entende inglês e o plano fica pequeno
+    page.fill("#mvrun textarea[name=objective]", "quality and tests")
     page.click("#mvrun button[type=submit]")
     page.wait_for_selector("#mvreport:not([hidden]) h3", timeout=120000)
     rep = page.inner_text("#mvreport")
