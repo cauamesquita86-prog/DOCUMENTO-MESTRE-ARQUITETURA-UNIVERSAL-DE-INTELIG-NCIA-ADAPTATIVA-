@@ -21,7 +21,7 @@ def repo(tmp_path, files: dict, name="proj"):
     for rel, txt in files.items():
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(txt)
+        p.write_text(txt, encoding="utf-8")
     subprocess.run(f"git init -q && git add -A && {GIT} commit -qm i", shell=True, cwd=root, check=True)
     return root
 
@@ -142,7 +142,7 @@ def test_broad_fix_becomes_proposal_and_changes_nothing(m, tmp_path):
 
 def test_fix_preserves_third_party_changes_and_skips_untested_files(m, tmp_path):
     proj = _lint_proj(tmp_path, 2, {"orphan.py": "import os\n"})  # orphan: nenhum teste o importa
-    (proj / "m1.py").write_text("import os\n\ndef f():\n    return 1  # edição de outra pessoa\n")
+    (proj / "m1.py").write_text("import os\n\ndef f():\n    return 1  # edição de outra pessoa\n", encoding="utf-8")
     uid = m.store.create_user("a@x.io", "senha-forte-123")
     _p, rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True)
     f = rep["fixes"][0]
@@ -150,7 +150,7 @@ def test_fix_preserves_third_party_changes_and_skips_untested_files(m, tmp_path)
     assert "m1.py" in f["excluded"]["alterados por terceiros antes da correção"]
     assert "orphan.py" in f["excluded"]["sem testes que exercitem o arquivo (regressão não detectável)"]
     # o arquivo de terceiros fica EXATAMENTE como a pessoa deixou (nem a parte que o MAVE "corrigiria" é tocada)
-    assert (proj / "m1.py").read_text() == "import os\n\ndef f():\n    return 1  # edição de outra pessoa\n"
+    assert (proj / "m1.py").read_text(encoding="utf-8") == "import os\n\ndef f():\n    return 1  # edição de outra pessoa\n"
     assert "import os" in (proj / "orphan.py").read_text()
     assert "import os" not in (proj / "m0.py").read_text()
 
