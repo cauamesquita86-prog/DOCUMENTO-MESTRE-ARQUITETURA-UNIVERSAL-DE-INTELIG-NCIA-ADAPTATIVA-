@@ -35,8 +35,23 @@ def browser():
                 continue
         if b is None:  # pragma: no cover
             pytest.skip("Chromium indisponível")
-        yield b
+        yield _PtBrowser(b)
         b.close()
+
+
+class _PtBrowser:
+    """A interface escolhe o idioma pelo navegador (en-US no Chromium de teste). Estes testes verificam os textos em
+    português, então declaram o idioma pt-BR; os testes de inglês ficam em tests/test_i18n.py."""
+
+    def __init__(self, b):
+        self._b = b
+
+    def new_page(self, **kw):
+        kw.setdefault("locale", "pt-BR")
+        return self._b.new_page(**kw)
+
+    def __getattr__(self, name):
+        return getattr(self._b, name)
 
 
 @pytest.mark.parametrize("viewport", [(1280, 900), (375, 740)])

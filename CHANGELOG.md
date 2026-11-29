@@ -3,6 +3,23 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — Internacionalização (inglês / português do Brasil)
+
+### Adicionado
+- Interface da plataforma bilíngue: `src/maestro/web/i18n.js` (dicionário central, padrões com variáveis, tradução de
+  diálogos), seletor de idioma acessível com preferência salva; idioma inicial pelo navegador. Só apresentação: dados,
+  identificadores, valores da API e estados guardados não mudam.
+- `README.md` em inglês e `README.pt-BR.md` em português, com o mesmo conteúdo técnico; `docs/en/` (INSTALL, QUICKSTART,
+  FIRST_USE, ARCHITECTURE, PLATFORM, MAVE, PROVIDERS, ROADMAP, LICENSING, índice), `docs/pt-BR/README.md` (índice),
+  `docs/GLOSSARY.md` (bilíngue); SECURITY, CONTRIBUTING, CODE_OF_CONDUCT e modelos de PR/issue bilíngues.
+- O planejador do MAVE entende objetivos em inglês (mesmo plano que o equivalente em português).
+- `tests/test_i18n.py` (12) e `tests/test_docs_i18n.py` (5): cobertura de tradução, alternância, persistência,
+  acessibilidade, layout em 3 resoluções, dados inalterados, sincronização dos READMEs, links e glossário.
+
+### Corrigido
+- Números de testes desatualizados no README ("157 passed", "779 passed") e afirmação desatualizada no MAVE.md
+  ("ainda não cria ambiente virtual próprio").
+
 ## [Não lançado] — MAVE 2.2
 
 ### Adicionado

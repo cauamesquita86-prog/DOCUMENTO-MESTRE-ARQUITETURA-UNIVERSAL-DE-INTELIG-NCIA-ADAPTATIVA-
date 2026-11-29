@@ -1,5 +1,7 @@
 # Primeiro uso do MAESTRO (sem conhecer a arquitetura)
 
+**Idioma:** [English](en/FIRST_USE.md) · Português (Brasil)
+
 Tempo estimado: 10 minutos. Tudo roda **no seu computador**; nada é hospedado por terceiros.
 
 ## 1. Pré-requisitos
@@ -26,6 +28,9 @@ Botão **Code → Download ZIP** no GitHub (e descompacte), ou `git clone <ender
 
 Na primeira vez o script cria um ambiente isolado (`.venv`), instala, roda o diagnóstico (`maestro doctor`) e abre
 o navegador em `http://127.0.0.1:8100/`. Nas próximas, só abre.
+
+**Idioma:** na primeira visita a interface segue o idioma do navegador (português para `pt-*`, inglês nos demais).
+Troque quando quiser pelo seletor **Idioma / Language** no topo; a escolha fica salva.
 
 **Sem chaves ainda?** Acrescente `--simulator` (ex.: `sh scripts/start/maestro.sh --simulator`). As respostas são
 falsas e vêm rotuladas **SIMULADOR/SIMULADO** na tela: servem só para conhecer a interface.
@@ -61,11 +66,13 @@ No **Orquestrador**: escolha o modo, marque os modelos, escreva a tarefa e cliqu
 
 As respostas chegam ao vivo; **Cancelar execução** interrompe. Avalie com 👍/👎: isso alimenta o roteador.
 
-## 8. Custos, histórico, workflows
+## 8. Custos, histórico, workflows, validação
 
 * **Consumo e orçamento:** gasto por modelo e limites por execução/dia/mês (a execução é recusada antes de estourar).
 * **Histórico:** todas as execuções; **Abrir** mostra o resultado completo.
 * **Workflows:** **Carregar exemplo** → **Salvar** → **Executar**. Etapas com aprovação humana ficam esperando você.
+* **Validação Autônoma (MAVE):** cadastre um projeto, diga o que validar e acompanhe o relatório; decida as propostas de
+  correção pendentes no painel. Veja [MAVE.md](MAVE.md).
 
 ## 9. Encerrar e reiniciar
 

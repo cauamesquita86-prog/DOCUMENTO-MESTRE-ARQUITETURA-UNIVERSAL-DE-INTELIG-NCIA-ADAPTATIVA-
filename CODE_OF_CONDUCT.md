@@ -1,4 +1,21 @@
-# Código de conduta
+# Code of conduct / Código de conduta
+
+**Language / Idioma:** [English](#english) · [Português (Brasil)](#português-brasil)
+
+## English
+
+This project adopts the [Contributor Covenant 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/) as its code of conduct.
+
+In short:
+
+* Be respectful. Criticize ideas and code, not people.
+* Technical discussions are settled with evidence: tests, measurements, references.
+* Harassment, discrimination, personal attacks and exposure of third parties' private data are not tolerated.
+
+To report a violation, use the repository's private security contact: *Security → Report a vulnerability*. State in
+the title that it concerns conduct. Reports are handled confidentially.
+
+## Português (Brasil)
 
 Este projeto adota o [Contributor Covenant 2.1](https://www.contributor-covenant.org/pt-br/version/2/1/code_of_conduct/) como código de conduta.
 

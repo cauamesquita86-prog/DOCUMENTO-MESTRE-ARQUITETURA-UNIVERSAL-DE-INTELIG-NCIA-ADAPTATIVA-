@@ -1,5 +1,7 @@
 # Provedores de IA
 
+**Idioma:** [English](docs/en/PROVIDERS.md) · Português (Brasil)
+
 O MAESTRO usa **somente as APIs oficiais**, com **a sua chave de API** (BYOK). Assinaturas de chat (ChatGPT Plus,
 Claude Pro, Gemini Advanced…) **não** dão acesso à API: crie uma chave de API no console do provedor.
 
@@ -48,6 +50,10 @@ Azure: detalhes, permissões, OIDC e limitações em [docs/AZURE_INTEGRATION.md]
 | Anthropic | aprovado (inclui streaming) | não executada (o ambiente de desenvolvimento não permite guardar chave para esse host) |
 | Gemini | aprovado (inclui streaming) | **API real alcançada sem chave**: confirmou o formato de erro de chave inválida (HTTP 400 `API_KEY_INVALID`), o que corrigiu um defeito; nenhuma geração real |
 | DeepSeek, xAI | aprovado (inclui streaming) | não executada (sem chave; hosts não liberados no ambiente) |
+
+**2026-11-29:** a ação gratuita `verificar-chaves` do workflow "Nuvem — provedores reais" (GitHub Actions) informou que
+**nenhuma credencial de provedor está cadastrada** no repositório (OpenAI, Anthropic, Gemini, DeepSeek, xAI, Azure OpenAI,
+Azure AI Foundry). Nenhuma chamada paga foi feita.
 
 Para validar você mesmo: `MAESTRO_LIVE_OPENAI_KEY=... MAESTRO_LIVE_GEMINI_KEY=... pytest tests/test_platform.py -k live`
 ou pela interface, conectando as chaves e executando no modo **Paralelo**. Cada chamada é cobrada pelo provedor na sua conta.

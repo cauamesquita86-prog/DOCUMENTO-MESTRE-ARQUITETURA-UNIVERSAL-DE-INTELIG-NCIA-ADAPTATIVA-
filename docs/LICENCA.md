@@ -1,5 +1,7 @@
 # Escolha de licença (decisão pendente do proprietário)
 
+**Idioma:** [English](en/LICENSING.md) · Português (Brasil)
+
 Situação: o repositório é público e **não tem licença**. Juridicamente, isso significa "todos os direitos reservados". Qualquer pessoa pode ver o código, mas não tem permissão para usá-lo, copiá-lo, modificá-lo ou redistribuí-lo. Também não há base legal para aceitar contribuições externas.
 
 **Bloqueio atual:** sem licença não deve haver release "pronta para uso" nem aceitação de contribuições externas

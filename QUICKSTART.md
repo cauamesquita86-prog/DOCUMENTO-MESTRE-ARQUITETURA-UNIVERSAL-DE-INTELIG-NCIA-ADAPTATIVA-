@@ -1,5 +1,7 @@
 # Quickstart — 2 minutos
 
+**Idioma:** [English](docs/en/QUICKSTART.md) · Português (Brasil)
+
 Requisitos: Python 3.10 ou mais novo e Git. Nenhuma chave de API, conta ou serviço pago.
 
 ```bash

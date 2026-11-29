@@ -1,21 +1,21 @@
-name: Propor funcionalidade
-description: Uma melhoria ou novo componente
+name: Feature request / Propor funcionalidade
+description: An improvement or a new component / Uma melhoria ou novo componente
 labels: [enhancement]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Problema que resolve
-      description: Qual limitação medida ou documentada isto ataca? (veja ROADMAP.md e docs/HIPOTESES.md)
+      label: Problem it solves / Problema que resolve
+      description: Which measured or documented limitation does it address? (see docs/en/ROADMAP.md and docs/HIPOTESES.md) / Qual limitação medida ou documentada isto ataca?
     validations: {required: true}
   - type: textarea
     id: proposal
     attributes:
-      label: Proposta
+      label: Proposal / Proposta
     validations: {required: true}
   - type: textarea
     id: acceptance
     attributes:
-      label: Critério objetivo de aceitação
-      description: Como saberemos que funciona? (teste, métrica, experimento reproduzível)
+      label: Objective acceptance criterion / Critério objetivo de aceitação
+      description: How will we know it works? (test, metric, reproducible experiment) / Como saberemos que funciona? (teste, métrica, experimento reproduzível)
     validations: {required: true}

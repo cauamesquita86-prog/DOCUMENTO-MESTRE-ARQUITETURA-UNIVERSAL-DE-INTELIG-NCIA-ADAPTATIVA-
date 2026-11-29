@@ -1,5 +1,7 @@
 # Roadmap técnico
 
+**Idioma:** [English](docs/en/ROADMAP.md) · Português (Brasil)
+
 Cada item só é concluído com especificação, implementação, testes e critério objetivo de aceitação. Achados de origem: [docs/AUDITORIA_ENGENHARIA.md](docs/AUDITORIA_ENGENHARIA.md).
 
 ## Concluído

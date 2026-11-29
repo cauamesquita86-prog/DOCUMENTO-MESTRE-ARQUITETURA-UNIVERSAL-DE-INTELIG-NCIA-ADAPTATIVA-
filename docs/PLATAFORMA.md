@@ -1,5 +1,7 @@
 # MAESTRO Platform — orquestração multimodelo (v0.8)
 
+**Idioma:** [English](en/PLATFORM.md) · Português (Brasil)
+
 Estado: **MVP funcional com provedores SIMULADOS; integração com provedores reais implementada, mas NÃO validada**
 (falta chave de API real neste ambiente). Ver §Validação.
 

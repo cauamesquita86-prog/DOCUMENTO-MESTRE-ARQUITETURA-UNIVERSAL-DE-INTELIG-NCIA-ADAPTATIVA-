@@ -1,40 +1,40 @@
-name: Relatar bug
-description: Algo não funciona como documentado
+name: Bug report / Relatar bug
+description: Something does not work as documented / Algo não funciona como documentado
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "**Vulnerabilidades de segurança não devem ser abertas aqui.** Use Security → Report a vulnerability."
+      value: "**Do not report security vulnerabilities here / Vulnerabilidades de segurança não devem ser abertas aqui.** Use Security → Report a vulnerability. English or Portuguese / Inglês ou português."
   - type: textarea
     id: what
     attributes:
-      label: O que aconteceu
-      description: Comportamento observado versus esperado.
+      label: What happened / O que aconteceu
+      description: Observed versus expected behavior / Comportamento observado versus esperado.
     validations: {required: true}
   - type: textarea
     id: repro
     attributes:
-      label: Como reproduzir
-      description: Comandos exatos, de preferência um script mínimo. Inclua a semente se envolver o benchmark.
+      label: How to reproduce / Como reproduzir
+      description: Exact commands, ideally a minimal script; include the seed if the benchmark is involved / Comandos exatos, de preferência um script mínimo; inclua a semente se envolver o benchmark.
       render: shell
     validations: {required: true}
   - type: textarea
     id: output
     attributes:
-      label: Saída / traceback
-      description: "Remova chaves, tokens e dados pessoais antes de colar."
+      label: Output / traceback (saída)
+      description: "Remove keys, tokens and personal data before pasting / Remova chaves, tokens e dados pessoais antes de colar."
       render: text
   - type: input
     id: env
     attributes:
-      label: Ambiente
-      placeholder: "ex.: Windows 11, Python 3.12.4, commit e52275e"
+      label: Environment / Ambiente
+      placeholder: "e.g. / ex.: Windows 11, Python 3.12.4, commit e52275e"
     validations: {required: true}
   - type: checkboxes
     id: checks
     attributes:
-      label: Verificações
+      label: Checks / Verificações
       options:
-        - label: Rodei `pytest` no meu ambiente e anotei o resultado acima
-        - label: A saída colada não contém segredos
+        - label: I ran `pytest` in my environment and noted the result above / Rodei `pytest` no meu ambiente e anotei o resultado acima
+        - label: The pasted output contains no secrets / A saída colada não contém segredos
           required: true
