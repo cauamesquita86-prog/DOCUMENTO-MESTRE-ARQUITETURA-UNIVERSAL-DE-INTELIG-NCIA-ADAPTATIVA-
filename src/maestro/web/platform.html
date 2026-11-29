@@ -15,7 +15,7 @@
     <nav aria-label="Seções" id="nav" hidden>
       <a href="#painel">Painel</a><a href="#conexoes">Conexões</a><a href="#modelos">Modelos</a>
       <a href="#orquestrador">Orquestrador</a><a href="#equipes">Equipes</a><a href="#planos">Planos</a><a href="#workflows">Workflows</a><a href="#memoria">Memória</a><a href="#consumo">Consumo</a>
-      <a href="#historico">Histórico</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
+      <a href="#historico">Histórico</a><a href="#operacao">Operação</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
     </nav>
     <span id="who" class="muted"></span>
     <button id="logout" type="button" class="ghost" hidden>Sair</button>
@@ -157,6 +157,17 @@
     </section>
 
     <section id="historico"><h2>Histórico</h2><div id="runs" class="scroll"></div></section>
+
+    <section id="operacao"><h2>Operação</h2>
+      <p class="note">Saúde do serviço, alertas, execuções em andamento e o registro de auditoria da sua conta.
+        Testes, benchmarks e a validação com provedores reais rodam na nuvem pelo GitHub Actions — veja
+        <b>docs/OPERACAO_CELULAR.md</b>.</p>
+      <div class="row"><button type="button" id="opsrefresh" class="ghost">Atualizar</button></div>
+      <div class="cards" id="opscards"></div>
+      <div id="opsalerts"></div>
+      <h3>Execuções em andamento</h3><div id="opsjobs" class="scroll"></div>
+      <h3>Auditoria (últimos 50 eventos)</h3><div id="opsaudit" class="scroll"></div>
+    </section>
 
     <section id="conta"><h2>Conta e segurança</h2>
       <div class="grid">

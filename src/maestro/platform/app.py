@@ -201,6 +201,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "teams": p.teams(uid)})
             if path == "/api/usage":
                 return self._json(200, {"ok": True, "usage": p.usage(uid)})
+            if path == "/api/ops":
+                return self._json(200, {"ok": True, "ops": p.ops_status(uid)})
             if path == "/api/route":
                 q = dict(x.split("=", 1) for x in (self.path.split("?", 1)[1] if "?" in self.path else "").split("&") if "=" in x)
                 return self._json(200, {"ok": True, "routing": p.route(uid, {"strategy": q.get("strategy", "balanced"),

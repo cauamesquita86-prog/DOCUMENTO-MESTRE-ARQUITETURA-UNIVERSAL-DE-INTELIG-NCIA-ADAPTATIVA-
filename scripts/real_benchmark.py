@@ -96,11 +96,11 @@ def main() -> int:
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "benchmarks", "results"))
     ap.add_argument("--include-local", action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--password-env", help=argparse.SUPPRESS)  # testes automatizados
+    ap.add_argument("--password-env", help=argparse.SUPPRESS)  # execução sem terminal (Actions/testes)
     a = ap.parse_args()
     from maestro.platform.services import Maestro
     m = Maestro(a.data)
-    pw = os.environ.get(a.password_env, "") if (a.password_env and a.include_local) else (getpass.getpass("senha da conta: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n"))
+    pw = os.environ.get(a.password_env, "") if a.password_env else (getpass.getpass("senha da conta: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n"))
     uid = m.store.authenticate(a.email, pw)
     if not uid:
         print("e-mail ou senha incorretos")
