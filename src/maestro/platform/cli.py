@@ -93,6 +93,10 @@ def admin(a) -> int:
             return 1
         con = sqlite3.connect(db)
         n = con.execute("DELETE FROM credentials").rowcount
+        try:
+            con.execute("DELETE FROM azure_links")  # tokens Microsoft cifrados com a chave perdida
+        except sqlite3.OperationalError:
+            pass
         con.execute("UPDATE users SET totp_secret=NULL, totp_enabled=0")
         con.commit()
         con.close()

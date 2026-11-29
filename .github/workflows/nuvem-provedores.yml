@@ -1,5 +1,7 @@
 # Validação e benchmark com provedores REAIS, pelo celular. Chaves: Settings → Secrets and variables → Actions
-# (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY, XAI_API_KEY). Preços: cloud/precos.json.
+# (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY, XAI_API_KEY, AZURE_OPENAI_API_KEY,
+# AZURE_FOUNDRY_API_KEY). Azure: endereços em Variables (AZURE_OPENAI_ENDPOINT, AZURE_FOUNDRY_ENDPOINT) e, para entrar
+# SEM chave, AZURE_CLIENT_ID + AZURE_TENANT_ID (federação OIDC). Preços: cloud/precos.json.
 # Só quem tem permissão de escrita no repositório consegue disparar; secrets não são expostos a forks.
 name: Nuvem — provedores reais
 on:
@@ -29,6 +31,7 @@ on:
 permissions:
   contents: read
   issues: write
+  id-token: write   # só para a federação OIDC com o Microsoft Entra ID (Azure sem segredo permanente)
 concurrency:
   group: nuvem-provedores   # nunca duas execuções pagas ao mesmo tempo
   cancel-in-progress: false
@@ -51,6 +54,12 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
+          AZURE_FOUNDRY_ENDPOINT: ${{ vars.AZURE_FOUNDRY_ENDPOINT }}
+          AZURE_FOUNDRY_API_KEY: ${{ secrets.AZURE_FOUNDRY_API_KEY }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           ACAO: ${{ inputs.acao }}
           MODELOS: ${{ inputs.modelos }}
           MAX_USD: ${{ inputs.max_usd }}

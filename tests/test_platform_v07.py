@@ -285,7 +285,9 @@ def test_schema_migration_from_v06_database(tmp_path, monkeypatch):
     db.close()
     m = Maestro(str(tmp_path))
     assert m.store.user(1)["email"] == "velho@x.io" and m.store.user(1)["totp_enabled"] == 0
-    assert m.store.q("SELECT value FROM meta WHERE key='schema'")[0]["value"] == "2"
+    from maestro.platform.store import SCHEMA_VERSION
+    assert m.store.q("SELECT value FROM meta WHERE key='schema'")[0]["value"] == str(SCHEMA_VERSION)
+    assert m.store.q("SELECT name FROM sqlite_master WHERE name='azure_links'")  # v3 aplicada sobre banco antigo
     Maestro(str(tmp_path))  # reabrir não reaplica a migração
 
 

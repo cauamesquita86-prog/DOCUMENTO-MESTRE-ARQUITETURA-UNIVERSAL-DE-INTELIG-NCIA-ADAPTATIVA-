@@ -26,7 +26,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from ..redact import redact
-from .providers import PROVIDERS, AuthError, Cancelled, Provider, ProviderError, ProviderTimeout, RateLimited
+from .providers import (_MODEL_RE, PROVIDERS, AuthError, Cancelled, ModelInfo, Provider, ProviderError,
+                        ProviderTimeout, RateLimited, azure_endpoint)
 from .store import Store
 from .vault import Vault, VaultError, hint
 
@@ -111,7 +112,8 @@ class Platform:
         self._jobs_by_run: dict[int, Any] = {}
         self.store = Store(f"{data_dir}/platform.sqlite3")
         has_secrets = bool(self.store.q("SELECT 1 FROM credentials LIMIT 1") or
-                           self.store.q("SELECT 1 FROM users WHERE totp_secret IS NOT NULL LIMIT 1"))
+                           self.store.q("SELECT 1 FROM users WHERE totp_secret IS NOT NULL LIMIT 1") or
+                           self.store.q("SELECT 1 FROM azure_links LIMIT 1"))
         # Antes: sem master.key, uma chave NOVA era criada em silêncio e as chaves salvas viravam lixo ilegível.
         self.vault = Vault(data_dir, allow_create=not has_secrets)
         # execuções que estavam em andamento quando o processo terminou não ficam "executando" para sempre
@@ -142,20 +144,40 @@ class Platform:
             "custom_base_url": bool(c["base_url"])}
 
     def connect(self, user_id: int, provider: str, label: str, api_key: str, base_url: str | None = None,
-                trusted_base: bool = False) -> dict:
+                trusted_base: bool = False, deployments: Any = None) -> dict:
         if provider not in PROVIDERS:
             raise PlatformError("provedor desconhecido")
         if not isinstance(label, str) or not LABEL_RE.match(label):
             raise PlatformError("nome da conexão: 1–60 caracteres simples")
-        if not isinstance(api_key, str) or not 8 <= len(api_key.strip()) <= 500:
+        if not isinstance(api_key, str) or not 8 <= len(api_key.strip()) <= (8000 if api_key.startswith("entra:") else 500):
             raise PlatformError("chave de API ausente ou com tamanho inválido")
-        if base_url and not (self.allow_custom_base_url or trusted_base):
+        azure = PROVIDERS[provider].family.startswith("azure")
+        if azure and not trusted_base:
+            try:  # Azure: o endereço é OBRIGATÓRIO e só domínios oficiais da Microsoft (nada de IP ou porta)
+                base_url = azure_endpoint(base_url or "")
+            except ProviderError as exc:
+                raise PlatformError(str(exc)) from None
+        elif base_url and not (self.allow_custom_base_url or trusted_base):
             raise PlatformError("endereço personalizado de API desativado neste servidor")
+        deps = []
+        if deployments:
+            raw = deployments if isinstance(deployments, list) else str(deployments).replace(",", " ").split()
+            deps = [d.strip() for d in raw if isinstance(d, str) and d.strip()][:50]
+            if not azure or any(not _MODEL_RE.fullmatch(d) or ".." in d for d in deps):
+                raise PlatformError("nomes de implantação só valem para Azure e devem ser simples (letras, números, - . _)")
         if len(self.store.q("SELECT id FROM credentials WHERE user_id = ?", (user_id,))) >= MAX_CREDENTIALS:
             raise PlatformError(f"limite de {MAX_CREDENTIALS} conexões")
         key = api_key.strip()
         prov = Provider(PROVIDERS[provider], key, base_url)
         status, detail, models = self._probe(prov)
+        if deps and status in ("conectada", "falha de conexão") and "recusou" not in detail:
+            known = {m["id"] for m in models}
+            models += [ModelInfo(d, provider, None, capabilities=["texto"],
+                                 source="implantação informada por você (verificada na primeira execução)").__dict__
+                       for d in deps if d not in known]
+            if status == "falha de conexão" and "não lista implantações" in detail:
+                status = "conectada"
+            detail = f"{len(models)} implantação(ões) disponível(is)" if status == "conectada" else detail
         cid = self.store.x("INSERT INTO credentials(user_id, provider, label, secret, hint, base_url, status, status_detail, "
                            "models, checked, created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                            (user_id, provider, label, self.vault.seal(user_id, key), hint(key), base_url or None, status,

@@ -25,7 +25,7 @@ sh scripts/start/maestro.sh                # instala na primeira vez e abre http
 maestro-platform --simulator --open        # sem chaves: provedores SIMULADOS, rotulados na tela
 ```
 
-Roda **no seu computador** (não há serviço hospedado). Conecte provedores com sua própria chave de API (cifrada
+Roda **no seu computador** (não há serviço hospedado). Conecte provedores (OpenAI, Anthropic, Gemini, DeepSeek, xAI e **Microsoft Azure OpenAI / AI Foundry** — [docs/AZURE_INTEGRATION.md](docs/AZURE_INTEGRATION.md)) com sua própria chave de API (cifrada
 localmente) e use vários modelos juntos: individual, paralelo com comparação, sequencial, revisão cruzada,
 consolidação, equipes, **respostas ao vivo com cancelamento**, **roteamento automático explicável**, **planos** (divisão de tarefas), **workflows** com
 aprovação humana e **memória por projeto**. Conta com 2FA, backup e restauração.

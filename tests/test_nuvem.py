@@ -91,3 +91,17 @@ def test_ui_has_operations_panel_wired_to_api():
     html = open(os.path.join(ROOT, "src/maestro/web/platform.html"), encoding="utf-8").read()
     js = open(os.path.join(ROOT, "src/maestro/web/platform.js"), encoding="utf-8").read()
     assert 'id="operacao"' in html and 'href="#operacao"' in html and 'api("/api/ops")' in js
+
+
+def test_actions_providers_azure_by_key_on_simulator(tmp_path, sim):
+    summary = tmp_path / "s.md"
+    env = {**os.environ, "AZURE_OPENAI_ENDPOINT": "https://meu.openai.azure.com", "AZURE_OPENAI_API_KEY": "sim-key-SEGREDO-AZ",
+           "AZURE_FOUNDRY_ENDPOINT": "", "GITHUB_STEP_SUMMARY": str(summary)}
+    for k in ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "OPENAI_API_KEY"):
+        env.pop(k, None)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts/cloud/actions_providers.py"), "verificar-chaves",
+                        "--relatorio", str(tmp_path / "r.md"), "--base-url", "azure-openai=" + sim.base_url("azure-openai")],
+                       capture_output=True, text=True, env=env, timeout=60, encoding="utf-8")
+    txt = summary.read_text(encoding="utf-8")
+    assert r.returncode == 0 and "| azure-openai | conectada |" in txt and "sim-azure-gpt-a" in txt, r.stdout + r.stderr
+    assert "| azure-foundry | não configurado |" in txt and "SEGREDO" not in txt + r.stdout + r.stderr

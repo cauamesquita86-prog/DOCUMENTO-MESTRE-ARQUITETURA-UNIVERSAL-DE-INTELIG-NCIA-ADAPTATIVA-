@@ -236,3 +236,35 @@ def test_v091_mobile_touch_targets_and_no_ios_zoom(browser, url):
                   && parseFloat(getComputedStyle(e).fontSize) < 16).length })""")
     assert r["scroll"] <= 0 and r["navMin"] >= 36 and r["smallFont"] == 0, r
     page.close()
+
+
+def test_azure_connection_flow_on_mobile(browser, url):
+    import time
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    page.on("dialog", lambda d: d.accept())
+    page.goto(url)
+    page.fill("#register input[name=email]", "azure@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    page.wait_for_selector("#azstate:has-text('não configurado')")  # sem app registrado: orienta a opção por chave
+    assert page.is_disabled("#azlogin")
+    assert page.is_hidden("#azendpoint")
+    page.select_option("#prov", "azure-openai")
+    assert page.is_visible("#azendpoint") and page.is_visible("#azdeps")
+    page.fill("#connect input[name=api_key]", "sim-key-azure-ui1")
+    page.check("#connect input[name=use_simulator]")
+    page.click("#connect button[type=submit]")
+    deadline = time.time() + 10
+    while "conectada" not in page.inner_text("#connmsg") and time.time() < deadline:
+        time.sleep(0.2)
+    assert "conectada" in page.inner_text("#connmsg")
+    page.wait_for_selector("#creds:has-text('Microsoft Azure OpenAI')")
+    page.select_option("#mode", "single")
+    page.check(".pk >> nth=0")
+    page.check("#runform input[name=confirm_unknown_cost]")
+    page.click("#runbtn")
+    page.wait_for_selector("#runout:has-text('Custo conhecido')", timeout=15000)
+    assert "sim-azure-gpt-a" in page.inner_text("#runout")
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
+    page.close()

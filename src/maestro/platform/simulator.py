@@ -21,7 +21,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-MODELS = {"openai": ["sim-gpt-a", "sim-gpt-b"], "anthropic": ["sim-claude-a"], "gemini": ["sim-gemini-a"]}
+MODELS = {"openai": ["sim-gpt-a", "sim-gpt-b"], "anthropic": ["sim-claude-a"], "gemini": ["sim-gemini-a"],
+          "azure": ["sim-azure-gpt-a", "sim-azure-gpt-b"]}  # Azure: nomes de IMPLANTAÇÃO
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul}
 
 
@@ -75,7 +76,7 @@ class _H(BaseHTTPRequestHandler):
     def _key(self) -> str:
         auth = self.headers.get("authorization", "")
         return (auth.removeprefix("Bearer ") if auth else "") or self.headers.get("x-api-key", "") \
-            or self.headers.get("x-goog-api-key", "")
+            or self.headers.get("x-goog-api-key", "") or self.headers.get("api-key", "")
 
     def _reply(self, code: int, obj: dict) -> None:
         b = json.dumps(obj).encode()
@@ -104,6 +105,10 @@ class _H(BaseHTTPRequestHandler):
         if not self._guard():
             return
         fam = self._fam()
+        if fam == "azure":
+            if "/openai/deployments" in self.path:  # Azure OpenAI: implantações do recurso
+                return self._reply(200, {"data": [{"id": d, "model": "gpt-sim", "status": "succeeded"} for d in MODELS["azure"]]})
+            return self._reply(400, {"error": {"message": "multi-model endpoint: use model parameter"}})  # Foundry /models/info
         if fam == "anthropic":
             self._reply(200, {"data": [{"id": m, "display_name": m, "type": "model"} for m in MODELS[fam]], "has_more": False})
         elif fam == "gemini":
@@ -120,6 +125,18 @@ class _H(BaseHTTPRequestHandler):
         if not self._guard():
             return
         fam = self._fam()
+        if fam == "azure":
+            if "api-version=" not in self.path:
+                return self._reply(400, {"error": {"message": "missing api-version"}})
+            if "/openai/deployments/" in self.path:
+                if "model" in body:  # Azure OpenAI recebe a implantação na URL
+                    return self._reply(400, {"error": {"message": "unexpected model in body"}})
+                body["model"] = self.path.split("/openai/deployments/")[1].split("/")[0]
+            elif not body.get("model"):
+                return self._reply(400, {"error": {"message": "model (deployment) is required"}})
+            if body["model"] not in MODELS["azure"]:
+                return self._reply(404, {"error": {"code": "DeploymentNotFound", "message": "deployment not found"}})
+            fam = "openai"  # mesmo formato de resposta do OpenAI
         model = body.get("model") or (self.path.split("/models/")[1].split(":")[0] if "/models/" in self.path else "")
         if "inexistente" in model:  # como os provedores reais: modelo desconhecido → 404
             return self._reply(404, {"error": {"message": f"model not found: {model}"}})
@@ -200,7 +217,8 @@ class Simulator:
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def base_url(self, provider: str) -> str:
-        fam = {"openai": "openai", "deepseek": "openai", "xai": "openai", "anthropic": "anthropic", "gemini": "gemini"}[provider]
+        fam = {"openai": "openai", "deepseek": "openai", "xai": "openai", "anthropic": "anthropic", "gemini": "gemini",
+               "azure-openai": "azure", "azure-foundry": "azure"}[provider]
         return f"http://127.0.0.1:{self.srv.server_address[1]}/{fam}"
 
     def close(self) -> None:

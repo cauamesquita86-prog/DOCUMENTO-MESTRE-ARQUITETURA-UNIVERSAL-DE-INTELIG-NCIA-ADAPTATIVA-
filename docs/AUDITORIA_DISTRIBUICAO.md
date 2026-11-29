@@ -19,6 +19,8 @@ garantia de ausência de falhas.
 | CSRF | POST exige cabeçalho `X-Maestro-Request` + verificação de `Origin` | sem achado |
 | DNS rebinding | lista de `Host` aceitos (localhost/127.0.0.1 + `--allowed-host`) | sem achado |
 | Porta exclusiva no Windows | `SO_REUSEADDR` no Windows permite que outro processo use a mesma porta | **achado e corrigido:** `SO_EXCLUSIVEADDRUSE` na plataforma e na vitrine; a fumaça na CI do Windows verifica a recusa da 2ª cópia |
+| Azure (2026-11-29) | endereço só de domínios oficiais Azure via HTTPS (sem IP/porta → sem SSRF); token de renovação Microsoft cifrado e rotacionado; chaves via `listKeys` só com as permissões do usuário; OIDC sem segredo no Actions; auditoria `azure.*`; isolamento por usuário | testes em `tests/test_azure.py` |
+| Atributo `hidden` anulado por CSS | campos ocultos apareciam em formulários | **achado e corrigido** (regra global) |
 | Exposição de rede | padrão `127.0.0.1`; aviso explícito ao usar outro `--host` | sem achado |
 | Interface | CSP `default-src 'self'` sem `unsafe-eval`; conteúdo sempre via `textContent` | sem achado |
 | Exportação | "Exportar meus dados" omite chaves e 2FA; **novo** `platform-admin report` só com contagens (teste verifica ausência de chave, e-mail, tarefa e nome de conexão) | sem achado |

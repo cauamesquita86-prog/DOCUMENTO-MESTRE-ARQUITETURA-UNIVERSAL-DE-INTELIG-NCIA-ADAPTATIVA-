@@ -77,8 +77,13 @@ def test_insecure_master_key_permissions_are_refused(tmp_path, monkeypatch):
 def test_each_provider_protocol_lists_and_chats(sim, pid):
     p = Provider(PROVIDERS[pid], KEY_A, sim.base_url(pid))
     models = p.list_models()
-    assert models and all(m.provider == pid for m in models)
-    r = p.chat(models[0].id, "sys", "Quanto é 2 + 3?", max_tokens=64)
+    if pid == "azure-foundry":  # recurso multi-modelo: sem listagem no plano de dados; a implantação é informada
+        assert models == []
+        target = "sim-azure-gpt-a"
+    else:
+        assert models and all(m.provider == pid for m in models)
+        target = models[0].id
+    r = p.chat(target, "sys", "Quanto é 2 + 3?", max_tokens=64)
     assert "5" in r.text and r.tokens_in and r.tokens_out is not None
 
 

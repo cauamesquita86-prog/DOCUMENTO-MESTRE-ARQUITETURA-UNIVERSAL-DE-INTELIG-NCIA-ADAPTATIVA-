@@ -58,6 +58,13 @@ O resultado aparece na página da execução (**Summary**). Se informar o númer
    `max_usd` (teto total, máximo 2) e `confirmar` = `SIM`. O relatório fica no Summary e como artefato.
 6. **Revogar:** apague o secret e revogue a chave no console do provedor.
 
+## 3b. Microsoft Azure pelo celular
+
+Na interface: **Conexões → Conectar Microsoft Azure → Entrar com a Microsoft** (após a configuração única do
+[AZURE_INTEGRATION.md](AZURE_INTEGRATION.md) §Forma 1), ou escolha "Microsoft Azure OpenAI/AI Foundry" no formulário e
+cole o ponto de extremidade + chave do Portal Azure. No Actions: Variables `AZURE_OPENAI_ENDPOINT` +
+secret `AZURE_OPENAI_API_KEY` (ou OIDC sem segredo) e `modelos = azure-openai=<sua-implantação>`.
+
 ## 4. Pedir mudanças de código sem computador
 
 Veja [PROTOCOLO_TAREFAS.md](PROTOCOLO_TAREFAS.md): issue "Tarefa MAESTRO" → sessão do Claude Code em claude.ai/code

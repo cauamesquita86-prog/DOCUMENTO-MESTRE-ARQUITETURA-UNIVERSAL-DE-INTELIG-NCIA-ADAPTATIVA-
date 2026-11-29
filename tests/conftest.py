@@ -37,6 +37,7 @@ FILE_MARKERS = {
     "test_v09_robustness.py": ["platform", "recovery", "regression"],
     "test_v091_usability.py": ["platform", "regression"],
     "test_nuvem.py": ["platform", "regression"],
+    "test_azure.py": ["platform", "regression"],
 }
 NAME_MARKERS = {"regression": ["regression"], "inject": ["security"], "safe": ["security"], "tamper": ["security"],
                 "secret": ["security"], "validation": ["security"], "snapshot": ["security"]}

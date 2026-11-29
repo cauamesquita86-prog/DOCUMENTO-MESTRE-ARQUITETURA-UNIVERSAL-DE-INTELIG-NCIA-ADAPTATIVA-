@@ -201,6 +201,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "teams": p.teams(uid)})
             if path == "/api/usage":
                 return self._json(200, {"ok": True, "usage": p.usage(uid)})
+            if path == "/api/azure":
+                return self._json(200, {"ok": True, "azure": p.azure_status(uid)})
             if path == "/api/ops":
                 return self._json(200, {"ok": True, "ops": p.ops_status(uid)})
             if path == "/api/route":
@@ -281,7 +283,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 elif body.get("base_url"):
                     base = str(body["base_url"])[:300]
                 return self._json(200, {"ok": True, "credential": p.connect(uid, str(body.get("provider")), label,
-                                                                              body.get("api_key"), base, trusted_base=sim)})
+                                                                              body.get("api_key"), base, trusted_base=sim,
+                                                                              deployments=body.get("deployments"))})
+            if path == "/api/azure/login":
+                return self._json(200, {"ok": True, "login": p.azure_device_start(uid)})
+            if path == "/api/azure/poll":
+                return self._json(200, {"ok": True, "result": p.azure_device_poll(uid)})
+            if path == "/api/azure/discover":
+                return self._json(200, {"ok": True, "resources": p.azure_discover(uid)})
+            if path == "/api/azure/connect":
+                return self._json(200, {"ok": True, "credential": p.azure_connect(uid, str(body.get("resource_id", ""))[:400],
+                                                                                 str(body.get("provider", "")),
+                                                                                 body.get("deployments"))})
+            if path == "/api/azure/unlink":
+                p.azure_unlink(uid)
+                return self._json(200, {"ok": True})
             m = re.fullmatch(r"/api/credentials/(\d{1,12})/(test|delete)", path)
             if m:
                 if m.group(2) == "test":
