@@ -65,18 +65,20 @@ SECRET_PATTERNS = [
     ("chave privada", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
     ("token Slack", re.compile(r"xox[baprs]-[A-Za-z0-9-]{20,}")),
 ]
-AREAS = {  # palavras do objetivo → áreas de verificação
-    "estrutura": ("estrutura", "arquitetura", "integridade", "compila", "sintaxe", "inicializ"),
-    "testes": ("teste", "test", "regress", "unit", "integra", "funciona", "fluxo"),
-    "qualidade": ("qualidade", "lint", "estilo", "padr"),
-    "seguranca": ("segur", "segredo", "vulnerab", "credencia", "secur", "ataque"),
-    "dependencias": ("depend", "pacote", "biblioteca", "vulnerab"),
-    "desempenho": ("desempenho", "performance", "lent", "carga", "velocidade"),
-    "api_web": ("api", "rota", "endpoint", "web", "servidor", "interface", "tela", "painel", "navega"),
+AREAS = {  # palavras do objetivo (pt-BR e en: a interface é bilíngue) → áreas de verificação
+    "estrutura": ("estrutura", "arquitetura", "integridade", "compila", "sintaxe", "inicializ",
+                  "structure", "architecture", "integrity", "compil", "syntax", "startup"),
+    "testes": ("teste", "test", "regress", "unit", "integra", "funciona", "fluxo", "works", "flow"),
+    "qualidade": ("qualidade", "lint", "estilo", "padr", "quality", "style", "standard"),
+    "seguranca": ("segur", "segredo", "vulnerab", "credencia", "secur", "ataque", "secret", "credential", "attack"),
+    "dependencias": ("depend", "pacote", "biblioteca", "vulnerab", "package", "librar"),
+    "desempenho": ("desempenho", "performance", "lent", "carga", "velocidade", "slow", "load", "speed"),
+    "api_web": ("api", "rota", "endpoint", "web", "servidor", "interface", "tela", "painel", "navega",
+                "route ", "routes", "server", "screen", "dashboard", "browser"),
     "provedores": ("provedor", "modelo", "ia ", "llm", "openai", "azure", "anthropic", "gemini", "roteador", "rotea",
-                   "fallback", "consolida"),
+                   "fallback", "consolida", "provider", "model", " ai ", "router", "routing"),
 }
-ALL_WORDS = ("tudo", "completo", "completa", "inteiro", "integral", "geral", "todo", "everything", "full")
+ALL_WORDS = ("tudo", "completo", "completa", "inteiro", "integral", "geral", "todo", "everything", "full", " all ", "entire")
 
 
 @dataclass

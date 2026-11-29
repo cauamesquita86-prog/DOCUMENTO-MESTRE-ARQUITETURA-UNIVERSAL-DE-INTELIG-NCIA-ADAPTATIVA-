@@ -1,5 +1,7 @@
 # Instalação
 
+**Idioma:** [English](docs/en/INSTALL.md) · Português (Brasil)
+
 Passo a passo por sistema operacional (Linux, macOS, Windows, sem Git): [docs/INSTALACAO.md](docs/INSTALACAO.md).
 
 ## Jeito mais simples
@@ -10,7 +12,8 @@ Baixe o projeto (botão **Code → Download ZIP** no GitHub, ou `git clone`), en
 * **Linux/macOS:** `sh scripts/start/maestro.sh`
 
 Na primeira vez ele cria um ambiente isolado (`.venv`), instala, confere o ambiente e abre o navegador em
-`http://127.0.0.1:8100/`. Nas próximas, só abre. Requer Python 3.10+ instalado.
+`http://127.0.0.1:8100/`. Nas próximas, só abre. Requer Python 3.10+ instalado. A interface abre em português ou em
+inglês conforme o navegador; troque quando quiser pelo seletor no topo.
 
 ## Do GitHub, em 4 comandos
 

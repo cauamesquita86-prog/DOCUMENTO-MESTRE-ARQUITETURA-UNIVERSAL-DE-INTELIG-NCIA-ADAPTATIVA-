@@ -1,144 +1,155 @@
-# Maestro — Núcleo de Coordenação Adaptativa
+# Maestro — Adaptive Coordination Core
+
+**Language:** English · [Português (Brasil)](README.pt-BR.md)
 
 [![CI](https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)
-![Dependências de execução](https://img.shields.io/badge/depend%C3%AAncias%20de%20execu%C3%A7%C3%A3o-nenhuma-brightgreen)
-![Licença](https://img.shields.io/badge/licen%C3%A7a-pendente-lightgrey)
+![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-none-brightgreen)
+![License](https://img.shields.io/badge/license-pending-lightgrey)
 
-Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou serviços que sabem resolver tipos de tarefa. Para cada tarefa, o Maestro:
+A Python library that coordinates **specialists**: models, tools or services that know how to solve certain kinds of
+task. For each task, Maestro:
 
-* decide quem deve resolvê-la, com base no desempenho observado, na incerteza estatística, no custo e na latência;
-* executa com circuit breaker e, quando configurados, timeout e orçamento; especialistas podem rodar **em processos isolados**, com timeout que realmente encerra o processo;
-* avalia o resultado e aprende com ele;
-* quando uma memória é configurada, registra cada decisão com verificação de integridade.
+* decides who should solve it, based on observed performance, statistical uncertainty, cost and latency;
+* runs it with a circuit breaker and, when configured, a timeout and a budget; specialists can run **in isolated
+  processes**, with a timeout that actually terminates the process;
+* evaluates the result and learns from it;
+* when a memory store is configured, records every decision with integrity verification.
 
-O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
+The project also provides a validation gate (`PolicyGate`): with it, a learned policy only replaces the stable one
+after a statistical test on a separate set. Using the gate is optional and explicit; the core never triggers it on its own.
 
-> **Versão 0.9.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
-> O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
+> **Version 0.9.0, an experimental but testable project.** A TAKIMISHI initiative.
+> The code is tested on Linux, Windows and macOS by CI. The experimental results come from **simulated specialists**,
+> and integration with real AI models **has not been validated yet**. Read [Limitations](#11-known-limitations) before
+> drawing conclusions.
 
-## Plataforma multimodelo (v0.9)
-
-```bash
-# Windows: duplo clique em scripts\start\maestro.bat · macOS: duplo clique em scripts/start/maestro.command · Linux:
-sh scripts/start/maestro.sh                # instala na primeira vez e abre http://127.0.0.1:8100/
-maestro-platform --simulator --open        # sem chaves: provedores SIMULADOS, rotulados na tela
-```
-
-Roda **no seu computador** (não há serviço hospedado). Conecte provedores (OpenAI, Anthropic, Gemini, DeepSeek, xAI e **Microsoft Azure OpenAI / AI Foundry** — [docs/AZURE_INTEGRATION.md](docs/AZURE_INTEGRATION.md)) com sua própria chave de API (cifrada
-localmente) e use vários modelos juntos: individual, paralelo com comparação, sequencial, revisão cruzada,
-consolidação, equipes, **respostas ao vivo com cancelamento**, **roteamento automático explicável**, **planos** (divisão de tarefas), **workflows** com
-aprovação humana e **memória por projeto**. Conta com 2FA, backup e restauração.
-
-**Estado honesto:** a integração com provedores reais está implementada e testada contra simuladores de protocolo;
-a validação com chamadas reais ainda não foi concluída ([PROVIDERS.md](PROVIDERS.md#estado-da-validação-com-provedores-reais)).
-**Primeiro uso (passo a passo, Windows/macOS/Linux): [docs/PRIMEIRO_USO.md](docs/PRIMEIRO_USO.md)** ·
-**Sem computador, só com o celular (Codespaces + Actions): [docs/OPERACAO_CELULAR.md](docs/OPERACAO_CELULAR.md)** ·
-Avaliação independente: [docs/AVALIACAO_INDEPENDENTE.md](docs/AVALIACAO_INDEPENDENTE.md) ([programa de avaliadores](docs/PROGRAMA_AVALIADORES.md)) ·
-Demonstração sem chaves: `python scripts/demo_empresarial.py` · **Validação autônoma de projetos (MAVE): [docs/MAVE.md](docs/MAVE.md)** · Para empresas: [docs/comercial/](docs/comercial/README.md) ·
-Benchmarks (simulados): [docs/BENCHMARK_MODOS.md](docs/BENCHMARK_MODOS.md) ·
-Validar com suas chaves: [docs/VALIDACAO_REAL.md](docs/VALIDACAO_REAL.md) · Instalação: [INSTALL.md](INSTALL.md) · Provedores: [PROVIDERS.md](PROVIDERS.md) · Configuração: [CONFIGURATION.md](CONFIGURATION.md) ·
-Arquitetura e API: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).
-
-![Plataforma](docs/figures/plataforma.png)
-
-## Validar um projeto pelo painel (MAVE) — passo a passo
+## Multi-model platform (v0.9)
 
 ```bash
-pip install -e ".[platform]"                                   # ou: sh scripts/start/maestro.sh
-MAESTRO_MAVE_LOCAL_ROOTS="$HOME/projetos" maestro-platform --open   # libera só esta pasta para análise local
+# Windows: double-click scripts\start\maestro.bat · macOS: double-click scripts/start/maestro.command · Linux:
+sh scripts/start/maestro.sh                # installs on first run and opens http://127.0.0.1:8100/
+maestro-platform --simulator --open        # no keys: SIMULATED providers, labeled on screen
 ```
 
-1. Crie a conta na tela inicial (fica só no seu computador).
-2. Em **Validação Autônoma (MAVE)** → **Novo projeto**: nome, origem (`local:/caminho/do/projeto`, `maestro` ou um
-   repositório Git) e as autorizações (executar, corrigir com limite de arquivos, internet, instalar dependências).
-3. Escreva o objetivo (ex.: "qualidade e testes") e clique em **Iniciar**. A tela acompanha até o fim e abre o
-   relatório: plano, evidências, arquitetura (Python e, por leitura textual, JS/TS/Go/Rust/Java/C#), ecossistemas de
-   dependências, diagnósticos (sempre **HIPÓTESE** ou **INCONCLUSIVO**) e correções com o diff.
-4. No **Painel**: estado de cada projeto, alertas e **propostas aguardando sua decisão**. "Ver diff e impacto" abre o
-   relatório; **Aprovar** aplica a correção só aos arquivos da proposta, numa nova execução com regressão e reversão
-   automática; **Rejeitar** não altera nada e fica registrado.
-5. **Projetos e memória**: o que o MAVE aprendeu sobre cada projeto, com botão para invalidar.
+It runs **on your own computer** (there is no hosted service). Connect providers (OpenAI, Anthropic, Gemini, DeepSeek,
+xAI and **Microsoft Azure OpenAI / AI Foundry** — [docs/AZURE_INTEGRATION.md](docs/AZURE_INTEGRATION.md), in Portuguese)
+with your own API key (encrypted locally) and use several models together: single, parallel with comparison,
+sequential, cross-review, consolidation, teams, **live answers with cancellation**, **explainable automatic routing**,
+**plans** (task breakdown), **workflows** with human approval and **per-project memory**. It includes 2FA, backup and
+restore. **The interface is available in English and Brazilian Portuguese** (language selector in the header; the
+choice is remembered).
 
-Não existe site publicado do MAESTRO: a plataforma roda localmente. Detalhes e limites: [docs/MAVE.md](docs/MAVE.md).
+**Honest status:** integration with real providers is implemented and tested against protocol simulators; validation
+with real calls has not been completed yet ([docs/en/PROVIDERS.md](docs/en/PROVIDERS.md#status-of-validation-with-real-providers)).
+**First use, step by step (Windows/macOS/Linux): [docs/en/FIRST_USE.md](docs/en/FIRST_USE.md)** ·
+**Autonomous project validation (MAVE): [docs/en/MAVE.md](docs/en/MAVE.md)** ·
+Installation: [docs/en/INSTALL.md](docs/en/INSTALL.md) · Providers: [docs/en/PROVIDERS.md](docs/en/PROVIDERS.md) ·
+Platform architecture and API: [docs/en/PLATFORM.md](docs/en/PLATFORM.md) · Glossary: [docs/GLOSSARY.md](docs/GLOSSARY.md) ·
+All English documentation and its translation status: [docs/en/README.md](docs/en/README.md).
 
-## Experimente em 2 minutos
+![Platform](docs/figures/plataforma.png)
+
+## Validate a project from the dashboard (MAVE) — step by step
+
+```bash
+pip install -e ".[platform]"                                   # or: sh scripts/start/maestro.sh
+MAESTRO_MAVE_LOCAL_ROOTS="$HOME/projects" maestro-platform --open   # allows only this folder for local analysis
+```
+
+1. Create an account on the start screen (it stays on your computer only).
+2. Under **Autonomous Validation (MAVE)** → **New project**: name, source (`local:/path/to/project`, `maestro` or a Git
+   repository) and permissions (run code, fix with a file limit, internet, install dependencies).
+3. Describe the goal (e.g. "quality and tests") and click **Start validation**. The screen follows the run to the end
+   and opens the report: plan, evidence, architecture (Python and, by textual reading, JS/TS/Go/Rust/Java/C#),
+   dependency ecosystems, diagnoses (always **HYPOTHESIS** or **INCONCLUSIVE**) and fixes with their diff.
+4. On the **Dashboard**: the status of each project, alerts and **proposals awaiting your decision**. "View diff and
+   impact" opens the report; **Approve** applies the fix only to the proposal's files, in a new run with regression
+   tests and automatic rollback; **Reject** changes nothing and is recorded.
+5. **Technical memory**: what MAVE learned about each project, with a button to invalidate records.
+
+There is no published MAESTRO website: the platform runs locally. Details and limits: [docs/en/MAVE.md](docs/en/MAVE.md).
+
+## Try it in 2 minutes
 
 ```bash
 git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro && cd maestro
 python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e .
-python -m maestro scenario all                   # 7 cenários reais no terminal
-python -m maestro serve                          # vitrine interativa em http://127.0.0.1:8000/
+python -m maestro scenario all                   # 7 real scenarios in the terminal
+python -m maestro serve                          # interactive showcase at http://127.0.0.1:8000/
 ```
 
-Sem chave de API, conta ou dependência externa. A vitrine mostra o núcleo **real** coordenando especialistas em
-**processos reais**: roteamento explicado, execução paralela, falha, timeout que mata o processo, circuit breaker,
-reinício e memória que detecta adulteração. Os especialistas são **determinísticos ou simulados**: nenhum modelo de
-linguagem é usado. Guia: [DEMO_GUIDE.md](DEMO_GUIDE.md) · Segurança da vitrine e hospedagem: [PUBLIC_DEMO.md](PUBLIC_DEMO.md).
+No API key, account or external dependency. The showcase shows the **real** core coordinating specialists in **real
+processes**: explained routing, parallel execution, failure, a timeout that kills the process, circuit breaker, restart
+and a memory that detects tampering. The specialists are **deterministic or simulated**: no language model is used.
+Guide: [DEMO_GUIDE.md](DEMO_GUIDE.md) (Portuguese) · Showcase security and hosting: [PUBLIC_DEMO.md](PUBLIC_DEMO.md) (Portuguese).
 
-![Vitrine do Maestro](docs/figures/vitrine.png)
+![Maestro showcase](docs/figures/vitrine.png)
 
-Comece por: [QUICKSTART](QUICKSTART.md) · [EVALUATION](EVALUATION.md) (protocolo de avaliação externa) · [ARCHITECTURE](ARCHITECTURE.md) · [INSTALL](INSTALL.md) ·
-[TROUBLESHOOTING](TROUBLESHOOTING.md) · [FAQ](FAQ.md) · [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md)
+Start with: [Quickstart](docs/en/QUICKSTART.md) · [Architecture](docs/en/ARCHITECTURE.md) · [Install](docs/en/INSTALL.md) ·
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Roadmap](docs/en/ROADMAP.md)
 
 ---
 
-## Sumário
+## Contents
 
-1. [O que o Maestro faz (e o que não faz)](#1-o-que-o-maestro-faz-e-o-que-não-faz)
-2. [Primeiros passos](#2-primeiros-passos)
-3. [Arquitetura](#3-arquitetura)
-4. [Estrutura do repositório](#4-estrutura-do-repositório)
-5. [Requisitos e compatibilidade](#5-requisitos-e-compatibilidade)
-6. [Instalação](#6-instalação)
-7. [Configuração](#7-configuração)
-8. [Uso](#8-uso)
-9. [Testes](#9-testes)
-10. [Benchmark: resultados medidos](#10-benchmark-resultados-medidos)
-11. [Limitações conhecidas](#11-limitações-conhecidas)
-12. [Segurança](#12-segurança)
-13. [Reportar bugs e contribuir](#13-reportar-bugs-e-contribuir)
+1. [What Maestro does (and does not do)](#1-what-maestro-does-and-does-not-do)
+2. [Getting started](#2-getting-started)
+3. [Architecture](#3-architecture)
+4. [Repository layout](#4-repository-layout)
+5. [Requirements and compatibility](#5-requirements-and-compatibility)
+6. [Installation](#6-installation)
+7. [Configuration](#7-configuration)
+8. [Usage](#8-usage)
+9. [Tests](#9-tests)
+10. [Benchmark: measured results](#10-benchmark-measured-results)
+11. [Known limitations](#11-known-limitations)
+12. [Security](#12-security)
+13. [Reporting bugs and contributing](#13-reporting-bugs-and-contributing)
 14. [Roadmap](#14-roadmap)
-15. [Documentação](#15-documentação)
-16. [Licença](#16-licença)
+15. [Documentation](#15-documentation)
+16. [License](#16-license)
 
 ---
 
-## 1. O que o Maestro faz (e o que não faz)
+## 1. What Maestro does (and does not do)
 
-Cada funcionalidade tem uma classificação explícita:
+Every capability has an explicit classification:
 
-| Funcionalidade | Estado | Onde |
+| Capability | Status | Where |
 |---|---|---|
-| Núcleo coordenador: descoberta de candidatos, roteamento, execução isolada, avaliação, nova tentativa | IMPLEMENTADO e testado | [`coordinator.py`](src/maestro/coordinator.py) |
-| Timeout, circuit breaker, orçamento (com custo observado e reserva atômica), limites de custo e latência por tarefa | IMPLEMENTADO e testado | [`resilience.py`](src/maestro/resilience.py), [`coordinator.py`](src/maestro/coordinator.py) |
-| **Isolamento de especialistas em processo**: timeout efetivo (terminate → kill), reinício com limite, heartbeat, mensagens JSON, limites de memória/CPU (POSIX) | IMPLEMENTADO e testado com processos reais | [`isolation.py`](src/maestro/isolation.py) |
-| **Núcleo seguro para várias threads** (mesma instância) | IMPLEMENTADO e testado (2–100 threads) | [`coordinator.py`](src/maestro/coordinator.py) |
-| Logs estruturados (JSON) com mascaramento de segredos; `status()` do núcleo | IMPLEMENTADO e testado | [`observability.py`](src/maestro/observability.py) |
-| CLI: `python -m maestro demo`, `doctor`, `scenario`, `serve`, `bench` | IMPLEMENTADO e testado | [`__main__.py`](src/maestro/__main__.py) |
-| **Vitrine interativa local**: 7 cenários reais, API HTTP protegida, interface web | IMPLEMENTADO e testado (API, segurança, Chromium desktop/celular); **não hospedada** | [`showcase.py`](src/maestro/showcase.py), [`server.py`](src/maestro/server.py), [PUBLIC_DEMO](PUBLIC_DEMO.md) |
-| Verificador de produção separado do gabarito (nova tentativa e aprendizado sem resposta correta conhecida) | IMPLEMENTADO e testado | [`coordinator.py`](src/maestro/coordinator.py) |
-| Roteamento adaptativo: Thompson sampling descontado, compartilhamento hierárquico, penalização de custo e latência | IMPLEMENTADO, testado e **validado experimentalmente** (simulação) | [`routing.py`](src/maestro/routing.py) |
-| Detecção de mudança de desempenho (Page-Hinkley escalado pela variância de cada especialista) | IMPLEMENTADO, testado e **validado experimentalmente** (simulação) | [`routing.py`](src/maestro/routing.py), [avaliação](benchmarks/results/DETECTOR.md) |
-| Estratégias de comparação: modelo único, regras fixas, cascata estilo FrugalGPT | IMPLEMENTADO e testado | [`routing.py`](src/maestro/routing.py), [`benchmark.py`](src/maestro/benchmark.py) |
-| Memória persistente SQLite: migração de schema, cadeia de hash contra adulteração, namespaces, backup, expiração, concorrência | IMPLEMENTADO e testado | [`memory.py`](src/maestro/memory.py) |
-| Portão de validação de políticas com rollback | IMPLEMENTADO e testado | [`policy.py`](src/maestro/policy.py) |
-| Ferramentas exatas reais (aritmética, ordenação, texto, lógica) com limites de entrada | IMPLEMENTADO e testado | [`specialists.py`](src/maestro/specialists.py) |
-| Adaptadores para APIs no formato OpenAI e Anthropic | PARCIAL: testados só contra um servidor local que imita os protocolos | [`adapters.py`](src/maestro/adapters.py) |
-| Base de conhecimento epistêmica (fato, hipótese, inferência) e teste intervencional de alarmes | EXPERIMENTAL: escopo mínimo | [`knowledge.py`](src/maestro/knowledge.py) |
-| Mascaramento de segredos em erros e logs; validação de configuração | IMPLEMENTADO e testado | [`redact.py`](src/maestro/redact.py), [`config.py`](src/maestro/config.py) |
-| Demonstração antiga no navegador (Pyodide, sem isolamento por processo) | EXPERIMENTAL: só local, não hospedada | [`site/`](site/), [`scripts/serve_site.py`](scripts/serve_site.py) |
-| Uso com modelos de IA reais | PLANEJADO; sem validação por falta de credenciais | [ROADMAP](ROADMAP.md) |
-| Decomposição de objetivos em subtarefas | PLANEJADO | [ROADMAP](ROADMAP.md) |
-| Grafos causais estruturais e inferência probabilística | PLANEJADO | [ROADMAP](ROADMAP.md) |
-| Comparação com RouteLLM e com o FrugalGPT original | PLANEJADO | [docs/TRABALHOS_RELACIONADOS.md](docs/TRABALHOS_RELACIONADOS.md) |
+| Coordinator core: candidate discovery, routing, isolated execution, evaluation, retry | IMPLEMENTED and tested | [`coordinator.py`](src/maestro/coordinator.py) |
+| Timeout, circuit breaker, budget (with observed cost and atomic reservation), per-task cost and latency limits | IMPLEMENTED and tested | [`resilience.py`](src/maestro/resilience.py), [`coordinator.py`](src/maestro/coordinator.py) |
+| **Process isolation for specialists**: effective timeout (terminate → kill), bounded restart, heartbeat, JSON messages, memory/CPU limits (POSIX) | IMPLEMENTED and tested with real processes | [`isolation.py`](src/maestro/isolation.py) |
+| **Thread-safe core** (same instance) | IMPLEMENTED and tested (2–100 threads) | [`coordinator.py`](src/maestro/coordinator.py) |
+| Structured (JSON) logs with secret masking; core `status()` | IMPLEMENTED and tested | [`observability.py`](src/maestro/observability.py) |
+| CLI: `python -m maestro demo`, `doctor`, `scenario`, `serve`, `bench` | IMPLEMENTED and tested | [`__main__.py`](src/maestro/__main__.py) |
+| **Local interactive showcase**: 7 real scenarios, protected HTTP API, web interface | IMPLEMENTED and tested (API, security, Chromium desktop/mobile); **not hosted** | [`showcase.py`](src/maestro/showcase.py), [`server.py`](src/maestro/server.py), [PUBLIC_DEMO](PUBLIC_DEMO.md) |
+| Production verifier separate from the answer key (retry and learning without a known correct answer) | IMPLEMENTED and tested | [`coordinator.py`](src/maestro/coordinator.py) |
+| Adaptive routing: discounted Thompson sampling, hierarchical sharing, cost and latency penalties | IMPLEMENTED, tested and **experimentally validated** (simulation) | [`routing.py`](src/maestro/routing.py) |
+| Performance change detection (Page-Hinkley scaled by each specialist's variance) | IMPLEMENTED, tested and **experimentally validated** (simulation) | [`routing.py`](src/maestro/routing.py), [evaluation](benchmarks/results/DETECTOR.md) |
+| Baseline strategies: single model, fixed rules, FrugalGPT-style cascade | IMPLEMENTED and tested | [`routing.py`](src/maestro/routing.py), [`benchmark.py`](src/maestro/benchmark.py) |
+| Persistent SQLite memory: schema migration, tamper-evident hash chain, namespaces, backup, expiry, concurrency | IMPLEMENTED and tested | [`memory.py`](src/maestro/memory.py) |
+| Policy validation gate with rollback | IMPLEMENTED and tested | [`policy.py`](src/maestro/policy.py) |
+| Real exact tools (arithmetic, sorting, text, logic) with input limits | IMPLEMENTED and tested | [`specialists.py`](src/maestro/specialists.py) |
+| Adapters for OpenAI-format and Anthropic APIs | PARTIAL: tested only against a local server that mimics the protocols | [`adapters.py`](src/maestro/adapters.py) |
+| Epistemic knowledge base (fact, hypothesis, inference) and interventional alarm test | EXPERIMENTAL: minimal scope | [`knowledge.py`](src/maestro/knowledge.py) |
+| Secret masking in errors and logs; configuration validation | IMPLEMENTED and tested | [`redact.py`](src/maestro/redact.py), [`config.py`](src/maestro/config.py) |
+| **MAVE — autonomous project validation**: architecture model (Python AST; textual reading for JS/TS/Go/Rust/Java/C#), dependency ecosystems, causal diagnosis as hypotheses, proportional and reversible fixes, explicit human approval, technical memory, dashboard | IMPLEMENTED and tested locally and in CI (no AI model involved) | [`platform/mave*.py`](src/maestro/platform/), [docs/en/MAVE.md](docs/en/MAVE.md) |
+| Bilingual platform interface (English / Brazilian Portuguese) | IMPLEMENTED and tested (Chromium; phone, tablet, desktop) | [`web/i18n.js`](src/maestro/web/i18n.js) |
+| Old in-browser demo (Pyodide, no process isolation) | EXPERIMENTAL: local only, not hosted | [`site/`](site/), [`scripts/serve_site.py`](scripts/serve_site.py) |
+| Use with real AI models | PLANNED; not validated for lack of credentials | [Roadmap](docs/en/ROADMAP.md) |
+| Breaking goals into subtasks (core library) | PLANNED | [Roadmap](docs/en/ROADMAP.md) |
+| Structural causal graphs and probabilistic inference | PLANNED | [Roadmap](docs/en/ROADMAP.md) |
+| Comparison with RouteLLM and with the original FrugalGPT | PLANNED | [docs/TRABALHOS_RELACIONADOS.md](docs/TRABALHOS_RELACIONADOS.md) (Portuguese) |
 
-**O Maestro não é um modelo de IA**, não interpreta linguagem natural e não é um serviço web hospedado. É uma biblioteca (com uma vitrine web local opcional) que você chama do seu código.
+**Maestro is not an AI model**, the core does not interpret natural language, and it is not a hosted web service. It is
+a library (with an optional local web showcase and a local multi-model platform) that you call from your code.
 
-## 2. Primeiros passos
+## 2. Getting started
 
-Linux/macOS. No Windows, veja a [seção 6](#6-instalação).
+Linux/macOS. On Windows, see [section 6](#6-installation).
 
 ```bash
 git clone https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-.git maestro
@@ -146,15 +157,17 @@ cd maestro
 python3 -m venv .venv && source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -e ".[dev]"
-python -m maestro doctor      # verifica o ambiente
-python -m maestro demo        # demonstração real: processos isolados, falhas reais, decisões do roteador
+python -m maestro doctor      # checks the environment
+python -m maestro demo        # real demo: isolated processes, real failures, router decisions
 python examples/quickstart.py
 pytest
 ```
 
-`python -m maestro demo` coloca quatro especialistas em processos isolados. Um deles é exato, outro é lento, outro **trava** (o timeout encerra o processo de verdade) e outro **morre** a cada 3 chamadas (é reiniciado automaticamente). A demonstração mostra as decisões do roteador, o estado de cada processo e a integridade da memória.
+`python -m maestro demo` puts four specialists in isolated processes. One is exact, one is slow, one **hangs** (the
+timeout really terminates the process) and one **dies** every 3 calls (it is restarted automatically). The demo shows
+the router's decisions, the state of each process and the integrity of the memory.
 
-Saída real de `python examples/quickstart.py` (Linux, Python 3.13):
+Real output of `python examples/quickstart.py` (Linux, Python 3.13; the labels come from the example and are in Portuguese):
 
 ```
 tarefas: 200  acurácia: 0.985  custo médio: 0.470
@@ -164,80 +177,94 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
   instavel  qualidade média=0.86 incerteza=0.110 utilidade esperada=0.853
 ```
 
-O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. Resultado esperado de `pytest` numa instalação limpa com `.[dev]` (Linux): `779 passed, 2 skipped`; os dois ignorados são os de navegador, que exigem `.[e2e]` e Chromium. Com Playwright e Chromium instalados: `782 passed, 1 skipped` (o restante é o teste Pyodide, que exige os arquivos do Pyodide). No Windows/macOS alguns testes específicos de POSIX também são ignorados. A maior parte da contagem são casos gerados dos testes de propriedade (550) e de fuzz (40), não testes escritos um a um.
+The example makes two specialists compete: an exact tool and a function that is wrong on purpose. The router learns to
+prefer the correct one, and the memory confirms its own integrity ("tarefas" = tasks, "acurácia" = accuracy, "custo
+médio" = mean cost). Measured `pytest` result on 2026-11-29 (Linux, Python 3.13, with Playwright and Chromium):
+`987 passed, 8 skipped`. Without Playwright, the browser tests are skipped; on Windows/macOS some POSIX-specific tests
+are skipped as well (in CI, Windows/Python 3.13: `945 passed, 15 skipped`, measured on PR #21). Part of the count are
+generated cases from the property-based and fuzz tests, not individually written tests.
 
-## 3. Arquitetura
+## 3. Architecture
 
 ```
              ┌──────────────────────────── Coordinator ─────────────────────────────┐
-  Task ────► │ 1. candidatos: domínio declarado, disponível, circuito fechado,      │
-             │    dentro de max_cost / max_latency                                   │
-             │ 2. Router.select(task, candidatos) ──► (escolhido, pontuações)        │
-             │ 3. Specialist.solve(task) com timeout  [exceção ≠ queda do núcleo]   │
-             │ 4. Evaluator (gabarito, mede)  ·  Verifier (produção, decide)         │
-             │ 5. Router.update(...)  →  aprendizado online                          │
-             │ 6. ExperienceStore (SQLite, cadeia de hash) + log de auditoria (JSONL)│
-             │ 7. falha técnica e ainda há tentativas e orçamento? volta ao passo 2  │
+  Task ────► │ 1. candidates: declared domain, available, circuit closed,           │
+             │    within max_cost / max_latency                                      │
+             │ 2. Router.select(task, candidates) ──► (chosen, scores)               │
+             │ 3. Specialist.solve(task) with timeout  [exception ≠ core crash]     │
+             │ 4. Evaluator (answer key, measures)  ·  Verifier (production, decides)│
+             │ 5. Router.update(...)  →  online learning                             │
+             │ 6. ExperienceStore (SQLite, hash chain) + audit log (JSONL)           │
+             │ 7. technical failure with attempts and budget left? back to step 2    │
              └───────────────────────────────────────────────────────────────┬──────┘
                                                                              ▼
                                                                           Outcome
-  PolicyGate: valida um novo estado do roteador num conjunto separado → promove ou rejeita (rollback)
+  PolicyGate: validates a new router state on a separate set → promote or reject (rollback)
 ```
 
-| Módulo | Responsabilidade | Entrada → Saída |
+| Module | Responsibility | Input → Output |
 |---|---|---|
 | [`types.py`](src/maestro/types.py) | `Task`, `Outcome`, `Decision`, `Evaluation` | — |
-| [`specialists.py`](src/maestro/specialists.py) | Interface `Specialist`; `ToolSpecialist` (real), `SimulatedSpecialist` (benchmark), `FunctionSpecialist` | `Task` → `SpecialistOutput` |
-| [`adapters.py`](src/maestro/adapters.py) | `LLMSpecialist` + backends HTTP (OpenAI-compatível, Anthropic), só com a biblioteca padrão | `Task` → prompt → resposta tipada |
-| [`routing.py`](src/maestro/routing.py) | `FixedRouter`, `RuleBasedRouter`, `AdaptiveRouter`, `CascadeRouter`, `PageHinkley` | candidatos → escolha + pontuações |
-| [`coordinator.py`](src/maestro/coordinator.py) | Núcleo: orquestra tudo acima | `Task` → `Outcome` |
-| [`evaluation.py`](src/maestro/evaluation.py) | Avaliador, métricas, IC 95%, teste de permutação, Holm | `Outcome`s → métricas |
-| [`memory.py`](src/maestro/memory.py) | `ExperienceStore`: episódios, eventos, snapshots, auditoria de políticas | — |
-| [`policy.py`](src/maestro/policy.py) | `PolicyGate` | roteador candidato → promover/rejeitar |
-| [`knowledge.py`](src/maestro/knowledge.py) | `KnowledgeBase` com estados epistêmicos | — |
-| [`resilience.py`](src/maestro/resilience.py) | `run_with_timeout` (thread; não interrompe), `CircuitBreaker` | — |
-| [`isolation.py`](src/maestro/isolation.py) | `IsolatedSpecialist`: especialista em processo próprio, timeout efetivo, reinício | `Task` → JSON → processo filho → JSON |
-| [`faults.py`](src/maestro/faults.py) | Especialistas com falhas **injetadas** (trava, morre, estoura memória) para testes e demo | — |
-| [`observability.py`](src/maestro/observability.py), [`__main__.py`](src/maestro/__main__.py) | Logs JSON; CLI `demo`/`doctor`/`bench` | — |
-| [`redact.py`](src/maestro/redact.py), [`config.py`](src/maestro/config.py) | Mascaramento de segredos; validação de configuração | — |
-| [`tasks.py`](src/maestro/tasks.py) | Gerador de tarefas com gabarito independente | — |
-| [`benchmark.py`](src/maestro/benchmark.py) | The Intelligence Routing Challenge (CLI `maestro-bench`) | sementes → `RESULTS.md`/JSON |
-| [`demo.py`](src/maestro/demo.py) | API JSON da demonstração local | — |
+| [`specialists.py`](src/maestro/specialists.py) | `Specialist` interface; `ToolSpecialist` (real), `SimulatedSpecialist` (benchmark), `FunctionSpecialist` | `Task` → `SpecialistOutput` |
+| [`adapters.py`](src/maestro/adapters.py) | `LLMSpecialist` + HTTP backends (OpenAI-compatible, Anthropic), standard library only | `Task` → prompt → typed answer |
+| [`routing.py`](src/maestro/routing.py) | `FixedRouter`, `RuleBasedRouter`, `AdaptiveRouter`, `CascadeRouter`, `PageHinkley` | candidates → choice + scores |
+| [`coordinator.py`](src/maestro/coordinator.py) | Core: orchestrates everything above | `Task` → `Outcome` |
+| [`evaluation.py`](src/maestro/evaluation.py) | Evaluator, metrics, 95% CI, permutation test, Holm correction | `Outcome`s → metrics |
+| [`memory.py`](src/maestro/memory.py) | `ExperienceStore`: episodes, events, snapshots, policy audit | — |
+| [`policy.py`](src/maestro/policy.py) | `PolicyGate` | candidate router → promote/reject |
+| [`knowledge.py`](src/maestro/knowledge.py) | `KnowledgeBase` with epistemic states | — |
+| [`resilience.py`](src/maestro/resilience.py) | `run_with_timeout` (thread; does not interrupt), `CircuitBreaker` | — |
+| [`isolation.py`](src/maestro/isolation.py) | `IsolatedSpecialist`: specialist in its own process, effective timeout, restart | `Task` → JSON → child process → JSON |
+| [`faults.py`](src/maestro/faults.py) | Specialists with **injected** faults (hang, die, exhaust memory) for tests and demo | — |
+| [`observability.py`](src/maestro/observability.py), [`__main__.py`](src/maestro/__main__.py) | JSON logs; `demo`/`doctor`/`bench` CLI | — |
+| [`redact.py`](src/maestro/redact.py), [`config.py`](src/maestro/config.py) | Secret masking; configuration validation | — |
+| [`tasks.py`](src/maestro/tasks.py) | Task generator with an independent answer key | — |
+| [`benchmark.py`](src/maestro/benchmark.py) | The Intelligence Routing Challenge (`maestro-bench` CLI) | seeds → `RESULTS.md`/JSON |
+| [`demo.py`](src/maestro/demo.py) | JSON API of the local demo | — |
+| [`platform/`](src/maestro/platform/) | Local multi-model platform (accounts, encrypted keys, orchestration modes, routing, plans, workflows, memory) and MAVE (`mave.py`, `mave_arch.py`, `mave_langs.py`, `mave_eco.py`, `mave_diag.py`) | HTTP API → JSON |
+| [`web/`](src/maestro/web/) | Platform and showcase interfaces; `i18n.js` holds the centralized English/Portuguese dictionary | — |
 
-Detalhes: [docs/ARQUITETURA.md](docs/ARQUITETURA.md). A matemática da seleção está em [docs/MODELOS_MATEMATICOS.md](docs/MODELOS_MATEMATICOS.md).
+Details: [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) and, in Portuguese, [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
+The mathematics of selection is in [docs/MODELOS_MATEMATICOS.md](docs/MODELOS_MATEMATICOS.md) (Portuguese).
 
-## 4. Estrutura do repositório
+**Supported languages for MAVE's architecture analysis:** Python (AST, with file:line evidence for each dependency);
+JavaScript, TypeScript, Go, Rust, Java and C# (textual, per-language patterns; imports with computed paths are reported
+as unresolved, never as confirmed dependencies). **Dependency ecosystems detected:** npm, pnpm, Yarn, pip, Poetry, uv,
+Maven, Gradle, Cargo, Go modules and NuGet (manifest/lockfile consistency checks that can be verified by reading files;
+version resolution and non-Python vulnerability audits require each ecosystem's own tools and are reported as "not verified").
+
+## 4. Repository layout
 
 ```
 .
-├── src/maestro/            # biblioteca (19 módulos, sem dependências de execução)
-├── tests/                  # 20 arquivos de teste pytest + conftest.py (categorias)
-│   └── e2e/                # teste de navegador (opcional)
-├── examples/quickstart.py  # primeiro contato, sem rede nem credenciais
-├── benchmarks/results/     # resultados versionados do benchmark (RESULTS.md, results.json, summary.json)
-├── docs/                   # documentação técnica (índice na seção 15)
-├── scripts/                # perf.py (desempenho), evaluate_detector.py, demonstração local
-├── site/                   # fonte da demonstração local (HTML/CSS/JS)
-├── public/                 # demonstração gerada por scripts/build_site.py (verificada na CI)
-├── .github/                # CI, modelos de issue e de PR
-├── pyproject.toml          # pacote, extras [dev] e [e2e], ruff, marcadores pytest
-├── .env.example            # nomes de variáveis (sem valores)
-├── .gitleaks.toml, .pre-commit-config.yaml   # varredura de segredos
+├── src/maestro/            # library (core without runtime dependencies) and platform/ (web platform and MAVE)
+├── tests/                  # 36 pytest test files + conftest.py (categories)
+│   └── e2e/                # browser test (optional)
+├── examples/quickstart.py  # first contact, no network or credentials
+├── benchmarks/results/     # versioned benchmark results (RESULTS.md, results.json, summary.json, MAVE_BENCH.md)
+├── docs/                   # technical documentation (Portuguese); docs/en/ (English); docs/GLOSSARY.md (bilingual)
+├── scripts/                # perf.py, evaluate_detector.py, bench_mave.py, mutation_check.py, local demo
+├── site/                   # source of the local demo (HTML/CSS/JS)
+├── public/                 # demo generated by scripts/build_site.py (verified in CI)
+├── .github/                # CI, issue and PR templates
+├── pyproject.toml          # package, [dev], [e2e] and [platform] extras, ruff, pytest markers
+├── .env.example            # variable names (no values)
+├── .gitleaks.toml, .pre-commit-config.yaml   # secret scanning
 ├── CHANGELOG.md, ROADMAP.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md
-└── vercel.json             # só a fonte dos cabeçalhos de segurança aplicados pelo servidor local
+└── vercel.json             # only the source of the security headers applied by the local server
 ```
 
-## 5. Requisitos e compatibilidade
+## 5. Requirements and compatibility
 
-* **Python 3.10, 3.11, 3.12 ou 3.13.**
-* **Nenhuma dependência de execução.** Só a biblioteca padrão, inclusive `sqlite3`.
-* **Desenvolvimento** (extra `dev`): `pytest`, `pytest-cov`, `ruff`. **Navegador** (extra `e2e`, opcional): `playwright`.
-* **Sistemas verificados pela CI** ([workflow](.github/workflows/ci.yml)):
-  * Linux (Ubuntu) com Python 3.10 a 3.13;
-  * Windows e macOS com Python 3.10 e 3.13.
-* Outras plataformas não são declaradas compatíveis.
+* **Python 3.10, 3.11, 3.12 or 3.13.**
+* **No runtime dependencies** for the core. Standard library only, including `sqlite3`. The platform adds `cryptography` (`[platform]` extra).
+* **Development** (`dev` extra): `pytest`, `pytest-cov`, `ruff`. **Browser** (`e2e` extra, optional): `playwright`.
+* **Systems verified by CI** ([workflow](.github/workflows/ci.yml)):
+  * Linux (Ubuntu) with Python 3.10 to 3.13;
+  * Windows and macOS with Python 3.10 and 3.13.
+* Other platforms are not declared compatible.
 
-## 6. Instalação
+## 6. Installation
 
 **Linux / macOS**
 
@@ -261,199 +288,233 @@ python -m pip install --upgrade pip
 pip install -e ".[dev]"
 ```
 
-Sem Git: *Code → Download ZIP* na página do repositório. Problemas comuns estão em [docs/SOLUCAO_DE_PROBLEMAS.md](docs/SOLUCAO_DE_PROBLEMAS.md). Guia completo: [docs/INSTALACAO.md](docs/INSTALACAO.md).
+Without Git: *Code → Download ZIP* on the repository page. Full guide: [docs/en/INSTALL.md](docs/en/INSTALL.md).
+Common problems (Portuguese): [docs/SOLUCAO_DE_PROBLEMAS.md](docs/SOLUCAO_DE_PROBLEMAS.md).
 
-## 7. Configuração
+## 7. Configuration
 
-**Nada precisa ser configurado** para rodar exemplos, testes e benchmark.
+**Nothing needs to be configured** to run the examples, tests and benchmark.
 
-Variáveis de ambiente só são necessárias para os adaptadores de LLM ou para fixar o banco de memória:
+Environment variables are only needed for the LLM adapters or to pin the memory database:
 
 ```bash
 cp .env.example .env      # Windows: copy .env.example .env
 ```
 
-| Variável | Uso |
+| Variable | Use |
 |---|---|
-| `MAESTRO_ENV` | `development` (padrão), `staging`, `production` |
-| `MAESTRO_DB_PATH` | caminho do SQLite (obrigatório fora de `development`) |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | só se usar esses provedores |
+| `MAESTRO_ENV` | `development` (default), `staging`, `production` |
+| `MAESTRO_DB_PATH` | SQLite path (required outside `development`) |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | only if you use these providers |
 
-O `.env` é ignorado pelo Git, e há um teste que garante isso. Para validar a configuração sem expor valores:
+`.env` is ignored by Git, and a test guarantees it. To validate the configuration without exposing values:
 
 ```python
 from maestro.config import load_config
 print(load_config().describe())
 ```
 
-Detalhes: [docs/CONFIGURACAO.md](docs/CONFIGURACAO.md).
+Details (Portuguese): [docs/CONFIGURACAO.md](docs/CONFIGURACAO.md).
 
-## 8. Uso
+## 8. Usage
 
-**Na sua aplicação.** Este é o código que o próprio `examples/quickstart.py` exercita:
+**In your application.** This is the code that `examples/quickstart.py` itself exercises:
 
 ```python
 from maestro import AdaptiveRouter, Coordinator, ExperienceStore, Task, ToolSpecialist
 
-with ExperienceStore("maestro.sqlite3", namespace="minha-app") as memoria:
-    nucleo = Coordinator([ToolSpecialist()], AdaptiveRouter(change_detection=True), memory=memoria,
-                         max_attempts=2, default_timeout=10, budget=100.0)
-    r = nucleo.run(Task("t1", "math.arith", "17 * 23", expected=391))
+with ExperienceStore("maestro.sqlite3", namespace="my-app") as memory:
+    core = Coordinator([ToolSpecialist()], AdaptiveRouter(change_detection=True), memory=memory,
+                       max_attempts=2, default_timeout=10, budget=100.0)
+    r = core.run(Task("t1", "math.arith", "17 * 23", expected=391))
     print(r.specialist, r.value, r.success, r.error_kind)   # exact_tools 391 True None
-    print(memoria.check_integrity())
+    print(memory.check_integrity())
 ```
 
-**Com um modelo de linguagem.** Por exemplo, um servidor local compatível com OpenAI, sem chave:
+**With a language model.** For example, a local OpenAI-compatible server, without a key:
 
 ```python
 from maestro.adapters import LLMSpecialist, OpenAICompatibleBackend
 llm = LLMSpecialist("local", ("math", "logic"),
-                    OpenAICompatibleBackend(model="seu-modelo", base_url="http://localhost:8080/v1", api_key_env=None))
+                    OpenAICompatibleBackend(model="your-model", base_url="http://localhost:8080/v1", api_key_env=None))
 ```
 
-> Esta integração está testada só contra um servidor fictício. Veja [docs/API.md](docs/API.md).
+> This integration is tested only against a fake server. See [docs/API.md](docs/API.md) (Portuguese).
 
 **Benchmark:**
 
 ```bash
-maestro-bench --seeds 10 --extras --out resultados   # experimento completo, ≈ 1 min
-maestro-bench --seeds 3 --scenarios drift            # um cenário
+maestro-bench --seeds 10 --extras --out results   # full experiment, ≈ 1 min
+maestro-bench --seeds 3 --scenarios drift         # a single scenario
 ```
 
-**Demonstração local no navegador** (opcional, precisa de internet para baixar o Pyodide do CDN):
+**MAVE analyzer benchmark** (synthetic projects with a fixed seed; time, CPU, memory, dashboard concurrency):
+
+```bash
+python scripts/bench_mave.py                      # writes benchmarks/results/MAVE_BENCH.md
+```
+
+**Local in-browser demo** (optional, needs internet to download Pyodide from the CDN):
 
 ```bash
 python scripts/build_site.py && python scripts/serve_site.py --port 8000   # http://127.0.0.1:8000/
 ```
 
-Mais em [docs/EXECUCAO.md](docs/EXECUCAO.md).
+More in [docs/EXECUCAO.md](docs/EXECUCAO.md) (Portuguese).
 
-## 9. Testes
+## 9. Tests
 
-| Categoria | Comando | O que verifica |
+| Category | Command | What it checks |
 |---|---|---|
-| Todos | `pytest` | resultado esperado: `157 passed, 1 skipped` (≈ 25 s) |
-| Isolamento | `pytest -m isolation` | processos reais: exceção, morte, laço infinito, travamento, SIGTERM ignorado, memória, reinício, canal quebrado, mensagem inválida, paralelismo |
-| Concorrência | `pytest -m concurrency` | 2/10/50/100 threads na mesma instância; orçamento sob disputa; snapshots durante operação; estresse |
-| Recuperação | `pytest -m recovery` | processo morto (SIGKILL) durante gravações; arquivo e página corrompidos; restauração de backup |
-| Experiência | `pytest -m ux` | `doctor`, `demo`, argumentos inválidos, logs JSON |
-| Unitários | `pytest -m unit` | módulos isolados |
-| Integração | `pytest -m integration` | núcleo + memória + políticas; adaptadores contra servidor HTTP local; exemplo do README |
-| Segurança | `pytest -m security` | limites de entrada, snapshots maliciosos, mascaramento de segredos, `.env` ignorado, entradas maliciosas |
-| Regressão | `pytest -m regression` | defeitos encontrados nas auditorias |
-| Desempenho | `pytest -m performance -s` | vazão do núcleo e da memória (limites folgados) |
-| Benchmark | `pytest -m benchmark` | reprodutibilidade e oráculo como limite superior |
-| Navegador | `pytest -m e2e` | opcional; requer Playwright e Pyodide local |
-| Cobertura | `pytest --cov=maestro` | 90% medidos na CI |
-| Estático | `ruff check src tests scripts examples` | — |
+| All | `pytest` | measured on 2026-11-29: `987 passed, 8 skipped` (≈ 3.5 min, Linux, with Chromium) |
+| Isolation | `pytest -m isolation` | real processes: exception, death, infinite loop, hang, ignored SIGTERM, memory, restart, broken pipe, invalid message, parallelism |
+| Concurrency | `pytest -m concurrency` | 2/10/50/100 threads on the same instance; contended budget; snapshots during operation; stress |
+| Recovery | `pytest -m recovery` | process killed (SIGKILL) during writes; corrupted file and page; backup restore |
+| Experience | `pytest -m ux` | `doctor`, `demo`, invalid arguments, JSON logs |
+| Unit | `pytest -m unit` | isolated modules |
+| Integration | `pytest -m integration` | core + memory + policies; adapters against a local HTTP server; README example |
+| Security | `pytest -m security` | input limits, malicious snapshots, secret masking, ignored `.env`, malicious inputs |
+| Regression | `pytest -m regression` | defects found in the audits |
+| Performance | `pytest -m performance -s` | core and memory throughput (loose thresholds) |
+| Benchmark | `pytest -m benchmark` | reproducibility and the oracle as an upper bound |
+| Browser | `pytest -m e2e` | optional; requires Playwright (and local Pyodide for the old demo); includes the English/Portuguese interface tests |
+| Mutation | `python scripts/mutation_check.py` | critical controls: 34/34 mutants detected (2026-11-29) |
+| Coverage | `pytest --cov=maestro` | CI requires ≥ 80%; 83% measured (Windows, Python 3.13, 2026-11-29) |
+| Static | `ruff check src tests scripts examples` | — |
 
-O que é **real**, **simulado** e **mock** em cada categoria, com pré-requisitos, procedimento e critério de aprovação: [docs/TESTES.md](docs/TESTES.md).
+What is **real**, **simulated** and **mocked** in each category, with prerequisites, procedure and pass criteria
+(Portuguese): [docs/TESTES.md](docs/TESTES.md).
 
-## 10. Benchmark: resultados medidos
+## 10. Benchmark: measured results
 
 *The Intelligence Routing Challenge*:
 
-* 11 cenários, 6 estratégias, 10 sementes;
-* intervalo de confiança de 95%;
-* teste de permutação pareado com correção de Holm.
+* 11 scenarios, 6 strategies, 10 seeds;
+* 95% confidence interval;
+* paired permutation test with Holm correction.
 
-**Especialistas simulados.** Utilidade por tarefa = `acerto − 0,05·custo − 0,1·latência`. Tabelas completas: [benchmarks/results/RESULTS.md](benchmarks/results/RESULTS.md). Metodologia: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+**Simulated specialists.** Utility per task = `correct − 0.05·cost − 0.1·latency`. Full tables:
+[benchmarks/results/RESULTS.md](benchmarks/results/RESULTS.md). Methodology (Portuguese): [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
-| Cenário | A. modelo único | B. regras fixas | C. adaptativo | C+ com detecção | Cascata | Oráculo |
+| Scenario | A. single model | B. fixed rules | C. adaptive | C+ with detection | Cascade | Oracle |
 |---|---|---|---|---|---|---|
-| estável | 0,569 | **0,894** | 0,891 | 0,891 | 0,867 | 0,894 |
-| degradação abrupta | 0,559 | 0,718 | 0,766 | 0,781 | **0,788** | 0,803 |
-| degradação gradual | 0,567 | 0,765 | 0,790 | 0,802 | **0,805** | 0,817 |
-| queda e recuperação | 0,564 | 0,803 | 0,802 | 0,812 | **0,824** | 0,849 |
-| falhas técnicas 10% | 0,538 | **0,853** | 0,840 | 0,841 | 0,816 | 0,853 |
-| orçamento limitado | 0,139 | **0,698** | 0,676 | 0,676 | 0,444 | 0,698 |
-| feedback ruidoso | 0,565 | 0,722 | 0,761 | 0,766 | **0,789** | 0,810 |
+| stable | 0.569 | **0.894** | 0.891 | 0.891 | 0.867 | 0.894 |
+| abrupt degradation | 0.559 | 0.718 | 0.766 | 0.781 | **0.788** | 0.803 |
+| gradual degradation | 0.567 | 0.765 | 0.790 | 0.802 | **0.805** | 0.817 |
+| drop and recovery | 0.564 | 0.803 | 0.802 | 0.812 | **0.824** | 0.849 |
+| 10% technical failures | 0.538 | **0.853** | 0.840 | 0.841 | 0.816 | 0.853 |
+| limited budget | 0.139 | **0.698** | 0.676 | 0.676 | 0.444 | 0.698 |
+| noisy feedback | 0.565 | 0.722 | 0.761 | 0.766 | **0.789** | 0.810 |
 
-O que os dados sustentam, sempre no ambiente simulado:
+What the data supports, always in the simulated environment:
 
-* **C+ supera as regras fixas quando o desempenho dos especialistas muda.** Diferenças significativas (p ajustado ≈ 0,02): degradação abrupta +0,064, gradual +0,038, feedback ruidoso +0,044. Na queda seguida de recuperação a vantagem (+0,008) **não é significativa** desde a v0.3. O detector ficou mais cauteloso com especialistas ruidosos: os alarmes falsos caíram de até 10,9 para no máximo 0,29 por 1000 observações. Esta é uma troca documentada em [DETECTOR.md](benchmarks/results/DETECTOR.md).
-* Ele **perde levemente** em ambiente estável, com falhas técnicas e com orçamento restrito. As regras partem do melhor mapeamento verdadeiro.
-* **A cascata com verificador empata ou supera o C+** nos cenários de mudança, mas perde nos demais.
-* Reaquecer o roteador a partir da memória rende **+0,041** de utilidade (p = 0,002).
-* **Não há vantagem geral demonstrada.** Também não há comparação com RouteLLM ou com o FrugalGPT original.
+* **C+ beats the fixed rules when the specialists' performance changes.** Significant differences (adjusted p ≈ 0.02):
+  abrupt degradation +0.064, gradual +0.038, noisy feedback +0.044. In drop-then-recovery the advantage (+0.008) **is
+  not significant** since v0.3. The detector became more cautious with noisy specialists: false alarms fell from up to
+  10.9 to at most 0.29 per 1000 observations. This is a documented trade-off in [DETECTOR.md](benchmarks/results/DETECTOR.md).
+* It **loses slightly** in the stable environment, with technical failures and with a restricted budget. The rules
+  start from the true best mapping.
+* **The cascade with a verifier ties or beats C+** in the change scenarios, but loses in the others.
+* Warm-starting the router from memory yields **+0.041** utility (p = 0.002).
+* **No general advantage has been demonstrated.** There is also no comparison with RouteLLM or the original FrugalGPT.
 
-Para reproduzir, rode `maestro-bench --seeds 10 --extras --out /tmp/r`. As métricas devem coincidir com as versionadas, exceto `routing_overhead_us`, que é tempo de relógio real.
+To reproduce, run `maestro-bench --seeds 10 --extras --out /tmp/r`. The metrics must match the versioned ones, except
+`routing_overhead_us`, which is real wall-clock time.
 
-## 11. Limitações conhecidas
+**MAVE analyzers** ([benchmarks/results/MAVE_BENCH.md](benchmarks/results/MAVE_BENCH.md), synthetic projects, median of
+3, 4 CPUs, Python 3.13): the Python architecture model handles 3000 files in 0.82 s with a 15.7 MiB peak (it was 2.23 s
+and 172.9 MiB before the optimization, with an identical result).
 
-* **Especialistas simulados.** O benchmark mede algoritmos de roteamento, não a qualidade de modelos de IA.
-* **Adaptadores de LLM não validados** com provedores reais.
-* **Gabarito no benchmark.** O roteador aprende com uma avaliação que conhece a resposta. Em produção, use `learn_from="verifier"`; o cenário `noisy_feedback` mede esse caso com um verificador 90% preciso.
-* **Timeout efetivo só com `IsolatedSpecialist`.** Especialistas comuns rodam no processo do núcleo; o timeout por thread não os interrompe. O isolamento custa ~90 µs por chamada (medido) e exige entradas e saídas serializáveis em JSON.
-* **Limites de memória e CPU** do isolamento só funcionam no Linux/POSIX; no Windows são ignorados (com evento registrado).
-* **Windows/macOS (spawn):** scripts que criam `IsolatedSpecialist` precisam do bloco `if __name__ == "__main__":`.
-* **Threads e desempenho:** o núcleo é seguro para várias threads, mas com especialistas Python puros (CPU) a vazão com 8 threads (≈6 000 tarefas/s) é menor que com 1 (≈25 000), por causa do GIL. Threads ajudam quando os especialistas esperam (rede, processo isolado).
-* **Durabilidade da memória:** com o padrão `durable=False`, uma queda do processo não perde dados, mas uma queda de energia ou do sistema operacional pode perder as últimas transações (nunca corromper). Use `ExperienceStore(..., durable=True)` para gravação síncrona completa.
-* **Detector Page-Hinkley:** 0,16 alarme falso por 1000 observações com p = 0,95, mas 4,9/1000 com p = 0,80.
-* **Escala pequena:** 4 especialistas e 6 categorias no benchmark.
-* **Sem licença** ainda (seção 16).
+## 11. Known limitations
 
-Lista completa: [docs/HIPOTESES.md](docs/HIPOTESES.md) e [docs/AUDITORIA.md](docs/AUDITORIA.md).
+* **Simulated specialists.** The benchmark measures routing algorithms, not the quality of AI models.
+* **LLM adapters not validated** with real providers. As of 2026-11-29, no provider credential is configured in the
+  repository's CI secrets, so no real call has been made.
+* **Answer key in the benchmark.** The router learns from an evaluation that knows the answer. In production, use
+  `learn_from="verifier"`; the `noisy_feedback` scenario measures this case with a 90%-accurate verifier.
+* **Effective timeout only with `IsolatedSpecialist`.** Regular specialists run in the core's process; the per-thread
+  timeout does not interrupt them. Isolation costs ~90 µs per call (measured) and requires JSON-serializable inputs and outputs.
+* **Memory and CPU limits** of the isolation only work on Linux/POSIX; on Windows they are ignored (with a logged event).
+* **Windows/macOS (spawn):** scripts that create an `IsolatedSpecialist` need the `if __name__ == "__main__":` guard.
+* **Threads and performance:** the core is thread-safe, but with pure-Python (CPU-bound) specialists the throughput
+  with 8 threads (≈6,000 tasks/s) is lower than with 1 (≈25,000), because of the GIL. Threads help when specialists
+  wait (network, isolated process).
+* **Memory durability:** with the default `durable=False`, a process crash loses no data, but a power or operating
+  system failure may lose the last transactions (never corrupt them). Use `ExperienceStore(..., durable=True)` for
+  fully synchronous writes.
+* **Page-Hinkley detector:** 0.16 false alarms per 1000 observations with p = 0.95, but 4.9/1000 with p = 0.80.
+* **Small scale:** 4 specialists and 6 categories in the benchmark.
+* **MAVE:** non-Python analyzers are textual (no AST); automatic fixes only through deterministic tools (ruff) — logic
+  bugs are diagnosed as hypotheses, not fixed; an approval covers up to 50 files per proposal.
+* **Interface languages:** English and Brazilian Portuguese. Free-form text produced by the engine that is not in the
+  dictionary (for example, a tool's raw output) is shown as produced. Tested only in Chromium; no real screen reader
+  (NVDA/VoiceOver), Firefox or Safari testing yet.
+* **Documentation:** the main entry points are in English (see [docs/en/README.md](docs/en/README.md) for the exact
+  list); the remaining technical documents are in Portuguese only.
+* **No license** yet (section 16).
 
-## 12. Segurança
+Full list (Portuguese): [docs/HIPOTESES.md](docs/HIPOTESES.md) and [docs/AUDITORIA.md](docs/AUDITORIA.md).
 
-* Nenhuma credencial no repositório. A [auditoria](docs/AUDITORIA_SEGURANCA.md) cobriu todo o histórico com Gitleaks, TruffleHog sem verificação ativa, detect-secrets e varredura própria. A CI repete o Gitleaks a cada push.
-* Segredos só por variáveis de ambiente; erros persistidos e logs passam por mascaramento automático ([redact.py](src/maestro/redact.py)).
-* Comunicação com processos isolados em **JSON, nunca pickle**: um especialista comprometido não consegue executar código no núcleo pela desserialização.
-* Pré-commit opcional: `pip install pre-commit && pre-commit install`.
-* **Vulnerabilidades:** relate em privado via *Security → Report a vulnerability*, nunca em issue pública. Política: [SECURITY.md](SECURITY.md).
+## 12. Security
 
-## 13. Reportar bugs e contribuir
+* No credentials in the repository. The [audit](docs/AUDITORIA_SEGURANCA.md) covered the whole history with Gitleaks,
+  TruffleHog without active verification, detect-secrets and a custom scan. CI repeats Gitleaks on every push.
+* Secrets only through environment variables; persisted errors and logs go through automatic masking ([redact.py](src/maestro/redact.py)).
+* Communication with isolated processes uses **JSON, never pickle**: a compromised specialist cannot execute code in
+  the core through deserialization.
+* MAVE never writes to remote repositories, never deploys, never edits tests to make them pass, and applies a fix
+  outside the configured limit only after an explicit human approval restricted to the proposal's files.
+* Optional pre-commit: `pip install pre-commit && pre-commit install`.
+* **Vulnerabilities:** report privately via *Security → Report a vulnerability*, never in a public issue. Policy: [SECURITY.md](SECURITY.md).
 
-* **Bug:** abra uma *issue* com o modelo "Relatar bug". Informe comandos exatos, a saída, o sistema operacional, a versão do Python e o commit. Remova segredos da saída.
-* **Proposta:** use o modelo "Propor funcionalidade", com critério objetivo de aceitação.
-* **Pull Request:** siga [CONTRIBUTING.md](CONTRIBUTING.md) e o modelo de PR. Nada é incorporado sem revisão humana e CI verde. **Enquanto não houver licença, PRs de código não podem ser incorporados.**
-* Conduta: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+## 13. Reporting bugs and contributing
+
+* **Bug:** open an *issue* with the "Bug report" template. Include the exact commands, the output, the operating
+  system, the Python version and the commit. Remove secrets from the output.
+* **Proposal:** use the "Feature request" template, with an objective acceptance criterion.
+* **Pull Request:** follow [CONTRIBUTING.md](CONTRIBUTING.md) and the PR template. Nothing is merged without human
+  review and green CI. **While there is no license, code PRs cannot be merged.**
+* Issues and PRs may be written in English or Portuguese.
+* Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## 14. Roadmap
 
-Próximos passos ([ROADMAP.md](ROADMAP.md)):
+Next steps ([docs/en/ROADMAP.md](docs/en/ROADMAP.md)):
 
-1. Validar os adaptadores com modelos reais e um conjunto público de tarefas.
-2. Comparar com RouteLLM.
-3. Pool de processos isolados por especialista e modo assíncrono.
-4. Decompor tarefas compostas.
-5. Recuperar a sensibilidade do detector em cenários de recuperação sem voltar a gerar alarmes falsos.
-6. Integrar um verificador ao roteador adaptativo.
-7. Reutilizar a arquitetura numa segunda aplicação.
+1. Validate the adapters with real models and a public task set.
+2. Compare with RouteLLM.
+3. A pool of isolated processes per specialist and an asynchronous mode.
+4. Break down composite tasks.
+5. Recover the detector's sensitivity in recovery scenarios without bringing back false alarms.
+6. Integrate a verifier into the adaptive router.
+7. Reuse the architecture in a second application.
 
-Histórico de versões: [CHANGELOG.md](CHANGELOG.md).
+Version history (Portuguese): [CHANGELOG.md](CHANGELOG.md).
 
-## 15. Documentação
+## 15. Documentation
 
-| Documento | Conteúdo |
-|---|---|
-| [docs/INSTALACAO.md](docs/INSTALACAO.md) | instalação por sistema operacional |
-| [docs/CONFIGURACAO.md](docs/CONFIGURACAO.md) | variáveis de ambiente e credenciais |
-| [docs/EXECUCAO.md](docs/EXECUCAO.md) | biblioteca, benchmark, demonstração local |
-| [docs/API.md](docs/API.md) | API pública e exemplos com LLM |
-| [docs/TESTES.md](docs/TESTES.md) | categorias de teste, critérios, real × simulado × mock |
-| [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | componentes, contratos, decisões de projeto |
-| [docs/MODELOS_MATEMATICOS.md](docs/MODELOS_MATEMATICOS.md) | seleção, desconto, detecção de mudança, estatística |
-| [docs/BENCHMARK.md](docs/BENCHMARK.md) | metodologia e limitações do experimento |
-| [docs/HIPOTESES.md](docs/HIPOTESES.md) | o que foi sustentado, refutado ou está em aberto |
-| [docs/TRABALHOS_RELACIONADOS.md](docs/TRABALHOS_RELACIONADOS.md) | literatura e onde pode estar a contribuição |
-| [docs/AUDITORIA.md](docs/AUDITORIA.md) | auditoria técnica e defeitos corrigidos |
-| [docs/AUDITORIA_SEGURANCA.md](docs/AUDITORIA_SEGURANCA.md) | auditoria de credenciais |
-| [docs/AUDITORIA_ENGENHARIA.md](docs/AUDITORIA_ENGENHARIA.md) | auditoria de engenharia (P0–P4) e dívidas técnicas |
-| [docs/PRIVACIDADE.md](docs/PRIVACIDADE.md) | metadados pessoais no histórico |
-| [docs/SOLUCAO_DE_PROBLEMAS.md](docs/SOLUCAO_DE_PROBLEMAS.md) | erros comuns |
-| [docs/FAQ.md](docs/FAQ.md) | perguntas frequentes |
-| [docs/DOCUMENTO_MESTRE.md](docs/DOCUMENTO_MESTRE.md) | visão e diretrizes originais |
-| [docs/IMPLANTACAO.md](docs/IMPLANTACAO.md) | arquitetura da demonstração antiga em Pyodide (não hospedada) |
-| [PUBLIC_DEMO.md](PUBLIC_DEMO.md) | segurança da vitrine e opções de hospedagem |
-| [DEMO_GUIDE.md](DEMO_GUIDE.md) | os 7 cenários e o que é real ou controlado |
-| [benchmarks/results/WEB_LOAD.md](benchmarks/results/WEB_LOAD.md) | carga medida na API da vitrine |
+| Document | Content | Language |
+|---|---|---|
+| [docs/en/README.md](docs/en/README.md) | index of the English documentation and translation status | English |
+| [docs/en/INSTALL.md](docs/en/INSTALL.md) · [docs/en/FIRST_USE.md](docs/en/FIRST_USE.md) | installation, first use of the platform | English |
+| [docs/en/ARCHITECTURE.md](docs/en/ARCHITECTURE.md) · [docs/en/PLATFORM.md](docs/en/PLATFORM.md) | core architecture; platform architecture, API and security | English |
+| [docs/en/MAVE.md](docs/en/MAVE.md) | autonomous validation: capabilities, states, audits, benchmarks, limits | English |
+| [docs/en/PROVIDERS.md](docs/en/PROVIDERS.md) | AI providers, protocols, validation status | English |
+| [docs/en/LICENSING.md](docs/en/LICENSING.md) | license options and recommendation (decision pending) | English |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | bilingual terminology | English / Portuguese |
+| [docs/INSTALACAO.md](docs/INSTALACAO.md) · [docs/CONFIGURACAO.md](docs/CONFIGURACAO.md) · [docs/EXECUCAO.md](docs/EXECUCAO.md) | detailed installation, configuration, execution | Portuguese |
+| [docs/API.md](docs/API.md) · [docs/TESTES.md](docs/TESTES.md) · [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | public API, test categories, detailed architecture | Portuguese |
+| [docs/MODELOS_MATEMATICOS.md](docs/MODELOS_MATEMATICOS.md) · [docs/BENCHMARK.md](docs/BENCHMARK.md) · [docs/HIPOTESES.md](docs/HIPOTESES.md) | mathematics, benchmark methodology, hypotheses | Portuguese |
+| [docs/AUDITORIA.md](docs/AUDITORIA.md) · [docs/AUDITORIA_SEGURANCA.md](docs/AUDITORIA_SEGURANCA.md) · [docs/AUDITORIA_ENGENHARIA.md](docs/AUDITORIA_ENGENHARIA.md) | technical, credential and engineering audits | Portuguese |
+| [docs/pt-BR/README.md](docs/pt-BR/README.md) | index of the full Portuguese documentation | Portuguese |
 
-## 16. Licença
+## 16. License
 
-**Ainda não definida.** O código está visível, mas, juridicamente, **todos os direitos estão reservados** ao autor até a escolha da licença. As alternativas (MIT, Apache-2.0, GPL, AGPL, proprietária) e suas consequências estão em [docs/LICENCA.md](docs/LICENCA.md).
+**Not defined yet.** The code is visible but, legally, **all rights are reserved** by the author until a license is
+chosen. The alternatives (MIT, Apache-2.0, GPL, AGPL, proprietary) and their consequences:
+[docs/en/LICENSING.md](docs/en/LICENSING.md) (English) · [docs/LICENCA.md](docs/LICENCA.md) (Portuguese).
 
 ---
 
-Maestro é uma das primeiras demonstrações públicas da **TAKIMISHI**, que mantém outros projetos de pesquisa e desenvolvimento não descritos aqui.
+Maestro is one of the first public demonstrations of **TAKIMISHI**, which maintains other research and development
+projects not described here.

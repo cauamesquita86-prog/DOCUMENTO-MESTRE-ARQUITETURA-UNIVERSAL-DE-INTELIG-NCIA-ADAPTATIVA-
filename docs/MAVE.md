@@ -1,5 +1,7 @@
 # MAVE — Motor de Validação Autônoma do MAESTRO
 
+**Idioma:** [English](en/MAVE.md) · Português (Brasil)
+
 Você escolhe um projeto, escreve o que quer validar e o MAVE faz o resto: descobre a arquitetura, planeja, executa,
 verifica de forma independente, corrige o que você autorizou, repete os testes e entrega um relatório com evidências.
 Interface: **Validação** (celular ou computador). Linha de comando: `python scripts/mave_run.py`.
@@ -10,7 +12,7 @@ Interface: **Validação** (celular ou computador). Linha de comando: `python sc
 |---|---|---|
 | **Modelo arquitetural** (`mave_arch.py`) | grafo de imports Python a partir do AST; cada dependência guarda `arquivo:linha`; distingue import tardio (dentro de função) de import na carga; ciclos (Tarjan), dependentes diretos/transitivos, testes que exercitam cada módulo, dependências externas, pontos de entrada, risco de alteração | só Python e só importações estáticas; chamadas e importações dinâmicas não são vistas |
 | **Diagnóstico causal** (`mave_diag.py`) | extrai falhas da saída **completa**; agrupa falhas com a mesma assinatura como causa comum provável; liga ao componente pelo modelo; cada problema tem evidência, alternativas, confiança, riscos de correção e como comprovar | tudo nasce **HIPÓTESE**; sem mensagem explicativa → **INCONCLUSIVO**; heurístico, sem IA |
-| **Plano explicado** | requisito, nível de prova, critério de aceitação, dependências, autorizações e risco por passo; **incerteza declarada** quando o objetivo não é reconhecido | interpretação ainda por vocabulário |
+| **Plano explicado** | requisito, nível de prova, critério de aceitação, dependências, autorizações e risco por passo; **incerteza declarada** quando o objetivo não é reconhecido | interpretação ainda por vocabulário (português e inglês) |
 | **Correção proporcional e reversível** | alvo = só arquivos apontados, **menos** testes, **menos** arquivos já alterados por terceiros, **menos** arquivos que nenhum teste exercita; acima de `max_fix_files` vira **proposta AGUARDANDO AUTORIZAÇÃO** com análise de impacto; depois da correção: reverificação + regressão; regressão falhou → **reverte só os arquivos da correção** | correções só por ferramenta determinística; falhas de lógica são diagnosticadas, não corrigidas |
 | **Verificação independente da correção** | `verify_fix` compara antes × depois × regressão: APROVADA · PARCIALMENTE VALIDADA · REPROVADA → REVERTIDA · INCONCLUSIVA · AGUARDANDO AUTORIZAÇÃO · NÃO EXECUTADA | — |
 | **Lint conforme o projeto** | com configuração do projeto, as regras dele; **sem** configuração, só regras de erro real (`E9,F63,F7,F82`), não estilo | — |
@@ -26,6 +28,7 @@ Interface: **Validação** (celular ou computador). Linha de comando: `python sc
 | **Painel** (`GET /api/mave/overview`, seção "Painel") | por projeto: última execução, versão e resultados; totais de verificações, hipóteses e correções; **propostas aguardando decisão**; decisões tomadas; alertas (execução que falhou, relatório reprovado na verificação independente, verificação reprovada, conexão de provedor com problema); integrações, separando endereço oficial de endereço próprio (simulador **não** conta como real) | só agrega o que está registrado; não estima nada |
 | **Aprovar / rejeitar proposta** (`POST /api/mave/runs/<id>/fixes/<n>/decide`) | ação explícita, com confirmação: **aprovar** inicia uma nova execução em que a correção só pode tocar **os arquivos da proposta** (o que a ferramenta mexer fora deles é desfeito), com reverificação, regressão e reversão seletiva; **rejeitar** não altera nada e grava "estratégia rejeitada — decisão humana" na memória. Cada proposta é decidida **uma vez**; outra conta não decide propostas alheias; tudo vai para a auditoria | aprovação vale para a lista de arquivos da proposta (até 50) |
 | **Acessibilidade** | axe-core 4.10 (WCAG 2 A/AA) sem violações em login, aplicativo vazio e painel + relatório preenchidos, no desktop e no celular; corrigido: saídas longas com rolagem não recebiam foco pelo teclado (`scrollable-region-focusable`); aprovação testada **pelo teclado** em 390, 820 e 1440 px | leitor de tela real (NVDA/VoiceOver) não foi testado; Firefox e Safari não foram testados |
+| **Interface bilíngue** (`web/i18n.js`) | todo rótulo, mensagem, diálogo, estado e título de verificação gerado pelo motor que aparece na interface existe em inglês e em português do Brasil; dados guardados e valores da API não mudam | texto livre fora do dicionário (ex.: saída bruta de ferramenta) aparece como foi produzido |
 
 **Benchmark reproduzível** (`python scripts/bench_mave.py`, projetos sintéticos com semente fixa; resultado em
 [`benchmarks/results/MAVE_BENCH.md`](../benchmarks/results/MAVE_BENCH.md)). Gargalo encontrado e corrigido no modelo
@@ -78,7 +81,8 @@ existir, entra no mesmo fluxo já validado: alvo proporcional → diff → regre
    bitbucket.org; privado → credencial `GIT_TOKEN` do projeto) ou `local:<pasta>` (só pastas liberadas pelo
    administrador em `MAESTRO_MAVE_LOCAL_ROOTS`). Autorizações por projeto: **executar código**, **corrigir**,
    **internet**, **orçamento** (US$ 0–20) para testes pagos.
-2. **Objetivo** em linguagem natural ("validar tudo", "testes e segurança", "provedores reais"…) → áreas:
+2. **Objetivo** em linguagem natural ("validar tudo", "testes e segurança", "provedores reais"…, em português ou
+   inglês) → áreas:
    estrutura, testes, qualidade, segurança, dependências, desempenho, API/web, provedores.
 3. **Descoberta** (só leitura): linguagens, frameworks, bancos, testes e executor, rotas, variáveis de ambiente usadas,
    CI, Docker, `maestro-validate.json` (opcional: `start`, `health`, `routes` para testar o serviço).
@@ -127,5 +131,7 @@ operações de mercado e não envia ordens.
   diagnosticadas com evidência, não corrigidas automaticamente.
 * Serviço web de projeto externo só é testado se declarado em `maestro-validate.json`; integração real de projeto
   externo também precisa ser declarada.
-* Dependências do projeto precisam estar instaladas no ambiente (o MAVE ainda não cria ambiente virtual próprio).
+* Dependências do projeto: com a permissão **instalar dependências**, o MAVE as instala num ambiente virtual isolado
+  (Python: `requirements.txt`/`pyproject`); sem ela, precisam estar instaladas no ambiente. Outros ecossistemas são
+  detectados e verificados por leitura (MAVE 2.1), não instalados.
 * Não envia correções ao repositório (PR) — exigiria token com escrita; fica como diff no relatório.

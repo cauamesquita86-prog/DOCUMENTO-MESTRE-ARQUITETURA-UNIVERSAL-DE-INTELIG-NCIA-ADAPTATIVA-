@@ -32,6 +32,7 @@ RATE = {"auth": (10, 60.0), "api": (600, 60.0), "run": (30, 60.0)}  # a interfac
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 STATIC = {"/": ("platform.html", "text/html; charset=utf-8"),
           "/static/platform.js": ("platform.js", "text/javascript; charset=utf-8"),
+          "/static/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
           "/static/app.css": ("app.css", "text/css; charset=utf-8")}
 COOKIE = "maestro_auth"
 

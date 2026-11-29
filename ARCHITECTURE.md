@@ -1,5 +1,7 @@
 # Arquitetura
 
+**Idioma:** [English](docs/en/ARCHITECTURE.md) · Português (Brasil)
+
 Visão para quem chega agora. Contratos, decisões e alternativas descartadas: [docs/ARQUITETURA.md](docs/ARQUITETURA.md);
 matemática do roteamento e da detecção de mudança: [docs/MODELOS_MATEMATICOS.md](docs/MODELOS_MATEMATICOS.md).
 
@@ -26,6 +28,8 @@ flowchart LR
 | Política | `policy.py` | nova política só substitui a estável após teste estatístico |
 | Observabilidade | `observability.py`, `redact.py` | logs JSON com mascaramento de segredos |
 | Vitrine | `showcase.py`, `server.py`, `web/` | 7 cenários reais, API HTTP local protegida, interface web |
+| Plataforma | `platform/` | contas, chaves cifradas (BYOK), modos de orquestração, roteamento, planos, workflows, memória, MAVE |
+| Idiomas da interface | `web/i18n.js` | dicionário central inglês/português da interface da plataforma (só apresentação) |
 
 ## A vitrine
 
