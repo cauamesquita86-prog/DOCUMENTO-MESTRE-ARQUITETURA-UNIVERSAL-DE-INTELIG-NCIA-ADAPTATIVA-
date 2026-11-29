@@ -15,7 +15,7 @@
     <nav aria-label="Seções" id="nav" hidden>
       <a href="#painel">Painel</a><a href="#conexoes">Conexões</a><a href="#modelos">Modelos</a>
       <a href="#orquestrador">Orquestrador</a><a href="#equipes">Equipes</a><a href="#planos">Planos</a><a href="#workflows">Workflows</a><a href="#memoria">Memória</a><a href="#consumo">Consumo</a>
-      <a href="#historico">Histórico</a><a href="#operacao">Operação</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
+      <a href="#historico">Histórico</a><a href="#validacao">Validação</a><a href="#operacao">Operação</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
     </nav>
     <span id="who" class="muted"></span>
     <button id="logout" type="button" class="ghost" hidden>Sair</button>
@@ -191,6 +191,33 @@
     </section>
 
     <section id="historico"><h2>Histórico</h2><div id="runs" class="scroll"></div></section>
+
+    <section id="validacao"><h2>Validação Autônoma (MAVE)</h2>
+      <p class="note">Cadastre um projeto, escreva o que quer validar e acompanhe. O MAVE descobre a arquitetura, planeja,
+        executa, corrige o que você autorizar, repete e entrega um relatório com evidências. Cada resultado mostra o nível
+        de prova (estático, local, simulado, real, operacional): <b>simulação nunca conta como real</b>.</p>
+      <form id="mvproj" class="form-col panel"><h3>Novo projeto</h3>
+        <label>Nome <input name="name" maxlength="60" required placeholder="TRADW"></label>
+        <label>Origem <input name="source" required placeholder="https://github.com/organizacao/projeto  ·  ou: maestro"></label>
+        <label>Orçamento para serviços pagos (US$) <input name="budget_usd" type="number" min="0" max="20" step="any" value="0"></label>
+        <label><span><input type="checkbox" name="allow_exec"> permitir executar o código e os testes do projeto (ambiente isolado)</span></label>
+        <label><span><input type="checkbox" name="allow_fix"> permitir correções automáticas seguras (nunca em testes; nada é enviado ao repositório)</span></label>
+        <label><span><input type="checkbox" name="allow_net" checked> permitir acesso à internet (ex.: auditoria de dependências)</span></label>
+        <button type="submit">Cadastrar projeto</button></form>
+      <div id="mvprojects" class="scroll"></div>
+      <form id="mvsecret" class="form panel"><label>Credencial (nome) <input name="name" required placeholder="GIT_TOKEN ou TRADW_API_KEY" autocomplete="off"></label>
+        <label class="grow">Valor <input name="value" type="password" required autocomplete="off"></label>
+        <label>Projeto <select name="project_id" id="mvsecproj"></select></label>
+        <button type="submit">Guardar cifrada</button></form>
+      <div id="mvsecrets" class="scroll"></div>
+      <form id="mvrun" class="form-col panel"><h3>Validar</h3>
+        <label>Projeto <select name="project_id" id="mvrunproj" required></select></label>
+        <label>O que validar <textarea name="objective" rows="3" required maxlength="2000">Validar tudo: estrutura, testes, segurança, dependências e desempenho</textarea></label>
+        <button type="submit" id="mvrunbtn">Iniciar validação</button></form>
+      <p id="mvmsg" class="msg" aria-live="polite"></p>
+      <h3>Execuções</h3><div id="mvruns" class="scroll"></div>
+      <div id="mvreport" class="panel" hidden></div>
+    </section>
 
     <section id="operacao"><h2>Operação</h2>
       <p class="note">Saúde do serviço, alertas, execuções em andamento e o registro de auditoria da sua conta.

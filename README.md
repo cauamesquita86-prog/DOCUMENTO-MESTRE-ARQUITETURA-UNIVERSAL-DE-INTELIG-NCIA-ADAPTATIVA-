@@ -35,7 +35,7 @@ a validação com chamadas reais ainda não foi concluída ([PROVIDERS.md](PROVI
 **Primeiro uso (passo a passo, Windows/macOS/Linux): [docs/PRIMEIRO_USO.md](docs/PRIMEIRO_USO.md)** ·
 **Sem computador, só com o celular (Codespaces + Actions): [docs/OPERACAO_CELULAR.md](docs/OPERACAO_CELULAR.md)** ·
 Avaliação independente: [docs/AVALIACAO_INDEPENDENTE.md](docs/AVALIACAO_INDEPENDENTE.md) ([programa de avaliadores](docs/PROGRAMA_AVALIADORES.md)) ·
-Demonstração sem chaves: `python scripts/demo_empresarial.py` · Para empresas: [docs/comercial/](docs/comercial/README.md) ·
+Demonstração sem chaves: `python scripts/demo_empresarial.py` · **Validação autônoma de projetos (MAVE): [docs/MAVE.md](docs/MAVE.md)** · Para empresas: [docs/comercial/](docs/comercial/README.md) ·
 Benchmarks (simulados): [docs/BENCHMARK_MODOS.md](docs/BENCHMARK_MODOS.md) ·
 Validar com suas chaves: [docs/VALIDACAO_REAL.md](docs/VALIDACAO_REAL.md) · Instalação: [INSTALL.md](INSTALL.md) · Provedores: [PROVIDERS.md](PROVIDERS.md) · Configuração: [CONFIGURATION.md](CONFIGURATION.md) ·
 Arquitetura e API: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).

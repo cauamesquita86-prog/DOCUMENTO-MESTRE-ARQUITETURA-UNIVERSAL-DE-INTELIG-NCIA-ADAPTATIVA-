@@ -296,3 +296,30 @@ def test_azure_two_modes_are_selectable_and_manual_works(browser, url):
     page.click("#azmodeauto")
     assert page.is_visible("#azauto") and page.is_hidden("#azmanual")
     page.close()
+
+
+def test_mave_section_creates_project_and_runs_on_mobile(browser, url):
+    import time
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    page.goto(url)
+    page.fill("#register input[name=email]", "mave@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    page.fill("#mvproj input[name=name]", "MAESTRO")
+    page.fill("#mvproj input[name=source]", "maestro")
+    page.click("#mvproj button[type=submit]")
+    page.wait_for_selector("#mvprojects td:has-text('MAESTRO')")
+    page.fill("#mvsecret input[name=name]", "EXEMPLO_TOKEN")
+    page.fill("#mvsecret input[name=value]", "valor-nao-deve-aparecer")
+    page.click("#mvsecret button[type=submit]")
+    page.wait_for_selector("#mvsecrets td:has-text('EXEMPLO_TOKEN')")
+    assert "valor-nao-deve-aparecer" not in page.content()
+    page.fill("#mvrun textarea[name=objective]", "estrutura e segurança")
+    page.click("#mvrun button[type=submit]")
+    page.wait_for_selector("#mvreport:not([hidden]) h3", timeout=180000)
+    txt = page.inner_text("#mvreport")
+    assert "APROVADO EM TESTE LOCAL" in txt and "1. análise estática" in txt and "conferência independente: ok" in txt
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
+    time.sleep(0)
+    page.close()

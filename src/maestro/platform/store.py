@@ -55,8 +55,15 @@ CREATE TABLE IF NOT EXISTS model_prefs (user_id INTEGER NOT NULL, provider TEXT 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS azure_links (user_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, secret BLOB NOT NULL,
     created REAL NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS mave_projects (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL,
+    source TEXT NOT NULL, budget_usd REAL NOT NULL DEFAULT 0, allow_exec INTEGER NOT NULL DEFAULT 0,
+    allow_fix INTEGER NOT NULL DEFAULT 0, allow_net INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS mave_secrets (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER,
+    name TEXT NOT NULL, secret BLOB NOT NULL, created REAL NOT NULL, last_used REAL);
+CREATE TABLE IF NOT EXISTS mave_runs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+    objective TEXT NOT NULL, status TEXT NOT NULL, progress TEXT, report TEXT, created REAL NOT NULL, finished REAL);
 """
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MIGRATIONS = {
     # v1 -> v2: 2FA, versão de senha (invalida sessões ao trocar), sessões com criação
     2: ["ALTER TABLE users ADD COLUMN totp_secret BLOB", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0",
@@ -66,6 +73,14 @@ MIGRATIONS = {
     # v2 -> v3: vínculo com a conta Microsoft (token de renovação CIFRADO pelo cofre) para descoberta Azure
     3: ["CREATE TABLE IF NOT EXISTS azure_links (user_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, secret BLOB NOT NULL, "
         "created REAL NOT NULL, updated REAL NOT NULL)"],
+    # v3 -> v4: MAVE (validação autônoma): projetos, credenciais por projeto (cifradas) e execuções
+    4: [t.strip() for t in """CREATE TABLE IF NOT EXISTS mave_projects (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL,
+    source TEXT NOT NULL, budget_usd REAL NOT NULL DEFAULT 0, allow_exec INTEGER NOT NULL DEFAULT 0,
+    allow_fix INTEGER NOT NULL DEFAULT 0, allow_net INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS mave_secrets (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER,
+    name TEXT NOT NULL, secret BLOB NOT NULL, created REAL NOT NULL, last_used REAL);
+CREATE TABLE IF NOT EXISTS mave_runs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+    objective TEXT NOT NULL, status TEXT NOT NULL, progress TEXT, report TEXT, created REAL NOT NULL, finished REAL);""".split(";") if t.strip()],
 }
 SESSION_TTL = 7 * 24 * 3600
 
@@ -180,7 +195,8 @@ class Store:
     def delete_user(self, user_id: int) -> None:
         with self._lock:
             for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
-                      "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links"):
+                      "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links", "mave_projects",
+                      "mave_secrets", "mave_runs"):
                 self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
             self._db.execute("DELETE FROM users WHERE id=?", (user_id,))
 

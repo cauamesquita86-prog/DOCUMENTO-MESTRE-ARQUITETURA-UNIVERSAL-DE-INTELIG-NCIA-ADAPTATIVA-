@@ -3,6 +3,21 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — MAVE: validação autônoma
+
+### Adicionado
+- `platform/mave.py`: descoberta, plano por objetivo, execução isolada, verificador independente, correção autorizada
+  (nunca em testes) com regressão, relatório com hash e reconferência. Banco v4 (`mave_projects`, `mave_secrets`,
+  `mave_runs`). Seção **Validação** na interface; `scripts/mave_run.py`; `docs/MAVE.md`.
+- Autovalidação do MAESTRO e validação do TRADW executadas (ver ESTADO_OPERACIONAL).
+
+### Corrigido (encontrado pela autovalidação do MAVE)
+- Suíte com todos os testes ignorados era tratada como reprovada (agora INCOMPLETO).
+- Evidência guardava só o fim da saída (resumos no início se perdiam).
+- Limite de espaço de endereçamento impedia o Chromium de abrir (trocado por limite de CPU).
+- Ambiente isolado removia proxy/certificados mesmo com internet autorizada.
+- Arquivos de teste com nome em português (`teste_*.py`) não eram protegidos da correção automática.
+
 ## [Não lançado] — Microsoft Azure (Azure OpenAI e Azure AI Foundry)
 
 ### Adicionado
