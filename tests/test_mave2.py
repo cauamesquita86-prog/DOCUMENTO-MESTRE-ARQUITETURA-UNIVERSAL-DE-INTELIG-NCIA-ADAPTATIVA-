@@ -250,3 +250,21 @@ def test_architecture_paths_are_posix_and_accept_windows_separators(tmp_path):
     assert all("\\" not in i["file"] for i in arch.modules.values())
     assert arch.owner_of("pkg\\m.py") == arch.owner_of("pkg/m.py") == "pkg.m"
     assert arch.tests_covering("pkg.m") == ["tests.test_m"]
+
+
+def test_architecture_evidence_is_first_line_and_lazy_rules(tmp_path):
+    """A evidência de cada dependência é a PRIMEIRA linha que a cria; import em função só é 'tardio' se não houver
+    o mesmo import no nível do módulo (em qualquer posição, inclusive dentro de if/try/with/class)."""
+    (tmp_path / "p").mkdir()
+    for n in ("__init__", "a", "b", "c"):
+        (tmp_path / "p" / f"{n}.py").write_text("", encoding="utf-8")
+    (tmp_path / "p" / "m.py").write_text(
+        "def f():\n    from p import a\n"                     # linha 2: só em função → tardio
+        "def g():\n    import p.b\n"                          # linha 4: em função…
+        "try:\n    import p.b\nexcept ImportError:\n    pass\n"  # linha 6: …mas também no módulo → não tardio
+        "class K:\n    if True:\n        from p import c\n",  # linha 11: corpo de classe = carga
+        encoding="utf-8")
+    arch = ArchModel(tmp_path)
+    e = arch.edges["p.m"]
+    assert e["p.a"] == "p/m.py:2" and e["p.b"] == "p/m.py:4" and e["p.c"] == "p/m.py:11"
+    assert arch.lazy == {("p.m", "p.a")}

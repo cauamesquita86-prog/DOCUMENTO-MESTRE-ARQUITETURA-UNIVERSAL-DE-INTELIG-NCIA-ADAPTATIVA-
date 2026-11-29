@@ -3,6 +3,20 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — MAVE 2.1
+
+### Adicionado
+- `mave_langs.py`: dependências entre arquivos de JavaScript, TypeScript, Go, Rust, Java e C# (leitura textual, com
+  `arquivo:linha`, dinâmico × estático e importações não resolvidas declaradas).
+- `mave_eco.py`: ecossistemas npm, pnpm, Yarn, pip, Poetry, uv, Maven, Gradle, Cargo, Go e NuGet, com inconsistências
+  verificáveis por leitura.
+- Relatório e interface mostram as outras linguagens e os ecossistemas. 14 testes novos e 2 mutantes novos.
+
+### Alterado
+- Modelo arquitetural Python mais rápido (MAESTRO 0,79 → 0,30 s; TRADW 6,44 → 3,50 s), com resultado idêntico; a
+  evidência de cada dependência passa a ser a primeira linha que a cria.
+- GitHub Actions: `checkout` v7, `setup-python` v7, `codeql-action` v4 (mesmas versões dos PRs do Dependabot #6–#8).
+
 ## [Não lançado] — MAVE 2.0
 
 ### Adicionado

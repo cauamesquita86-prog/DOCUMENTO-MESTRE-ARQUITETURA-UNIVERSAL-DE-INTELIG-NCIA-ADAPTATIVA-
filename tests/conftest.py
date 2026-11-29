@@ -40,6 +40,7 @@ FILE_MARKERS = {
     "test_azure.py": ["platform", "regression"],
     "test_mave.py": ["platform", "regression"],
     "test_mave2.py": ["platform", "regression"],
+    "test_mave_langs.py": ["platform", "regression"],
 }
 NAME_MARKERS = {"regression": ["regression"], "inject": ["security"], "safe": ["security"], "tamper": ["security"],
                 "secret": ["security"], "validation": ["security"], "snapshot": ["security"]}

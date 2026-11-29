@@ -19,6 +19,23 @@ Interface: **Validação** (celular ou computador). Linha de comando: `python sc
 | **Rastreabilidade** | versão = commit **+ alterações não commitadas** (com hash); permissões usadas; versão do MAVE; não deixa `__pycache__` no projeto | — |
 | **Permissões** | ler · executar · corrigir (com limite de arquivos) · internet · instalar · orçamento — independentes | escrita remota, commit, PR e implantação: **não implementados** (indisponíveis) |
 
+### MAVE 2.1 — outras linguagens e ecossistemas (2026-11-29)
+
+| Capacidade | Como funciona | Limite honesto |
+|---|---|---|
+| **Outras linguagens** (`mave_langs.py`) | analisadores registrados por extensão: JavaScript/TypeScript (`import`, `export … from`, `require`, `import()`), Go (`go.mod` + pacotes), Rust (`mod`, `use crate::`), Java (`import`, por caminho de pacote), C# (`using` × `namespace` declarado). Cada dependência guarda `arquivo:linha`, o tipo (**estático** ou **dinâmico**) e a base (**textual**). Importações com caminho calculado (`import(variavel)`, `require(expr)`, `Class.forName`) vão para **não resolvidas**, nunca para o grafo. Ciclos consideram só arestas estáticas | leitura **textual**, não AST: reflexão, injeção de dependência, aliases (`paths` do tsconfig, bundler) e código gerado não são vistos |
+| **Ecossistemas** (`mave_eco.py`) | detecta npm, pnpm, Yarn, pip, Poetry, uv, Maven, Gradle, Cargo, Go e NuGet pelos manifestos e travas; aponta inconsistências **verificáveis por leitura**: travas de gerenciadores diferentes ao mesmo tempo, `packageManager` diferente da trava, dependência declarada ausente do `package-lock.json`, dependências sem trava, `go.mod` sem `go.sum`, binário Rust sem `Cargo.lock`, Poetry sem `poetry.lock`, `requirements.txt` sem versões | resolução real de versões e vulnerabilidades fora de Python exigem as ferramentas de cada ecossistema (e internet): ficam em `not_verified` no relatório |
+| **Desempenho do modelo Python** | uma única passada pelos comandos de cada arquivo (antes: travessias repetidas da AST) e mapa reverso calculado uma vez | o custo restante é a própria análise sintática (`ast.parse`) |
+
+Medição (mediana de 3, mesma máquina, sem cache): modelo Python do **MAESTRO 0,79 s → 0,30 s**; do **TRADW** (613
+módulos, só leitura) **6,44 s → 3,50 s**. As arestas, os imports tardios, as dependências externas e o resumo ficaram
+**idênticos** antes e depois nos dois projetos. Única diferença: a evidência de 2 arestas agora é a **primeira linha**
+do arquivo que cria a dependência (antes dependia da ordem de travessia).
+
+Correção automática de **lógica** continua **não implementada de propósito**: o diagnóstico causal já gera hipóteses,
+reprodução e prova necessária, mas gerar o patch exigiria um modelo de IA (provedor real, hoje bloqueado). Quando
+existir, entra no mesmo fluxo já validado: alvo proporcional → diff → regressão → `verify_fix` → reversão seletiva.
+
 ### Auditoria que motivou o 2.0 (correções de afirmações anteriores)
 
 * **"95 apontamentos" no TRADW estava errado.** O MAVE contava linhas da evidência *truncada*; o `ruff` (0.16, sem
