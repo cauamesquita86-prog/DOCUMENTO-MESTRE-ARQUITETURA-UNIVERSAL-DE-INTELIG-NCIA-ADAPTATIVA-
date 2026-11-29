@@ -230,10 +230,10 @@ def test_real_benchmark_end_to_end_on_simulator_is_labeled(tmp_path, sim, monkey
             "--model", "openai=sim-gpt-a", "--model", "gemini=sim-gemini-a", "--out", str(tmp_path), "--per-cat", "1"]
     env = {**os.environ, "PWX": "senha-forte-123"}
     r = subprocess.run(base + ["--max-usd", "1", "--yes"], capture_output=True, text=True, input="senha-forte-123\n",
-                       env=env, timeout=120)
+                       env=env, timeout=120, encoding="utf-8")
     assert r.returncode == 1 and "sem conexão real" in r.stdout  # sem --include-local o simulador nunca é usado
     r = subprocess.run(base + ["--max-usd", "1", "--yes", "--include-local", "--password-env", "PWX"],
-                       capture_output=True, text=True, env=env, timeout=120)
+                       capture_output=True, text=True, env=env, timeout=120, encoding="utf-8")
     assert r.returncode == 0, r.stdout + r.stderr
     md = next(tmp_path.glob("SIMULADO_REAL_BENCH_*.md")).read_text(encoding="utf-8")
     assert "SIMULADOR (não conta como resultado real)" in md and "consolidação" in md and "roteamento" in md
