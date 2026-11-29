@@ -87,16 +87,19 @@ class ArchModel:
                 tree, err, src = None, f"{type(exc).__name__}: {exc}", ""
             entry = bool(tree) and any(isinstance(n, ast.If) and "__main__" in ast.unparse(n.test) for n in tree.body)
             self.modules[name] = {"file": rel.as_posix(), "is_test": _is_test(rel.as_posix()), "lines": src.count("\n") + 1,
-                                  "entry": entry or rel.name == "__main__.py", "parse_error": err, "_tree": tree}
+                                  "entry": entry or rel.name == "__main__.py", "parse_error": err,
+                                  # só os comandos de import (a árvore inteira é liberada aqui: memória ~ O(imports))
+                                  "_imports": _import_nodes(tree) if tree is not None else None}
+            del tree
         names = set(self.modules)
         tops = {n.split(".")[0] for n in names}
         for name, info in self.modules.items():
-            tree = info.pop("_tree")
+            imports = info.pop("_imports")
             self.edges[name], self.external[name] = {}, set()
-            if tree is None:
+            if imports is None:
                 continue
             pkg = name if info["file"].endswith("__init__.py") else name.rpartition(".")[0]
-            for node, in_func in _import_nodes(tree):
+            for node, in_func in imports:
                 targets: list[str] = []
                 if isinstance(node, ast.Import):
                     targets = [a.name for a in node.names]

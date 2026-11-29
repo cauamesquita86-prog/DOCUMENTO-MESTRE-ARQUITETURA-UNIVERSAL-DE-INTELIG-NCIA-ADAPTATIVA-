@@ -1,0 +1,101 @@
+{
+ "environment": {
+  "python": "3.13.18",
+  "machine": "x86_64",
+  "processor": "x86_64",
+  "cpus": 4,
+  "repeat": 3,
+  "sizes": "50,500,3000",
+  "date": "2026-11-29"
+ },
+ "rows": [
+  {
+   "analisador": "Python (ArchModel + summary)",
+   "arquivos": 50,
+   "wall_s": 0.0119,
+   "cpu_s": 0.0119,
+   "peak_mib": 0.35,
+   "saída": "módulos=56 arestas=196 ciclos=0"
+  },
+  {
+   "analisador": "TypeScript (PolyglotModel + summary)",
+   "arquivos": 50,
+   "wall_s": 0.006,
+   "cpu_s": 0.006,
+   "peak_mib": 0.13,
+   "saída": "arquivos=50 arestas=240 dinâmicas=47"
+  },
+  {
+   "analisador": "ecossistemas (mave_eco)",
+   "arquivos": 50,
+   "wall_s": 0.0004,
+   "cpu_s": 0.0004,
+   "peak_mib": 0.01,
+   "saída": "achados=0"
+  },
+  {
+   "analisador": "Python (ArchModel + summary)",
+   "arquivos": 500,
+   "wall_s": 0.1167,
+   "cpu_s": 0.1158,
+   "peak_mib": 2.27,
+   "saída": "módulos=551 arestas=2015 ciclos=0"
+  },
+  {
+   "analisador": "TypeScript (PolyglotModel + summary)",
+   "arquivos": 500,
+   "wall_s": 0.0963,
+   "cpu_s": 0.0963,
+   "peak_mib": 1.41,
+   "saída": "arquivos=500 arestas=2489 dinâmicas=492"
+  },
+  {
+   "analisador": "ecossistemas (mave_eco)",
+   "arquivos": 500,
+   "wall_s": 0.0003,
+   "cpu_s": 0.0003,
+   "peak_mib": 0.01,
+   "saída": "achados=0"
+  },
+  {
+   "analisador": "Python (ArchModel + summary)",
+   "arquivos": 3000,
+   "wall_s": 0.8887,
+   "cpu_s": 0.8792,
+   "peak_mib": 15.66,
+   "saída": "módulos=3301 arestas=12101 ciclos=0"
+  },
+  {
+   "analisador": "TypeScript (PolyglotModel + summary)",
+   "arquivos": 3000,
+   "wall_s": 0.3816,
+   "cpu_s": 0.3807,
+   "peak_mib": 8.6,
+   "saída": "arquivos=3000 arestas=14988 dinâmicas=2994"
+  },
+  {
+   "analisador": "ecossistemas (mave_eco)",
+   "arquivos": 3000,
+   "wall_s": 0.0003,
+   "cpu_s": 0.0003,
+   "peak_mib": 0.01,
+   "saída": "achados=0"
+  },
+  {
+   "analisador": "painel (mave_overview, 200 execuções)",
+   "arquivos": 200,
+   "wall_s": 0.0023,
+   "cpu_s": 0.0023,
+   "peak_mib": 0.45,
+   "saída": "propostas=200"
+  },
+  {
+   "analisador": "painel concorrente (8 threads × 20 leituras)",
+   "arquivos": 200,
+   "wall_s": 0.5034,
+   "cpu_s": null,
+   "peak_mib": null,
+   "saída": "erros=0 latência mediana=0.0223s p95=0.0457s"
+  }
+ ]
+}

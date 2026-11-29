@@ -3,6 +3,24 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — MAVE 2.2
+
+### Adicionado
+- Painel do MAVE (`/api/mave/overview` e seção "Painel"): projetos, execuções, verificações, hipóteses, correções,
+  propostas pendentes, decisões, alertas e integrações.
+- Aprovar ou rejeitar propostas de correção pela interface, com confirmação; a aprovação vale só para os arquivos da
+  proposta, numa nova execução verificada; cada proposta é decidida uma vez; decisões vão para a auditoria e a memória.
+- `scripts/bench_mave.py` e `benchmarks/results/MAVE_BENCH.md`: benchmark reproduzível (tempo, CPU, memória,
+  concorrência do painel).
+
+### Corrigido
+- Acessibilidade: saídas longas com rolagem agora recebem foco pelo teclado (axe-core: `scrollable-region-focusable`).
+- Depois de aprovar uma proposta, a interface acompanha a nova execução até o fim (antes ficava parada em "executando").
+
+### Alterado
+- Modelo arquitetural Python guarda só os comandos de import: pico de memória com 3000 arquivos 172,9 → 15,7 MiB e
+  tempo 2,23 → 0,82 s, com resultado idêntico.
+
 ## [Não lançado] — MAVE 2.1
 
 ### Adicionado

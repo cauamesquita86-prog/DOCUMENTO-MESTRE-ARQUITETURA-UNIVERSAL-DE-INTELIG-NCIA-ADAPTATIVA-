@@ -42,6 +42,26 @@ Arquitetura e API: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).
 
 ![Plataforma](docs/figures/plataforma.png)
 
+## Validar um projeto pelo painel (MAVE) — passo a passo
+
+```bash
+pip install -e ".[platform]"                                   # ou: sh scripts/start/maestro.sh
+MAESTRO_MAVE_LOCAL_ROOTS="$HOME/projetos" maestro-platform --open   # libera só esta pasta para análise local
+```
+
+1. Crie a conta na tela inicial (fica só no seu computador).
+2. Em **Validação Autônoma (MAVE)** → **Novo projeto**: nome, origem (`local:/caminho/do/projeto`, `maestro` ou um
+   repositório Git) e as autorizações (executar, corrigir com limite de arquivos, internet, instalar dependências).
+3. Escreva o objetivo (ex.: "qualidade e testes") e clique em **Iniciar**. A tela acompanha até o fim e abre o
+   relatório: plano, evidências, arquitetura (Python e, por leitura textual, JS/TS/Go/Rust/Java/C#), ecossistemas de
+   dependências, diagnósticos (sempre **HIPÓTESE** ou **INCONCLUSIVO**) e correções com o diff.
+4. No **Painel**: estado de cada projeto, alertas e **propostas aguardando sua decisão**. "Ver diff e impacto" abre o
+   relatório; **Aprovar** aplica a correção só aos arquivos da proposta, numa nova execução com regressão e reversão
+   automática; **Rejeitar** não altera nada e fica registrado.
+5. **Projetos e memória**: o que o MAVE aprendeu sobre cada projeto, com botão para invalidar.
+
+Não existe site publicado do MAESTRO: a plataforma roda localmente. Detalhes e limites: [docs/MAVE.md](docs/MAVE.md).
+
 ## Experimente em 2 minutos
 
 ```bash

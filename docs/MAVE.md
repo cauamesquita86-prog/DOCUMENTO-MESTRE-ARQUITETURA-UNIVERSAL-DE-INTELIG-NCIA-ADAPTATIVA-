@@ -19,6 +19,30 @@ Interface: **Validação** (celular ou computador). Linha de comando: `python sc
 | **Rastreabilidade** | versão = commit **+ alterações não commitadas** (com hash); permissões usadas; versão do MAVE; não deixa `__pycache__` no projeto | — |
 | **Permissões** | ler · executar · corrigir (com limite de arquivos) · internet · instalar · orçamento — independentes | escrita remota, commit, PR e implantação: **não implementados** (indisponíveis) |
 
+### MAVE 2.2 — painel, decisão explícita sobre propostas, acessibilidade e benchmark (2026-11-29)
+
+| Capacidade | Como funciona | Limite honesto |
+|---|---|---|
+| **Painel** (`GET /api/mave/overview`, seção "Painel") | por projeto: última execução, versão e resultados; totais de verificações, hipóteses e correções; **propostas aguardando decisão**; decisões tomadas; alertas (execução que falhou, relatório reprovado na verificação independente, verificação reprovada, conexão de provedor com problema); integrações, separando endereço oficial de endereço próprio (simulador **não** conta como real) | só agrega o que está registrado; não estima nada |
+| **Aprovar / rejeitar proposta** (`POST /api/mave/runs/<id>/fixes/<n>/decide`) | ação explícita, com confirmação: **aprovar** inicia uma nova execução em que a correção só pode tocar **os arquivos da proposta** (o que a ferramenta mexer fora deles é desfeito), com reverificação, regressão e reversão seletiva; **rejeitar** não altera nada e grava "estratégia rejeitada — decisão humana" na memória. Cada proposta é decidida **uma vez**; outra conta não decide propostas alheias; tudo vai para a auditoria | aprovação vale para a lista de arquivos da proposta (até 50) |
+| **Acessibilidade** | axe-core 4.10 (WCAG 2 A/AA) sem violações em login, aplicativo vazio e painel + relatório preenchidos, no desktop e no celular; corrigido: saídas longas com rolagem não recebiam foco pelo teclado (`scrollable-region-focusable`); aprovação testada **pelo teclado** em 390, 820 e 1440 px | leitor de tela real (NVDA/VoiceOver) não foi testado; Firefox e Safari não foram testados |
+
+**Benchmark reproduzível** (`python scripts/bench_mave.py`, projetos sintéticos com semente fixa; resultado em
+[`benchmarks/results/MAVE_BENCH.md`](../benchmarks/results/MAVE_BENCH.md)). Gargalo encontrado e corrigido no modelo
+Python: as árvores sintáticas de todos os arquivos ficavam na memória até o fim da leitura. Agora só os comandos de
+import são guardados.
+
+| Modelo Python, projeto sintético | antes: tempo / pico de memória | depois: tempo / pico de memória |
+|---|---|---|
+| 50 arquivos | 0,019 s / 2,9 MiB | 0,017 s / 0,35 MiB |
+| 500 arquivos | 0,192 s / 28,5 MiB | 0,150 s / 2,3 MiB |
+| 3000 arquivos | 2,23 s / 172,9 MiB | 0,82 s / 15,7 MiB |
+
+Mesma máquina (4 CPUs, Python 3.13), mediana de 3. O código antigo (da `main`) e o novo produzem resultado
+**idêntico** no MAESTRO e no TRADW (comparação A/B na mesma árvore). O painel com 200 execuções responde em ~2 ms; 8
+leituras concorrentes × 20 terminaram sem erro (latência mediana 25 ms, p95 50 ms). O benchmark mede tempo sem
+`tracemalloc` e a memória numa execução separada: com o rastreador ligado, o tempo sai inflado várias vezes.
+
 ### MAVE 2.1 — outras linguagens e ecossistemas (2026-11-29)
 
 | Capacidade | Como funciona | Limite honesto |

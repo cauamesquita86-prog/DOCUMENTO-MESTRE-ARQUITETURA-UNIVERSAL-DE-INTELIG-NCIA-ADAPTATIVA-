@@ -205,6 +205,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "azure": p.azure_status(uid)})
             if path == "/api/mave":
                 return self._json(200, {"ok": True, "mave": p.mave_state(uid)})
+            if path == "/api/mave/overview":
+                return self._json(200, {"ok": True, "overview": p.mave_overview(uid)})
             m = re.fullmatch(r"/api/mave/runs/(\d{1,12})", path)
             if m:
                 return self._json(200, {"ok": True, "run": p.mave_run_detail(uid, m.group(1))})
@@ -301,6 +303,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                                  body.get("project_id"))})
             if path == "/api/mave/runs":
                 return self._json(200, {"ok": True, "run": p.mave_start(uid, body.get("project_id"), body.get("objective"))})
+            m = re.fullmatch(r"/api/mave/runs/(\d{1,12})/fixes/(\d{1,4})/decide", path)
+            if m:
+                return self._json(200, {"ok": True, "result": p.mave_decide_fix(uid, m.group(1), m.group(2), body.get("decision"))})
             m = re.fullmatch(r"/api/mave/knowledge/(\d{1,12})/invalidate", path)
             if m:
                 p.mave_invalidate_knowledge(uid, m.group(1))

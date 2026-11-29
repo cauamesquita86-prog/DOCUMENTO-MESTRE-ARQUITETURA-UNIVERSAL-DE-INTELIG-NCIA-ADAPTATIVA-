@@ -380,3 +380,65 @@ def test_mave2_report_shows_diagnosis_architecture_and_memory(browser, tmp_path,
     page.close()
     srv.shutdown()
     srv.server_close()
+
+
+@pytest.mark.parametrize("vp", [{"width": 390, "height": 844}, {"width": 820, "height": 1180}, {"width": 1440, "height": 900}],
+                         ids=["celular", "tablet", "desktop"])
+def test_mave_dashboard_approve_proposal_by_keyboard(browser, tmp_path, monkeypatch, vp):
+    """Painel do MAVE: proposta pendente aparece, é aprovada por TECLADO com confirmação e vira execução restrita."""
+    import subprocess
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    (tmp_path / "dados").mkdir()
+    srv = PlatformServer(("127.0.0.1", 0), Maestro(str(tmp_path / "dados")), None)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    proj = tmp_path / "amplo"
+    (proj / "tests").mkdir(parents=True)
+    for i in range(3):
+        (proj / f"m{i}.py").write_text("import os\n\ndef f():\n    return 1\n", encoding="utf-8")
+    (proj / "tests" / "test_m.py").write_text("import m0\nimport m1\nimport m2\n\ndef test_ok():\n    assert m0.f() == 1\n",
+                                               encoding="utf-8")
+    (proj / "pyproject.toml").write_text("[project]\nname='p'\nversion='0'\n[tool.pytest.ini_options]\npythonpath=['.']\n"
+                                         "[tool.ruff.lint]\nselect=['F401']\n", encoding="utf-8")
+    subprocess.run("git init -q && git add -A && git -c user.email=a@b -c user.name=t commit -qm i", shell=True, cwd=proj, check=True)
+    monkeypatch.setenv("MAESTRO_MAVE_LOCAL_ROOTS", str(tmp_path))
+    page = browser.new_page(viewport=vp)
+    page.on("dialog", lambda d: d.accept())
+    page.goto(url)
+    page.fill("#register input[name=email]", "painel@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    page.fill("#mvproj input[name=name]", "amplo")
+    page.fill("#mvproj input[name=source]", f"local:{proj}")
+    page.check("#mvproj input[name=allow_exec]")
+    page.check("#mvproj input[name=allow_fix]")
+    page.fill("#mvproj input[name=max_fix_files]", "1")
+    page.click("#mvproj button[type=submit]")
+    page.wait_for_selector("#mvprojects td:has-text('amplo')")
+    page.fill("#mvrun textarea[name=objective]", "qualidade e testes")
+    page.click("#mvrun button[type=submit]")
+    page.wait_for_selector("#mvreport:not([hidden]) h3", timeout=120000)
+    page.click("#mvdashload")
+    page.wait_for_selector("#mvdashpending td:has-text('qualidade.ruff')")
+    pres = page.locator("#mvreport pre")  # saídas longas com rolagem precisam ser focáveis (WCAG 2.1.1, axe)
+    assert pres.count() >= 1 and all(pres.nth(i).get_attribute("tabindex") == "0" for i in range(pres.count()))
+    assert "PROPOSTAS PENDENTES\n1" in page.inner_text("#mvdashcards").upper()
+    btn = page.locator("#mvdashpending button:has-text('Aprovar')")
+    btn.focus()
+    assert page.evaluate("document.activeElement.textContent") == "Aprovar"  # alcançável e acionável pelo teclado
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#mvmsg:has-text('só com os arquivos da proposta')")
+    page.wait_for_selector("#mvdashdecided td:has-text('aprovar')")
+    page.wait_for_selector("#mvreport:has-text('Escopo aprovado')", timeout=120000)
+    for _ in range(60):  # a nova execução termina e aparece no painel
+        page.click("#mvdashload")
+        if "Nenhuma proposta pendente" in page.inner_text("#mvdashpending"):
+            break
+        page.wait_for_timeout(500)
+    assert "Nenhuma proposta pendente" in page.inner_text("#mvdashpending")
+    assert "import os" not in (proj / "m0.py").read_text(encoding="utf-8")
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
+    page.close()
+    srv.shutdown()
+    srv.server_close()

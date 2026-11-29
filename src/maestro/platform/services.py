@@ -534,9 +534,11 @@ class Maestro(Platform):
                                                                            if not tok else "") + f": {msg.strip()}")
         return str(ws), False
 
-    def mave_start(self, user_id: int, pid: Any, objective: Any) -> dict:
+    def mave_start(self, user_id: int, pid: Any, objective: Any, approved_fix: dict | None = None) -> dict:
         from . import mave
         p = self._mave_project(user_id, pid)
+        if approved_fix:  # escopo aprovado explicitamente pela pessoa (mave_decide_fix); só vale para esta execução
+            p = {**p, "approved_fix": approved_fix}
         objective = str(objective or "").strip()[:2000]
         if len(objective) < 3:
             raise PlatformError("descreva o que validar (ex.: \"validar tudo\", \"testes e segurança\")")
@@ -586,6 +588,101 @@ class Maestro(Platform):
             self._mave_jobs: dict[int, str] = {}
         self._mave_jobs[rid] = job["id"]
         return {"run_id": rid, "job_id": job["id"]}
+
+    def mave_decide_fix(self, user_id: int, rid: Any, idx: Any, decision: Any) -> dict:
+        """Decisão EXPLÍCITA sobre uma proposta AGUARDANDO AUTORIZAÇÃO.
+
+        * aprovar: inicia uma nova execução em que a correção pode ser aplicada SOMENTE aos arquivos da proposta
+          (escopo aprovado); continua sujeita a reverificação, regressão e reversão seletiva.
+        * rejeitar: registra a decisão e a estratégia rejeitada na memória do projeto.
+        Uma proposta só pode ser decidida uma vez (idempotência)."""
+        decision = str(decision or "").strip().lower()
+        if decision not in ("aprovar", "rejeitar"):
+            raise PlatformError("decisão deve ser 'aprovar' ou 'rejeitar'")
+        r = self.mave_run_detail(user_id, rid)
+        rep = r.get("report") or {}
+        try:
+            i = int(idx)
+            fix = rep["fixes"][i]
+        except (ValueError, TypeError, KeyError, IndexError):
+            raise PlatformError("proposta não encontrada") from None
+        if fix.get("state") != "AGUARDANDO AUTORIZAÇÃO" or not fix.get("proposal_files"):
+            raise PlatformError("só propostas AGUARDANDO AUTORIZAÇÃO podem ser aprovadas ou rejeitadas")
+        if fix.get("decision"):
+            raise PlatformError(f"esta proposta já foi decidida: {fix['decision']['decision']}")
+        fix["decision"] = {"decision": decision, "at": time.time(), "files": list(fix["proposal_files"])}
+        out: dict[str, Any] = {"decision": decision}
+        if decision == "aprovar":
+            started = self.mave_start(user_id, r["project_id"], r["objective"],
+                                      approved_fix={"check": fix["check"], "files": list(fix["proposal_files"]), "from_run": r["id"]})
+            fix["decision"]["run"] = out["run_id"] = started["run_id"]
+        else:
+            now = time.time()
+            self.store.x("INSERT INTO mave_knowledge(user_id, project_id, kind, signature, summary, evidence_run, confidence, "
+                         "created, updated) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id, kind, signature) DO UPDATE SET "
+                         "seen=seen+1, updated=excluded.updated, evidence_run=excluded.evidence_run, summary=excluded.summary",
+                         (user_id, r["project_id"], "estratégia rejeitada", f"fix:{fix['check']}",
+                          f"proposta '{fix['command']}' em {len(fix['proposal_files'])} arquivo(s) rejeitada pela pessoa",
+                          r["id"], "decisão humana", now, now))
+        self.store.x("UPDATE mave_runs SET report=? WHERE id=? AND user_id=?",
+                     (json.dumps(rep, ensure_ascii=False, default=str), r["id"], user_id))
+        self.store.audit(user_id, f"mave.fix_{decision}", {"run": r["id"], "fix": i, "check": fix["check"],
+                                                           "files": len(fix["proposal_files"]), "new_run": out.get("run_id")})
+        return out
+
+    def mave_overview(self, user_id: int) -> dict:
+        """Painel: estado de cada projeto (última execução), propostas pendentes, decisões, alertas e integrações.
+        Só agrega o que está registrado — nenhum número é estimado."""
+        runs = self.store.q("SELECT id, project_id, objective, status, progress, created, finished, report FROM mave_runs "
+                            "WHERE user_id=? ORDER BY id DESC LIMIT 200", (user_id,))
+        projects = {p["id"]: p for p in self.store.q("SELECT id, name FROM mave_projects WHERE user_id=?", (user_id,))}
+        last: dict[int, dict] = {}
+        pending, decided, alerts = [], [], []
+        totals = {"execuções": len(runs), "em andamento": 0, "verificações": {}, "hipóteses": 0, "correções": {}}
+        for r in runs:
+            if r["status"] in ("na fila", "executando"):
+                totals["em andamento"] += 1
+            try:
+                rep = json.loads(r["report"]) if r["report"] else None
+            except ValueError:
+                rep = None
+            if r["project_id"] not in last:
+                last[r["project_id"]] = {"run": r["id"], "status": r["status"], "finished": r["finished"],
+                                         "counts": (rep or {}).get("counts_by_status"), "version": (rep or {}).get("version")}
+                if r["status"] == "falhou":
+                    alerts.append({"level": "alta", "text": f"execução #{r['id']} falhou: {r['progress']}", "run": r["id"]})
+                if r["status"] == "concluída com divergências":
+                    alerts.append({"level": "alta", "text": f"execução #{r['id']}: relatório reprovado na verificação "
+                                   "independente", "run": r["id"]})
+            if not rep:
+                continue
+            first = last[r["project_id"]]["run"] == r["id"]
+            for it in rep.get("results", []) if first else []:
+                totals["verificações"][it["status"]] = totals["verificações"].get(it["status"], 0) + 1
+                if it["status"] == "REPROVADO":
+                    alerts.append({"level": "média", "text": f"{projects.get(r['project_id'], {}).get('name', '?')}: "
+                                   f"{it['title']} reprovado", "run": r["id"]})
+            if first:
+                totals["hipóteses"] += len(rep.get("issues", []))
+            for i, f in enumerate(rep.get("fixes", [])):
+                totals["correções"][f["state"]] = totals["correções"].get(f["state"], 0) + 1
+                row = {"run": r["id"], "index": i, "project": projects.get(r["project_id"], {}).get("name", "?"),
+                       "check": f["check"], "files": len(f.get("proposal_files") or f.get("files") or []),
+                       "state": f["state"], "reason": f.get("reason", "")}
+                if f.get("decision"):
+                    decided.append(row | {"decision": f["decision"]["decision"], "new_run": f["decision"].get("run")})
+                elif f["state"] == "AGUARDANDO AUTORIZAÇÃO" and f.get("proposal_files"):
+                    pending.append(row)
+        conns = [{"provider": c["provider_name"], "label": c["label"], "status": c["status"],
+                  "real": not c["custom_base_url"]} for c in self.credentials(user_id)]
+        for c in conns:
+            if c["status"] != "conectada":
+                alerts.append({"level": "média", "text": f"conexão {c['provider']} ({c['label']}): {c['status']}"})
+        return {"projects": [{"id": pid, "name": p["name"], **(last.get(pid) or {"run": None, "status": "nunca validado"})}
+                             for pid, p in projects.items()],
+                "totals": totals, "pending_proposals": pending, "decisions": decided[:50], "alerts": alerts[:50],
+                "integrations": conns,
+                "integrations_note": "conexões com endereço próprio (ex.: simulador) não contam como provedor real"}
 
     def mave_cancel(self, user_id: int, rid: Any) -> None:
         r = self.mave_run_detail(user_id, rid)

@@ -721,6 +721,13 @@ class Engine:
                "files": [], "tests_protected": excluded["testes (protegidos)"], "diff": "", "diff_sha256": "",
                "state": "NÃO EXECUTADA", "impact": []}
         limit = int(self.project.get("max_fix_files") or 20)
+        appr = self.project.get("approved_fix") or {}
+        if appr.get("check") == c.id:  # escopo aprovado explicitamente: só esses arquivos, mesmo acima do limite
+            allowed = set(appr.get("files") or [])
+            fix["approved_scope"] = {"from_run": appr.get("from_run"), "files": sorted(allowed),
+                                     "outside_scope_skipped": sorted(f for f in cand if f not in allowed)}
+            cand = [f for f in cand if f in allowed]
+            limit = max(limit, len(allowed))
         if not cand:
             fix["state"], fix["reason"] = "NÃO EXECUTADA", "nenhum arquivo elegível dentro das regras de segurança"
             self.fixes.append(fix)
@@ -728,7 +735,7 @@ class Engine:
         if len(cand) > limit:
             fix["state"] = "AGUARDANDO AUTORIZAÇÃO"
             fix["reason"] = (f"correção ampla: {len(cand)} arquivos (limite do projeto: {limit}); não aplicada — "
-                             f"aprovar exige aumentar o limite do projeto")
+                             f"aprove ou rejeite a proposta no relatório (a aprovação vale só para estes arquivos)")
             fix["proposal_files"] = cand[:50]
             if self.arch is not None:
                 fix["impact"] = [self.arch.impact(o) for o in {self.arch.owner_of(f) for f in cand[:10]} if o]
