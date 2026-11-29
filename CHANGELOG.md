@@ -3,6 +3,23 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.9.0] — 2026-11-29
+
+### Corrigido (auditoria executando o sistema real; cada item com teste de regressão)
+- **Chave mestra perdida** gerava uma chave nova em silêncio e deixava as chaves salvas ilegíveis; agora a abertura é
+  recusada com instruções, e `platform-admin forget-credentials` recupera a instalação.
+- **Orçamento sob concorrência:** execuções simultâneas passavam todas pelo limite; verificação e reserva agora são
+  atômicas e as reservas são liberadas ao fim (inclusive em falha).
+- Execuções em andamento quando o processo terminava ficavam "executando" para sempre; agora "interrompida (processo encerrado)".
+- **Porta ocupada** terminava com traceback (plataforma e vitrine); agora mensagem clara e código de saída 1.
+- Excluir a conta não cancelava execuções em andamento, que continuavam gravando dados da conta apagada.
+- Celular: após o cadastro a página ficava no meio (seção Modelos) e o cabeçalho fixo ocupava 1/4 da tela.
+
+### Adicionado
+- `docs/VALIDACAO_REAL.md`: roteiro seguro para a primeira validação com chaves reais (inserir, verificar, testar 1 e 2
+  provedores, identificar falha de autenticação, custos, revogação).
+- Solução de problemas da plataforma em TROUBLESHOOTING.md.
+
 ## [0.8.0] — 2026-11-28
 
 ### Adicionado
