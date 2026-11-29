@@ -54,7 +54,7 @@ def start(data: str, port: int) -> subprocess.Popen:
     p = subprocess.Popen([sys.executable, "-m", "maestro", "platform", "--simulator", "--port", str(port), "--data", data],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **ENC)
     t = time.time()
-    while time.time() - t < 30:
+    while time.time() - t < 90:  # 1ª partida num runner frio do macOS pode demorar (importação, antivírus)
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/api/meta", timeout=2).read()
             return p
@@ -62,7 +62,8 @@ def start(data: str, port: int) -> subprocess.Popen:
             if p.poll() is not None:
                 raise SystemExit("o servidor terminou ao iniciar:\n" + p.stdout.read()) from None
             time.sleep(0.3)
-    raise SystemExit("o servidor não respondeu em 30 s")
+    p.kill()
+    raise SystemExit("o servidor não respondeu em 90 s; saída:\n" + (p.communicate()[0] or ""))
 
 
 def stop(p: subprocess.Popen) -> str:
