@@ -339,3 +339,70 @@ def test_only_waiting_proposals_can_be_decided(m, tmp_path):
         m.mave_decide_fix(uid, rid, 0, "aprovar")
     ov = m.mave_overview(uid)
     assert ov["projects"][0]["run"] == rid and ov["totals"]["execuções"] == 1 and ov["integrations"] == []
+
+
+def test_simultaneous_decisions_on_the_same_proposal_accept_exactly_one(m, tmp_path):
+    """Duas decisões ao mesmo tempo (o servidor atende em paralelo) não podem ser aceitas as duas: antes, 'aprovar' e
+    'rejeitar' simultâneos passavam, a correção era aplicada E a memória registrava a proposta como rejeitada."""
+    import threading
+
+    from maestro.platform.services import PlatformError
+    proj = _lint_proj(tmp_path, 3)
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    p, _rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True, max_fix_files=1)
+    rid = m.mave_state(uid)["runs"][0]["id"]
+    results, bar = [], threading.Barrier(2)
+
+    def decide(d):
+        bar.wait()
+        try:
+            results.append(("ok", d, m.mave_decide_fix(uid, rid, 0, d)))
+        except PlatformError as exc:
+            results.append(("erro", d, str(exc)))
+    threads = [threading.Thread(target=decide, args=(d,)) for d in ("aprovar", "rejeitar")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    ok = [r for r in results if r[0] == "ok"]
+    assert len(ok) == 1 and "já foi decidida" in next(r for r in results if r[0] == "erro")[2]
+    winner = ok[0][1]
+    assert m.mave_run_detail(uid, rid)["report"]["fixes"][0]["decision"]["decision"] == winner
+    rejected = [k for k in m.mave_knowledge(uid, p["id"]) if k["kind"] == "estratégia rejeitada"]
+    runs = m.mave_state(uid)["runs"]
+    if winner == "aprovar":
+        assert rejected == [] and len(runs) == 2
+        _wait(m, uid, runs[0]["id"])
+    else:
+        assert len(rejected) == 1 and len(runs) == 1
+
+
+def test_approval_that_cannot_start_leaves_the_proposal_pending(m, tmp_path, monkeypatch):
+    from maestro.platform.services import PlatformError
+    proj = _lint_proj(tmp_path, 3)
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, _rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True, max_fix_files=1)
+    rid = m.mave_state(uid)["runs"][0]["id"]
+
+    def busy(*a, **k):
+        raise PlatformError("já existe uma validação em andamento para este projeto (proteção contra execução duplicada)")
+    monkeypatch.setattr(m, "mave_start", busy)
+    with pytest.raises(PlatformError, match="em andamento"):
+        m.mave_decide_fix(uid, rid, 0, "aprovar")
+    assert "decision" not in m.mave_run_detail(uid, rid)["report"]["fixes"][0]   # nada ficou "aprovado" sem execução
+    assert m.mave_overview(uid)["pending_proposals"][0]["run"] == rid
+    monkeypatch.undo()
+    assert m.mave_decide_fix(uid, rid, 0, "rejeitar") == {"decision": "rejeitar"}  # continua decidível
+
+
+def test_deleting_a_project_deletes_its_memory_so_a_new_project_cannot_inherit_it(m):
+    """O SQLite reaproveita o id do último projeto apagado: sem apagar a memória técnica junto, o projeto NOVO passava
+    a mostrar as hipóteses do ANTIGO (contaminação de memória entre projetos)."""
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    old = m.mave_save_project(uid, {"name": "antigo", "source": "maestro"})
+    m.store.x("INSERT INTO mave_knowledge(user_id, project_id, kind, signature, summary, evidence_run, confidence, created, "
+              "updated) VALUES (?,?,?,?,?,?,?,?,?)", (uid, old["id"], "hipótese", "P-x", "do antigo", 1, "baixa", 0, 0))
+    m.mave_delete_project(uid, old["id"])
+    new = m.mave_save_project(uid, {"name": "novo", "source": "maestro"})
+    assert m.mave_knowledge(uid, new["id"], include_invalid=True) == []
+    assert m.store.q("SELECT COUNT(*) n FROM mave_knowledge WHERE user_id=?", (uid,))[0]["n"] == 0

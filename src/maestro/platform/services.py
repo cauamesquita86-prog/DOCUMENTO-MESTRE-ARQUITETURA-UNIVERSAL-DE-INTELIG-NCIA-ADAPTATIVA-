@@ -13,6 +13,7 @@ usar esta classe diretamente, sem a camada HTTP::
 from __future__ import annotations
 
 import json
+import threading
 import time
 from typing import Any
 
@@ -28,6 +29,8 @@ MAX_JOBS_PER_USER = 3
 MAX_JOBS_TOTAL = 16
 KEEP_FINISHED_JOBS = 200
 
+
+_MAVE_DECIDE_LOCK = threading.Lock()  # decisões humanas sobre propostas (um processo por instalação)
 
 class Job:
     """Execução em segundo plano: texto parcial por chamada (streaming), cancelamento e resultado final.
@@ -425,8 +428,10 @@ class Maestro(Platform):
 
     def mave_delete_project(self, user_id: int, pid: Any) -> None:
         p = self._mave_project(user_id, pid)
+        # a memória técnica vai junto: o SQLite reaproveita o id do último projeto apagado, e um projeto novo herdaria
+        # as hipóteses do antigo (contaminação entre projetos)
         for t in ("mave_secrets WHERE project_id=? AND user_id=?", "mave_runs WHERE project_id=? AND user_id=?",
-                  "mave_projects WHERE id=? AND user_id=?"):
+                  "mave_knowledge WHERE project_id=? AND user_id=?", "mave_projects WHERE id=? AND user_id=?"):
             self.store.x(f"DELETE FROM {t}", (p["id"], user_id))  # noqa: S608 (textos fixos)
         self.store.audit(user_id, "mave.project_delete", {"id": p["id"]})
 
@@ -599,33 +604,46 @@ class Maestro(Platform):
         decision = str(decision or "").strip().lower()
         if decision not in ("aprovar", "rejeitar"):
             raise PlatformError("decisão deve ser 'aprovar' ou 'rejeitar'")
-        r = self.mave_run_detail(user_id, rid)
-        rep = r.get("report") or {}
-        try:
-            i = int(idx)
-            fix = rep["fixes"][i]
-        except (ValueError, TypeError, KeyError, IndexError):
-            raise PlatformError("proposta não encontrada") from None
-        if fix.get("state") != "AGUARDANDO AUTORIZAÇÃO" or not fix.get("proposal_files"):
-            raise PlatformError("só propostas AGUARDANDO AUTORIZAÇÃO podem ser aprovadas ou rejeitadas")
-        if fix.get("decision"):
-            raise PlatformError(f"esta proposta já foi decidida: {fix['decision']['decision']}")
-        fix["decision"] = {"decision": decision, "at": time.time(), "files": list(fix["proposal_files"])}
-        out: dict[str, Any] = {"decision": decision}
-        if decision == "aprovar":
-            started = self.mave_start(user_id, r["project_id"], r["objective"],
-                                      approved_fix={"check": fix["check"], "files": list(fix["proposal_files"]), "from_run": r["id"]})
-            fix["decision"]["run"] = out["run_id"] = started["run_id"]
-        else:
-            now = time.time()
-            self.store.x("INSERT INTO mave_knowledge(user_id, project_id, kind, signature, summary, evidence_run, confidence, "
-                         "created, updated) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id, kind, signature) DO UPDATE SET "
-                         "seen=seen+1, updated=excluded.updated, evidence_run=excluded.evidence_run, summary=excluded.summary",
-                         (user_id, r["project_id"], "estratégia rejeitada", f"fix:{fix['check']}",
-                          f"proposta '{fix['command']}' em {len(fix['proposal_files'])} arquivo(s) rejeitada pela pessoa",
-                          r["id"], "decisão humana", now, now))
-        self.store.x("UPDATE mave_runs SET report=? WHERE id=? AND user_id=?",
-                     (json.dumps(rep, ensure_ascii=False, default=str), r["id"], user_id))
+        with _MAVE_DECIDE_LOCK:  # ler → conferir → gravar é atômico: duas decisões simultâneas não passam as duas
+            r = self.mave_run_detail(user_id, rid)
+            rep = r.get("report") or {}
+            try:
+                i = int(idx)
+                fix = rep["fixes"][i]
+            except (ValueError, TypeError, KeyError, IndexError):
+                raise PlatformError("proposta não encontrada") from None
+            if fix.get("state") != "AGUARDANDO AUTORIZAÇÃO" or not fix.get("proposal_files"):
+                raise PlatformError("só propostas AGUARDANDO AUTORIZAÇÃO podem ser aprovadas ou rejeitadas")
+            if fix.get("decision"):
+                raise PlatformError(f"esta proposta já foi decidida: {fix['decision']['decision']}")
+
+            def save() -> None:
+                self.store.x("UPDATE mave_runs SET report=? WHERE id=? AND user_id=?",
+                             (json.dumps(rep, ensure_ascii=False, default=str), r["id"], user_id))
+            # a decisão é gravada ANTES de qualquer efeito: se o processo cair depois, ela não pode ser repetida
+            fix["decision"] = {"decision": decision, "at": time.time(), "files": list(fix["proposal_files"])}
+            save()
+            out: dict[str, Any] = {"decision": decision}
+            if decision == "aprovar":
+                try:
+                    started = self.mave_start(user_id, r["project_id"], r["objective"],
+                                              approved_fix={"check": fix["check"], "files": list(fix["proposal_files"]),
+                                                            "from_run": r["id"]})
+                except Exception:
+                    del fix["decision"]  # a execução não começou: a proposta volta a aguardar decisão
+                    save()
+                    raise
+                fix["decision"]["run"] = out["run_id"] = started["run_id"]
+                save()
+            else:
+                now = time.time()
+                self.store.x("INSERT INTO mave_knowledge(user_id, project_id, kind, signature, summary, evidence_run, "
+                             "confidence, created, updated) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id, kind, "
+                             "signature) DO UPDATE SET seen=seen+1, updated=excluded.updated, "
+                             "evidence_run=excluded.evidence_run, summary=excluded.summary",
+                             (user_id, r["project_id"], "estratégia rejeitada", f"fix:{fix['check']}",
+                              f"proposta '{fix['command']}' em {len(fix['proposal_files'])} arquivo(s) rejeitada pela pessoa",
+                              r["id"], "decisão humana", now, now))
         self.store.audit(user_id, f"mave.fix_{decision}", {"run": r["id"], "fix": i, "check": fix["check"],
                                                            "files": len(fix["proposal_files"]), "new_run": out.get("run_id")})
         return out
