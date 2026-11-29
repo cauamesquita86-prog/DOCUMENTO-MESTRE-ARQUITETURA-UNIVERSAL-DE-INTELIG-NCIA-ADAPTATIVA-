@@ -341,7 +341,8 @@ def test_mave2_report_shows_diagnosis_architecture_and_memory(browser, tmp_path,
     subprocess.run("git init -q && git add -A && git -c user.email=a@b -c user.name=t commit -qm i", shell=True, cwd=proj, check=True)
     monkeypatch.setenv("MAESTRO_MAVE_LOCAL_ROOTS", str(tmp_path))
     page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-    page.on("dialog", lambda d: d.accept())
+    answer = {"accept": True}
+    page.on("dialog", lambda d: d.accept() if answer["accept"] else d.dismiss())
     page.goto(url)
     page.fill("#register input[name=email]", "mave2@ex.com")
     page.fill("#register input[name=password]", "senha-forte-123")
@@ -360,6 +361,11 @@ def test_mave2_report_shows_diagnosis_architecture_and_memory(browser, tmp_path,
     page.select_option("#mvkproj", label="falho")
     page.click("#mvkload")
     page.wait_for_selector("#mvknow td:has-text('hipótese')")
+    answer["accept"] = False  # cancelar não invalida nada
+    page.click("#mvknow button:has-text('Invalidar')")
+    page.wait_for_timeout(300)
+    assert page.locator("#mvknow td:has-text('obsoleto')").count() == 0
+    answer["accept"] = True
     page.click("#mvknow button:has-text('Invalidar')")
     page.wait_for_selector("#mvknow td:has-text('obsoleto')")
     assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0

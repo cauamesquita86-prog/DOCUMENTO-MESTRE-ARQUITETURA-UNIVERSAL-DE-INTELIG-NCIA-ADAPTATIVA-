@@ -126,7 +126,7 @@ async function showMave(id) {
         (f.impact && f.impact.length ? `\nimpacto: ${f.impact.map((x) => `${x.module}: risco ${x.risk} (${x.risk_reason})`).join("; ")}` : "") +
         (f.diff ? `\n\n${f.diff.slice(0, 4000)}` : "") })))] : []),
     ...(rep.pending.length ? [el("h4", { textContent: "Pendências" }), el("ul", {}, ...rep.pending.map((p) => el("li", { textContent: p })))] : []),
-    btn("Baixar relatório (JSON)", () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: "application/json" })), download: `mave-${r.id}.json` }); a.click(); }));
+    btn("Baixar relatório (JSON)", () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: "application/json" })), download: `mave-${r.id}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }));
   box.scrollIntoView();
 }
 $("#mvkload").addEventListener("click", async () => {
@@ -134,7 +134,7 @@ $("#mvkload").addEventListener("click", async () => {
   const d = await api(`/api/mave/projects/${pid}/knowledge`); if (!d.ok) return msg($("#mvmsg"), d, "");
   $("#mvknow").replaceChildren(table(d.knowledge, [["kind", "tipo"], ["summary", "registro"], ["confidence", "confiança"], ["seen", "vezes"],
     [(k) => "#" + (k.evidence_run || "?"), "evidência"], ["status", "estado"],
-    [(k) => k.status === "ativo" ? btn("Invalidar", async () => { await api(`/api/mave/knowledge/${k.id}/invalidate`, {}); $("#mvkload").click(); }) : "—", "ações"]]));
+    [(k) => k.status === "ativo" ? btn("Invalidar", async () => { if (!confirm("Marcar este registro da memória como obsoleto? Ele deixa de ser mostrado como contexto.")) return; const r = await api(`/api/mave/knowledge/${k.id}/invalidate`, {}); if (!r.ok) return msg($("#mvmsg"), r, ""); $("#mvkload").click(); }) : "—", "ações"]]));
 });
 $("#mvproj").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
   f.allow_exec = ev.target.allow_exec.checked; f.allow_fix = ev.target.allow_fix.checked; f.allow_net = ev.target.allow_net.checked;

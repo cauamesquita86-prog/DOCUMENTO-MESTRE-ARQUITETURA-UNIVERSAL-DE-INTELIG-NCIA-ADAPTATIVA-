@@ -15,6 +15,9 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 - Contagem de lint a partir da evidência truncada (TRADW: "95" → real 1369); correção desproporcional (311 arquivos de
   estilo); versão sem indicar árvore suja; `__pycache__` deixado no projeto validado; falha sem mensagem diagnosticada
   como se tivesse causa.
+- Windows: caminhos do modelo arquitetural agora em formato POSIX (antes nenhum teste era reconhecido e a correção não
+  executava); arquivos dos testes gravados em UTF-8.
+- Interface: invalidar memória pede confirmação e mostra erro do servidor; download do relatório libera a URL temporária.
 
 ## [Não lançado] — MAVE: validação autônoma
 
