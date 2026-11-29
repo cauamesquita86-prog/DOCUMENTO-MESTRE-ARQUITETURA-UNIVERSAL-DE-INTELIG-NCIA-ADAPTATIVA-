@@ -473,6 +473,18 @@ class Engine:
                 self.arch = ArchModel(workspace)
         except Exception:  # noqa: BLE001 — o modelo é auxiliar; a validação segue sem ele
             self.arch = None
+        self.polyglot = None
+        try:
+            from .mave_langs import PolyglotModel
+            pg = PolyglotModel(workspace)
+            self.polyglot = pg if pg.files else None
+        except Exception:  # noqa: BLE001 — auxiliar, como o modelo Python
+            self.polyglot = None
+        try:
+            from .mave_eco import analyze as _eco
+            self.ecosystems = _eco(workspace)
+        except Exception:  # noqa: BLE001
+            self.ecosystems = None
 
     def _env(self) -> dict:
         keep = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "TEMP",
@@ -637,6 +649,8 @@ class Engine:
         fp = hashlib.sha256(frz.stdout.encode()).hexdigest()[:16]
         self.env_info = {"python": self.python, "freeze_sha256": fp, "packages": len(frz.stdout.splitlines()), "missing": missing}
         lines.append(f"ambiente: {self.python} · {self.env_info['packages']} pacotes · impressão digital {fp}")
+        for f in (self.ecosystems or {}).get("findings", []):  # informativo: não muda aprovação desta verificação
+            lines.append(f"[{f['severity']}] {f['finding']} — {f['evidence']}")
         out = "\n".join(lines)
         ok = not missing
         why = (f"{len(deps)} declarada(s), todas disponíveis" if ok else
@@ -840,6 +854,8 @@ def report(project: dict, objective: str, disc: dict, checks: list[Check], resul
             | {"budget_usd": project.get("budget_usd", 0)},
             "plan_detail": plan_detail(objective, checks),
             "architecture": engine.arch.summary() if engine is not None and engine.arch is not None else None,
+            "architecture_other_languages": engine.polyglot.summary() if engine is not None and engine.polyglot is not None else None,
+            "ecosystems": engine.ecosystems if engine is not None else None,
             "issues": engine.issues if engine is not None else [],
             "environment": engine.env_info if engine is not None else {},
             "areas": interpret(objective), "discovery": disc,

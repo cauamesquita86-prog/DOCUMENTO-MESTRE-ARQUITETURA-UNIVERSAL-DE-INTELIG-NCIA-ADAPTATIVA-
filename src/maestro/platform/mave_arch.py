@@ -33,6 +33,26 @@ def _module_name(rel: Path) -> str:
     return ".".join(parts)
 
 
+def _import_nodes(tree: ast.AST) -> list[tuple[ast.stmt, bool]]:
+    """Comandos import/from-import com a indicação "dentro de função" (carga tardia), em ordem de linha.
+
+    Percorre só comandos (imports são comandos), sem descer em expressões — uma única passada por arquivo."""
+    out: list[tuple[ast.stmt, bool]] = []
+    stack: list[tuple[ast.AST, bool]] = [(tree, False)]
+    while stack:
+        node, inside = stack.pop()
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            out.append((node, inside))
+            continue
+        inner = inside or isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for field in ("body", "orelse", "finalbody", "handlers", "cases"):
+            for c in getattr(node, field, None) or ():
+                if isinstance(c, (ast.stmt, ast.excepthandler, ast.match_case)):
+                    stack.append((c, inner))
+    out.sort(key=lambda t: (t[0].lineno, t[0].col_offset))
+    return out
+
+
 class ArchModel:
     def __init__(self, root: str | Path, max_files: int = 6000):
         self.root = Path(root)
@@ -41,6 +61,7 @@ class ArchModel:
         self.external: dict[str, set[str]] = {}         # módulo → pacotes de terceiros
         self.lazy: set[tuple[str, str]] = set()          # arestas criadas por import dentro de função (carga tardia)
         self.truncated = False
+        self._rev: dict[str, set[str]] | None = None
         self._scan(max_files)
 
     # -- construção ----------------------------------------------------------------------------------------------
@@ -68,15 +89,14 @@ class ArchModel:
             self.modules[name] = {"file": rel.as_posix(), "is_test": _is_test(rel.as_posix()), "lines": src.count("\n") + 1,
                                   "entry": entry or rel.name == "__main__.py", "parse_error": err, "_tree": tree}
         names = set(self.modules)
+        tops = {n.split(".")[0] for n in names}
         for name, info in self.modules.items():
             tree = info.pop("_tree")
             self.edges[name], self.external[name] = {}, set()
             if tree is None:
                 continue
             pkg = name if info["file"].endswith("__init__.py") else name.rpartition(".")[0]
-            inner = {id(n) for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
-                     for n in ast.walk(f)}
-            for node in ast.walk(tree):
+            for node, in_func in _import_nodes(tree):
                 targets: list[str] = []
                 if isinstance(node, ast.Import):
                     targets = [a.name for a in node.names]
@@ -92,13 +112,13 @@ class ArchModel:
                     if hit and hit != name:
                         first = hit not in self.edges[name]
                         self.edges[name].setdefault(hit, f"{info['file']}:{node.lineno}")
-                        if id(node) in inner and first:
+                        if in_func and first:
                             self.lazy.add((name, hit))
-                        elif id(node) not in inner:
+                        elif not in_func:
                             self.lazy.discard((name, hit))
                     elif not hit and t:
                         top = t.split(".")[0]
-                        if top and top not in STDLIB and top not in {n.split(".")[0] for n in names}:
+                        if top and top not in STDLIB and top not in tops:
                             self.external[name].add(top)
 
     @staticmethod
@@ -111,11 +131,17 @@ class ArchModel:
         return None
 
     # -- consultas -----------------------------------------------------------------------------------------------
+    def _reverse(self) -> dict[str, set[str]]:
+        """Mapa reverso (quem importa cada módulo), calculado uma vez — o grafo não muda depois da leitura."""
+        if self._rev is None:
+            self._rev = {}
+            for a, ds in self.edges.items():
+                for b in ds:
+                    self._rev.setdefault(b, set()).add(a)
+        return self._rev
+
     def dependents(self, mod: str, transitive: bool = True) -> list[str]:
-        rev: dict[str, set[str]] = {}
-        for a, ds in self.edges.items():
-            for b in ds:
-                rev.setdefault(b, set()).add(a)
+        rev = self._reverse()
         seen, stack = set(), [mod]
         while stack:
             for d in rev.get(stack.pop(), ()):

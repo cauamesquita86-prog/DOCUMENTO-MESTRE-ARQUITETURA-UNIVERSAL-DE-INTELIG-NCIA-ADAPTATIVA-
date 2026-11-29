@@ -338,6 +338,12 @@ def test_mave2_report_shows_diagnosis_architecture_and_memory(browser, tmp_path,
     (proj / "svc.py").write_text("def cfg():\n    return {}['URL']\n")
     (proj / "tests" / "test_svc.py").write_text("from svc import cfg\n\ndef test_1():\n    cfg()\n\ndef test_2():\n    cfg()\n")
     (proj / "pyproject.toml").write_text("[project]\nname='p'\nversion='0'\n[tool.pytest.ini_options]\npythonpath=['.']\n")
+    (proj / "web").mkdir()
+    (proj / "web" / "app.ts").write_text("import { u } from './util'\nconst m = await import(nome)\n")
+    (proj / "web" / "util.ts").write_text("export const u = 1\n")
+    (proj / "package.json").write_text('{"dependencies": {"react": "18"}}')
+    (proj / "package-lock.json").write_text("{}")
+    (proj / "yarn.lock").write_text("")
     subprocess.run("git init -q && git add -A && git -c user.email=a@b -c user.name=t commit -qm i", shell=True, cwd=proj, check=True)
     monkeypatch.setenv("MAESTRO_MAVE_LOCAL_ROOTS", str(tmp_path))
     page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
@@ -358,6 +364,8 @@ def test_mave2_report_shows_diagnosis_architecture_and_memory(browser, tmp_path,
     page.wait_for_selector("#mvreport:not([hidden]) h3", timeout=120000)
     txt = page.inner_text("#mvreport")
     assert "Diagnóstico" in txt and "HIPÓTESE" in txt and "causa comum" in txt and "Arquitetura" in txt and "MAVE 2.0" in txt
+    assert "Outras linguagens" in txt and "TypeScript: 2" in txt and "não resolvidas: 1" in txt
+    assert "Ecossistemas de dependências" in txt and "travas de gerenciadores JavaScript diferentes" in txt
     page.select_option("#mvkproj", label="falho")
     page.click("#mvkload")
     page.wait_for_selector("#mvknow td:has-text('hipótese')")

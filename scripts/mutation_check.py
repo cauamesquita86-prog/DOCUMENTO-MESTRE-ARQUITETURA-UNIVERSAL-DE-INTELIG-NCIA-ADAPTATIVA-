@@ -64,6 +64,11 @@ MUTANTS = [
      "tests/test_mave2.py", "MAVE não reverte correção que causou regressão"),
     ("platform/mave.py", "        if len(cand) > limit:", "        if False:",
      "tests/test_mave2.py", "MAVE aplica correção ampla sem autorização"),
+    # analisadores de outras linguagens: inferência nunca vira fato
+    ("platform/mave_langs.py", '                if kind == "não resolvido":', '                if False:',
+     "tests/test_mave_langs.py", "importação com caminho calculado tratada como dependência confirmada"),
+    ("platform/mave_langs.py", 'edges = {a: [b for b, e in ds.items() if e["kind"] == "estático"]', 'edges = {a: [b for b, e in ds.items() if True]',
+     "tests/test_mave_langs.py", "import dinâmico fecha ciclo de carga"),
 ]
 
 
