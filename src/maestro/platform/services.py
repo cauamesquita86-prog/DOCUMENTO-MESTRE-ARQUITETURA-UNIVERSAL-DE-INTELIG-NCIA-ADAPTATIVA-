@@ -400,9 +400,16 @@ class Maestro(Platform):
         src = self._mave_source_ok(str(d.get("source") or ""))
         if len(self.store.q("SELECT id FROM mave_projects WHERE user_id=?", (user_id,))) >= 30:
             raise PlatformError("limite de 30 projetos")
-        pid = self.store.x("INSERT INTO mave_projects(user_id, name, source, budget_usd, allow_exec, allow_fix, allow_net, created) "
-                           "VALUES (?,?,?,?,?,?,?,?)", (user_id, name, src, budget, int(bool(d.get("allow_exec"))),
-                                                        int(bool(d.get("allow_fix"))), int(d.get("allow_net", True) is not False), time.time()))
+        try:
+            max_fix = int(d.get("max_fix_files") or 20)
+        except (TypeError, ValueError):
+            raise PlatformError("limite de arquivos por correção inválido") from None
+        if not 1 <= max_fix <= 500:
+            raise PlatformError("limite de arquivos por correção entre 1 e 500")
+        pid = self.store.x("INSERT INTO mave_projects(user_id, name, source, budget_usd, allow_exec, allow_fix, allow_net, "
+                           "allow_install, max_fix_files, created) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                           (user_id, name, src, budget, int(bool(d.get("allow_exec"))), int(bool(d.get("allow_fix"))),
+                            int(d.get("allow_net", True) is not False), int(bool(d.get("allow_install"))), max_fix, time.time()))
         self.store.audit(user_id, "mave.project_create", {"id": pid, "exec": bool(d.get("allow_exec")), "fix": bool(d.get("allow_fix"))})
         return self._mave_project(user_id, pid)
 
@@ -411,7 +418,10 @@ class Maestro(Platform):
         if not r:
             raise PlatformError("projeto não encontrado")
         p = r[0]
-        return p | {"allow_exec": bool(p["allow_exec"]), "allow_fix": bool(p["allow_fix"]), "allow_net": bool(p["allow_net"])}
+        return p | {"allow_exec": bool(p["allow_exec"]), "allow_fix": bool(p["allow_fix"]), "allow_net": bool(p["allow_net"]),
+                    "allow_install": bool(p.get("allow_install")),
+                    # não implementado (exigiria token com escrita): sempre falso, exibido como indisponível
+                    "allow_remote_write": False, "allow_deploy": False}
 
     def mave_delete_project(self, user_id: int, pid: Any) -> None:
         p = self._mave_project(user_id, pid)
@@ -446,6 +456,39 @@ class Maestro(Platform):
             out[r["name"]] = self.vault.open(user_id, r["secret"])  # do projeto sobrescreve a geral
             self.store.x("UPDATE mave_secrets SET last_used=? WHERE id=?", (time.time(), r["id"]))
         return out
+
+    def mave_knowledge(self, user_id: int, pid: Any, include_invalid: bool = False) -> list[dict]:
+        p = self._mave_project(user_id, pid)
+        q = "SELECT * FROM mave_knowledge WHERE user_id=? AND project_id=?" + ("" if include_invalid else " AND status='ativo'")
+        return self.store.q(q + " ORDER BY updated DESC LIMIT 200", (user_id, p["id"]))
+
+    def _mave_learn(self, user_id: int, pid: int, rid: int, rep: dict) -> None:
+        """Memória técnica: registra o que a evidência sustenta, com tipo e confiança. Hipóteses repetidas viram
+        'padrão recorrente' (contagem), nunca 'confirmado'; confirmação só vem de correção APROVADA na verificação
+        independente — e vale só para ESTE projeto (nada é aplicado em outro automaticamente)."""
+        now = time.time()
+
+        def put(kind, sig, summary, conf):
+            self.store.x("INSERT INTO mave_knowledge(user_id, project_id, kind, signature, summary, evidence_run, confidence, "
+                         "created, updated) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id, kind, signature) DO UPDATE SET "
+                         "seen=seen+1, updated=excluded.updated, evidence_run=excluded.evidence_run, summary=excluded.summary",
+                         (user_id, pid, kind, sig, summary[:500], rid, conf, now, now))
+        for it in rep.get("issues", []):
+            put("hipótese", it["id"], f"{it['description']} — causa provável: {it['probable_cause']}", it["confidence"])
+        for f in rep.get("fixes", []):
+            if f.get("state") == "APROVADA":
+                put("confirmado neste projeto", f"fix:{f['check']}", f"correção '{f['command']}' aprovada (regressão ok)", "alta")
+            elif f.get("state") == "REVERTIDA":
+                put("estratégia rejeitada", f"fix:{f['check']}", f"correção '{f['command']}' revertida: {f.get('reason')}", "alta")
+        rows = self.store.q("SELECT id, seen FROM mave_knowledge WHERE project_id=? AND kind='hipótese' AND seen>=3", (pid,))
+        for r in rows:
+            self.store.x("UPDATE mave_knowledge SET confidence='padrão recorrente (não confirmado)' WHERE id=?", (r["id"],))
+
+    def mave_invalidate_knowledge(self, user_id: int, kid: Any) -> None:
+        if not self.store.xc("UPDATE mave_knowledge SET status='obsoleto', updated=? WHERE id=? AND user_id=?",
+                             (time.time(), int(kid), user_id)):
+            raise PlatformError("registro não encontrado")
+        self.store.audit(user_id, "mave.knowledge_invalidate", {"id": int(kid)})
 
     def mave_state(self, user_id: int) -> dict:
         q = self.store.q
@@ -521,8 +564,10 @@ class Maestro(Platform):
                     runner = lambda max_usd: run_validation(self, user_id, max_usd) if max_usd > 0 else {"providers": []}  # noqa: E731
                 eng = mave.Engine(ws, p, {k: v for k, v in secrets.items() if k != "GIT_TOKEN"}, is_maestro, job.cancel, prog,
                                   runner)
+                eng.knowledge = self.mave_knowledge(user_id, p["id"])
                 res = eng.run(checks)
-                rep = mave.report(p, objective, disc, checks, res, eng.fixes, eng.spent, started, rid)
+                rep = mave.report(p, objective, disc, checks, res, eng.fixes, eng.spent, started, rid, eng)
+                self._mave_learn(user_id, p["id"], rid, rep)
                 problems = mave.verify_report(rep)
                 rep["independent_report_check"] = problems or "ok"
                 final = "cancelada" if job.cancel.is_set() else ("concluída" if not problems else "concluída com divergências")

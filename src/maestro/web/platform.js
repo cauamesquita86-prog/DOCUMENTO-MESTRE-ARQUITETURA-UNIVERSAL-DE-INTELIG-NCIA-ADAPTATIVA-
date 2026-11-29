@@ -86,10 +86,12 @@ async function loadMave() {
   const d = await api("/api/mave"); if (!d.ok) return; MV = d.mave;
   const pname = (id) => (MV.projects.find((p) => p.id === id) || {}).name || (id == null ? "todos os projetos" : "#" + id);
   $("#mvprojects").replaceChildren(table(MV.projects, [["name", "projeto"], ["source", "origem"], [(p) => "US$ " + p.budget_usd, "orçamento"],
-    [(p) => [p.allow_exec ? "executar" : "", p.allow_fix ? "corrigir" : "", p.allow_net ? "internet" : ""].filter(Boolean).join(", ") || "só análise", "autorizações"],
+    [(p) => [p.allow_exec ? "executar" : "", p.allow_fix ? `corrigir (até ${p.max_fix_files} arq.)` : "", p.allow_net ? "internet" : "",
+      p.allow_install ? "instalar dependências" : ""].filter(Boolean).join(", ") || "só análise", "autorizações"],
+    [(p) => { const r = MV.runs.find((x) => x.project_id === p.id); return r ? `#${r.id} ${r.status}` : "nunca validado"; }, "última validação"],
     [(p) => btn("Remover", async () => { if (confirm(`Remover o projeto "${p.name}", suas credenciais e execuções?`)) { await api(`/api/mave/projects/${p.id}/delete`, {}); loadMave(); } }), "ações"]]));
   const opts = (all) => [...(all ? [el("option", { value: "", textContent: "todos os projetos" })] : []), ...MV.projects.map((p) => el("option", { value: String(p.id), textContent: p.name }))];
-  $("#mvsecproj").replaceChildren(...opts(true)); $("#mvrunproj").replaceChildren(...opts(false));
+  $("#mvsecproj").replaceChildren(...opts(true)); $("#mvrunproj").replaceChildren(...opts(false)); $("#mvkproj").replaceChildren(...opts(false));
   $("#mvsecrets").replaceChildren(table(MV.secrets, [["name", "credencial"], [(x) => pname(x.project_id), "uso"],
     [(x) => (x.last_used ? new Date(x.last_used * 1000).toLocaleString() : "nunca"), "último uso"],
     [(x) => btn("Revogar", async () => { await api(`/api/mave/secrets/${x.id}/delete`, {}); loadMave(); }), "ações"]]));
@@ -108,13 +110,35 @@ async function showMave(id) {
     table(rep.results, [["title", "verificação"], ["level", "nível de prova"],
       [(x) => el("b", { class: MVOK.includes(x.status) ? "okmsg" : x.status === "REPROVADO" ? "err" : "", textContent: x.status }), "estado"],
       ["detail", "detalhe"], [(x) => (x.evidence ? `${x.evidence.command.slice(0, 60)} · saída sha256 ${x.evidence.output_sha256.slice(0, 10)}` : "—"), "evidência"]]),
-    ...(rep.fixes.length ? [el("h4", { textContent: "Correções aplicadas" }), ...rep.fixes.map((f) => el("pre", { className: "answer", textContent: `${f.command}\narquivos: ${f.files.join(", ") || "nenhum"}\ntestes protegidos (revertidos): ${f.tests_protected.join(", ") || "nenhum"}\n\n${f.diff.slice(0, 4000)}` }))] : []),
+    el("p", { class: "note", textContent: `MAVE ${rep.mave_version || "1"} · versão examinada: ${rep.version} · permissões: ${Object.entries(rep.permissions || {}).map(([k, v]) => `${k}=${v}`).join(", ")}` }),
+    ...(rep.plan_detail && rep.plan_detail.uncertainty ? [el("p", { class: "err", textContent: "Incerteza: " + rep.plan_detail.uncertainty })] : []),
+    ...(rep.architecture ? [el("h4", { textContent: "Arquitetura (do código, com origem rastreável)" }),
+      el("p", { class: "note", textContent: `${rep.architecture.modules} módulos · ${rep.architecture.test_modules} de teste · ${rep.architecture.edges} dependências internas · ciclos na carga: ${rep.architecture.cycles.length} · módulos sem teste que os exercite: ${rep.architecture.untested_modules} · mais dependidos: ${rep.architecture.most_depended.slice(0, 5).map(([m, n]) => `${m} (${n})`).join(", ")} · ${rep.architecture.limitations}` })] : []),
+    ...((rep.issues || []).length ? [el("h4", { textContent: "Diagnóstico (hipóteses com evidência — não são fatos confirmados)" }),
+      table(rep.issues, [["status", "estado"], ["description", "problema"], ["probable_cause", "causa provável"], ["confidence", "confiança"],
+        [(i) => i.location ? `${i.location}${i.component ? " (" + i.component + ")" : ""}` : "—", "local"], [(i) => i.affected_count, "testes afetados"],
+        [(i) => (i.proof_needed || []).join("; "), "como comprovar"], [(i) => i.memory || "", "memória"]])] : []),
+    ...(rep.fixes.length ? [el("h4", { textContent: "Correções" }), ...rep.fixes.map((f) => el("div", {},
+      el("p", { textContent: `${f.check}: ${f.state}${f.reason ? " — " + f.reason : ""}` }),
+      el("pre", { className: "answer", textContent: `${f.command}\napontados: ${f.flagged_files ?? "?"} · aplicados: ${(f.files || []).join(", ") || "nenhum"}\n` +
+        Object.entries(f.excluded || {}).map(([k, v]) => `excluídos — ${k}: ${v.length ? v.slice(0, 10).join(", ") + (v.length > 10 ? ` … (+${v.length - 10})` : "") : "nenhum"}`).join("\n") +
+        (f.proposal_files ? `\nPROPOSTA (não aplicada): ${f.proposal_files.length} arquivos — ${f.proposal_files.slice(0, 10).join(", ")}` : "") +
+        (f.impact && f.impact.length ? `\nimpacto: ${f.impact.map((x) => `${x.module}: risco ${x.risk} (${x.risk_reason})`).join("; ")}` : "") +
+        (f.diff ? `\n\n${f.diff.slice(0, 4000)}` : "") })))] : []),
     ...(rep.pending.length ? [el("h4", { textContent: "Pendências" }), el("ul", {}, ...rep.pending.map((p) => el("li", { textContent: p })))] : []),
-    btn("Baixar relatório (JSON)", () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: "application/json" })), download: `mave-${r.id}.json` }); a.click(); }));
+    btn("Baixar relatório (JSON)", () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: "application/json" })), download: `mave-${r.id}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }));
   box.scrollIntoView();
 }
+$("#mvkload").addEventListener("click", async () => {
+  const pid = $("#mvkproj").value; if (!pid) return;
+  const d = await api(`/api/mave/projects/${pid}/knowledge`); if (!d.ok) return msg($("#mvmsg"), d, "");
+  $("#mvknow").replaceChildren(table(d.knowledge, [["kind", "tipo"], ["summary", "registro"], ["confidence", "confiança"], ["seen", "vezes"],
+    [(k) => "#" + (k.evidence_run || "?"), "evidência"], ["status", "estado"],
+    [(k) => k.status === "ativo" ? btn("Invalidar", async () => { if (!confirm("Marcar este registro da memória como obsoleto? Ele deixa de ser mostrado como contexto.")) return; const r = await api(`/api/mave/knowledge/${k.id}/invalidate`, {}); if (!r.ok) return msg($("#mvmsg"), r, ""); $("#mvkload").click(); }) : "—", "ações"]]));
+});
 $("#mvproj").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
   f.allow_exec = ev.target.allow_exec.checked; f.allow_fix = ev.target.allow_fix.checked; f.allow_net = ev.target.allow_net.checked;
+  f.allow_install = ev.target.allow_install.checked; f.max_fix_files = +f.max_fix_files || 20;
   const d = await api("/api/mave/projects", f); msg($("#mvmsg"), d, d.ok ? `Projeto "${d.project.name}" cadastrado.` : ""); loadMave(); });
 $("#mvsecret").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
   const d = await api("/api/mave/secrets", { name: f.name, value: f.value, project_id: f.project_id || null });

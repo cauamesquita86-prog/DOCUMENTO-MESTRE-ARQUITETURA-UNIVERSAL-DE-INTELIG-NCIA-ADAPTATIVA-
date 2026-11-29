@@ -137,6 +137,23 @@ def git_commit(root: Path) -> str | None:
         return None
 
 
+def git_state(root: Path) -> dict[str, Any]:
+    """Commit + alterações não commitadas (antes, só o commit: um relatório podia citar um commit que NÃO era o código
+    validado — achado na auditoria do MAVE 2.0)."""
+    c = git_commit(root)
+    if not c:
+        return {"commit": None, "dirty": None, "label": "sem git"}
+    try:
+        st = subprocess.run(["git", "-C", str(root), "status", "--porcelain"], capture_output=True, text=True, timeout=30).stdout
+        diff = subprocess.run(["git", "-C", str(root), "diff", "HEAD"], capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {"commit": c, "dirty": None, "label": f"{c} (estado da árvore desconhecido)"}
+    files = [ln[3:] for ln in st.splitlines() if ln.strip()]
+    h = hashlib.sha256((diff + "\n".join(sorted(files))).encode()).hexdigest()[:12] if files else None
+    return {"commit": c, "dirty": len(files), "dirty_sha256": h, "dirty_files": files[:50],
+            "label": c if not files else f"{c} + {len(files)} alteração(ões) não commitada(s) [{h}]"}
+
+
 def discover(root: str | Path) -> dict[str, Any]:
     """Descobre a arquitetura lendo arquivos (nada é executado)."""
     root = Path(root)
@@ -185,7 +202,7 @@ def discover(root: str | Path) -> dict[str, Any]:
                 env_names.add(next(x for x in g if x))
     deps_l = {d.lower() for d in deps}
     return {
-        "root": str(root), "commit": git_commit(root),
+        "root": str(root), "commit": git_commit(root), "worktree": git_state(root),
         "languages": dict(sorted(langs.items(), key=lambda kv: -kv[1])),
         "frameworks": sorted({v for k, v in FRAMEWORKS.items() if k in deps_l}),
         "databases": sorted({v for k, v in DB_HINTS.items() if any(k in d for d in deps_l)}),
@@ -218,6 +235,27 @@ def interpret(objective: str) -> list[str]:
     return areas or ["estrutura", "testes", "seguranca"]
 
 
+ACCEPT = {"static": "a ferramenta conclui sem apontamentos/erros", "local": "execução local termina com sucesso verificado na saída",
+          "sim": "todas as verificações do simulador aprovadas", "real": "chamada real concluída com evidência do provedor",
+          "ops": "operação comprovada no ambiente autorizado"}
+
+
+def plan_detail(objective: str, checks: list[Check]) -> dict:
+    """Plano explicado: o que foi entendido, o que se assume, o que falta e como cada item será julgado."""
+    areas = interpret(objective)
+    o = f" {objective.lower()} "
+    understood = any(w in o for ws in AREAS.values() for w in ws) or any(w in o for w in ALL_WORDS)
+    return {"objective": objective, "areas": areas,
+            "uncertainty": None if understood else "objetivo sem termos reconhecidos: aplicado o plano padrão (estrutura, "
+                                                   "testes, segurança); descreva a área desejada para um plano específico",
+            "hypotheses": ["os testes existentes representam o comportamento esperado do projeto",
+                           "o ambiente de execução tem as dependências declaradas (verificado em ambiente.dependencias)"],
+            "steps": [{"id": c.id, "requirement": c.title, "level": LEVELS[c.level], "acceptance": ACCEPT[c.level],
+                       "depends_on": c.depends, "needs": c.needs, "human_authorization": [n for n in c.needs if n in ("exec", "budget", "net")],
+                       "risk": "custo" if c.cost_usd else ("executa código do projeto" if c.cmd and c.level != "static" else "leitura")}
+                      for c in checks]}
+
+
 def plan(disc: dict, objective: str, project: dict, is_maestro: bool = False) -> list[Check]:
     areas = interpret(objective)
     py = sys.executable
@@ -232,8 +270,17 @@ def plan(disc: dict, objective: str, project: dict, is_maestro: bool = False) ->
         checks.append(Check("estrutura.configs", "Arquivos de configuração JSON válidos", "estrutura", "static",
                             builtin="json_configs"))
     if "qualidade" in areas and "Python" in langs and shutil.which("ruff"):
-        checks.append(Check("qualidade.ruff", "Análise estática (ruff)", "qualidade", "static",
-                            ["ruff", "check", "--output-format=concise", "."], "ruff", fix_cmd=["ruff", "check", "--fix", "-q", "."]))
+        root = Path(disc["root"])
+        configured = (root / "ruff.toml").exists() or (root / ".ruff.toml").exists() or \
+            "[tool.ruff" in _read(root / "pyproject.toml")
+        if configured:  # regras do próprio projeto
+            checks.append(Check("qualidade.ruff", "Análise estática (ruff, regras do projeto)", "qualidade", "static",
+                                ["ruff", "check", "--output-format=concise", "."], "ruff", fix_cmd=["ruff", "check", "--fix", "-q"]))
+        else:  # sem configuração: só regras de ERRO real (sintaxe, nomes indefinidos, comparações inválidas), não estilo
+            sel = ["--isolated", "--select", "E9,F63,F7,F82"]
+            checks.append(Check("qualidade.ruff", "Erros reais de código (ruff, regras conservadoras: projeto sem config. de lint)",
+                                "qualidade", "static", ["ruff", "check", *sel, "--output-format=concise", "."], "ruff",
+                                fix_cmd=["ruff", "check", *sel, "--fix", "-q"]))
     if "seguranca" in areas:
         checks.append(Check("seguranca.segredos", "Nenhum segredo com formato conhecido no código", "seguranca", "static",
                             builtin="secrets"))
@@ -244,6 +291,9 @@ def plan(disc: dict, objective: str, project: dict, is_maestro: bool = False) ->
         cmd = ["pip-audit", "-r", req] if req else ["pip-audit", "."]
         checks.append(Check("dependencias.vulnerabilidades", "Dependências sem vulnerabilidades conhecidas (pip-audit)",
                             "dependencias", "static", cmd, "pipaudit", needs=["net"], timeout=600))
+    if ("testes" in areas or "dependencias" in areas or "estrutura" in areas) and "Python" in langs:
+        checks.append(Check("ambiente.dependencias", "Dependências declaradas disponíveis no ambiente", "dependencias", "static",
+                            builtin="env_deps"))
     runner = disc["tests"]["runner"]
     if "testes" in areas or "desempenho" in areas:
         if runner == "pytest":
@@ -339,8 +389,11 @@ def run_cmd(cmd: list[str], cwd: str, env: dict, timeout: int, secrets: list[str
     text = _redact(out.decode("utf-8", "replace"), secrets)
     # guarda início E fim: resumos aparecem em qualquer ponto da saída (ex.: cabeçalho de relatório)
     shown = text if len(text) <= 8000 else text[:2000] + "\n[… trecho omitido …]\n" + text[-6000:]
+    from .mave_diag import extract
+    lint = [ln for ln in text.splitlines() if _LINT_LINE.match(ln)][:5000]
     return Evidence(" ".join(cmd), p.returncode, round(time.time() - t0, 2), t0, shown,
-                    hashlib.sha256(text.encode()).hexdigest(), len(text), None)
+                    hashlib.sha256(text.encode()).hexdigest(), len(text), None,
+                    {"diag": extract(text), "lint": lint, "lint_count": len(lint)})
 
 
 # arquivos de teste nunca são alterados por correções (inclui nomes em português: teste_x.py, testes/)
@@ -374,8 +427,9 @@ class Verifier:
             return ok, f"{p} aprovados, {f} falhas (código {code})" + ("" if ok or f else " — código de saída indica falha")
         if parser == "ruff":
             ok = code == 0
-            n = len([ln for ln in out.splitlines() if _LINT_LINE.match(ln)])
-            return ok, "sem apontamentos" if ok else f"{n} apontamentos"
+            m = re.search(r"Found (\d+) errors?", out)  # resumo da própria ferramenta (a evidência pode estar truncada)
+            n = int(m[1]) if m else ev.extra.get("lint_count")
+            return ok, "sem apontamentos" if ok else (f"{n} apontamentos" if n is not None else "apontamentos (contagem indisponível)")
         if parser == "pipaudit":
             if "No known vulnerabilities" in out:
                 return True, "nenhuma vulnerabilidade conhecida"
@@ -407,7 +461,18 @@ class Engine:
         self.real_runner, self.max_seconds = real_runner, max_seconds
         self.results: dict[str, dict] = {}
         self.fixes: list[dict] = []
+        self.issues: list[dict] = []
         self.spent = 0.0
+        self.python = sys.executable  # trocado pelo ambiente isolado quando o MAVE instala dependências
+        self.env_info: dict[str, Any] = {}
+        self.knowledge: list[dict] = []  # memória técnica do projeto (só consulta; nunca aplicada automaticamente)
+        self.arch = None
+        try:
+            from .mave_arch import ArchModel
+            if any(Path(workspace).rglob("*.py")):
+                self.arch = ArchModel(workspace)
+        except Exception:  # noqa: BLE001 — o modelo é auxiliar; a validação segue sem ele
+            self.arch = None
 
     def _env(self) -> dict:
         keep = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "TEMP",
@@ -416,7 +481,8 @@ class Engine:
             keep.update({k: v for k, v in os.environ.items() if k.upper() in (
                 "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
                 "CURL_CA_BUNDLE", "PIP_INDEX_URL", "PIP_CERT", "NODE_EXTRA_CA_CERTS")})
-        keep.update({"PYTHONIOENCODING": "utf-8", "CI": "1", "MAESTRO_MAVE": "1"})
+        # PYTHONDONTWRITEBYTECODE: não deixar __pycache__ no projeto validado (achado pelos testes do MAVE 2.0)
+        keep.update({"PYTHONIOENCODING": "utf-8", "CI": "1", "MAESTRO_MAVE": "1", "PYTHONDONTWRITEBYTECODE": "1"})
         if self.is_maestro:
             keep["PYTHONPATH"] = str(Path(self.ws) / "src")
         keep.update(self.secrets)  # SÓ as credenciais associadas a este projeto
@@ -450,6 +516,8 @@ class Engine:
         import tempfile
         tmp = tempfile.mkdtemp(prefix="mave-")  # saídas auxiliares FORA do projeto validado (não suja o repositório)
         cmd = [x.replace("{tmp}", tmp) for x in c.cmd]
+        if cmd and cmd[0] == sys.executable:
+            cmd[0] = self.python
         ev = run_cmd(cmd, self.ws, self._env(), c.timeout, sec, self.cancel)
         ev.commit = git_commit(Path(self.ws))
         ok, why = Verifier.passed(c.parser, ev)
@@ -504,6 +572,8 @@ class Engine:
             out = json.dumps({"providers": [{"provider": p["provider"], "model": p.get("model"), "checks": p["checks"]}
                                             for p in provs], "real": rep.get("real")}, ensure_ascii=False)[:6000]
             ok, why = (not fails and bool(rep.get("real"))), (f"{len(provs)} provedor(es); falhas: {fails}" if fails else f"{len(provs)} provedor(es) aprovados")
+        elif c.builtin == "env_deps":
+            return self._env_deps(c)
         elif c.builtin == "declared_service":
             return self._declared_service(c)
         else:
@@ -512,6 +582,68 @@ class Engine:
         ev = Evidence(f"[verificação interna] {c.builtin}", 0 if ok else 1, round(time.time() - t0, 2), t0, out[-6000:],
                       hashlib.sha256(out[-6000:].encode()).hexdigest(), len(out[-6000:]), git_commit(root))
         return ev, ok, why
+
+    _MOD_ALIASES = {"pyyaml": "yaml", "scikit-learn": "sklearn", "python-dateutil": "dateutil", "beautifulsoup4": "bs4",
+                    "pillow": "PIL", "opencv-python": "cv2", "python-binance": "binance", "typing-extensions": "typing_extensions",
+                    "python-dotenv": "dotenv", "attrs": "attr", "protobuf": "google.protobuf", "msgpack-python": "msgpack"}
+
+    def _declared_deps(self) -> list[str]:
+        root, names = Path(self.ws), []
+        req = root / "requirements.txt"
+        if req.exists():
+            names += re.findall(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)", _read(req), re.M)
+        pp = _read(root / "pyproject.toml")
+        m = re.search(r"^dependencies\s*=\s*\[(.*?)\]", pp, re.S | re.M)
+        if m:
+            names += re.findall(r"[\"']\s*([A-Za-z0-9][A-Za-z0-9_.-]*)", m.group(1))
+        return sorted({n.lower() for n in names})
+
+    def _missing(self, deps: list[str]) -> list[str]:
+        mods = {d: self._MOD_ALIASES.get(d, d.replace("-", "_")) for d in deps}
+        code = ("import importlib.util, json, sys\nm=json.loads(sys.argv[1])\n"
+                "print(json.dumps([d for d, x in m.items() if importlib.util.find_spec(x) is None]))")
+        r = subprocess.run([self.python, "-c", code, json.dumps(mods)], capture_output=True, text=True, timeout=120,
+                           env=self._env(), cwd=self.ws)
+        try:
+            return json.loads(r.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return deps
+
+    def _env_deps(self, c: Check):
+        """Ambiente reproduzível: confere dependências declaradas, instala em ambiente ISOLADO só com permissão
+        (nunca no Python do sistema) e registra a impressão digital das versões (pip freeze)."""
+        t0, deps = time.time(), self._declared_deps()
+        missing = self._missing(deps) if deps else []
+        lines = [f"declaradas: {', '.join(deps) or 'nenhuma'}", f"ausentes: {', '.join(missing) or 'nenhuma'}"]
+        if missing and self.project.get("allow_install"):
+            import tempfile
+            venv = Path(tempfile.gettempdir()) / f"mave-venv-{hashlib.sha256(self.ws.encode()).hexdigest()[:10]}"
+            if not (venv / "pyvenv.cfg").exists():
+                subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(venv)], capture_output=True, timeout=300)
+            vpy = str(venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+            src = ["-r", "requirements.txt"] if (Path(self.ws) / "requirements.txt").exists() else ["."]
+            # com internet: isolamento de build padrão do pip (baixa setuptools); sem internet: usa o do sistema
+            iso = [] if self.project.get("allow_net", True) else ["--no-build-isolation"]
+            ev = run_cmd([vpy, "-m", "pip", "install", "-q", *iso, *src], self.ws, self._env(), 900,
+                         list(self.secrets.values()), self.cancel)
+            lines.append(f"instalação no ambiente isolado {venv.name}: código {ev.exit_code}")
+            if ev.exit_code == 0:
+                self.python = vpy
+                missing = self._missing(deps)
+                lines.append(f"ausentes após instalar: {', '.join(missing) or 'nenhuma'}")
+            else:
+                lines.append(ev.output_tail[-1500:])
+        frz = subprocess.run([self.python, "-m", "pip", "freeze"], capture_output=True, text=True, timeout=120, env=self._env())
+        fp = hashlib.sha256(frz.stdout.encode()).hexdigest()[:16]
+        self.env_info = {"python": self.python, "freeze_sha256": fp, "packages": len(frz.stdout.splitlines()), "missing": missing}
+        lines.append(f"ambiente: {self.python} · {self.env_info['packages']} pacotes · impressão digital {fp}")
+        out = "\n".join(lines)
+        ok = not missing
+        why = (f"{len(deps)} declarada(s), todas disponíveis" if ok else
+               f"ausentes: {', '.join(missing)}" + ("" if self.project.get("allow_install") else " (autorize 'instalar dependências')"))
+        ev = Evidence("[verificação interna] env_deps", 0 if ok else 1, round(time.time() - t0, 2), t0, out,
+                      hashlib.sha256(out.encode()).hexdigest(), len(out), git_commit(Path(self.ws)))
+        return ev, (True if ok else None), why
 
     def _declared_service(self, c: Check):
         import urllib.request
@@ -550,22 +682,65 @@ class Engine:
                       hashlib.sha256(out.encode()).hexdigest(), len(out), git_commit(d))
         return ev, ok, "serviço respondeu" if ok else "serviço não respondeu ou erro 5xx"
 
+    def _git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", self.ws, *args], capture_output=True, text=True, timeout=120).stdout
+
     def _try_fix(self, c: Check, ev: Evidence) -> dict | None:
-        """Correção autorizada: só ferramenta determinística, nunca em testes, uma vez, com diff registrado."""
+        """Correção PROPORCIONAL e reversível (MAVE 2.0):
+        * alvo = só os arquivos apontados pela verificação, menos testes, menos arquivos já alterados por outra pessoa
+          (preserva mudanças de terceiros) e, se houver modelo arquitetural, menos arquivos sem nenhum teste que os
+          exercite (uma regressão ali passaria despercebida);
+        * acima de ``max_fix_files`` arquivos não aplica: vira PROPOSTA com análise de impacto, AGUARDANDO AUTORIZAÇÃO;
+        * depois de aplicar: reverificação + regressão; se a regressão falhar, desfaz SÓ os arquivos desta correção."""
         if not (c.fix_cmd and self.project.get("allow_fix") and (Path(self.ws) / ".git").exists()):
             return None
-        before = subprocess.run(["git", "-C", self.ws, "diff", "--stat"], capture_output=True, text=True).stdout
-        run_cmd(c.fix_cmd, self.ws, self._env(), 300, list(self.secrets.values()), self.cancel)
-        changed = subprocess.run(["git", "-C", self.ws, "diff", "--name-only"], capture_output=True, text=True).stdout.split()
-        protected = [f for f in changed if TEST_FILE.search(f)]
-        for f in protected:  # nunca alterar testes: desfaz
-            subprocess.run(["git", "-C", self.ws, "checkout", "--", f], capture_output=True)
-        diff = subprocess.run(["git", "-C", self.ws, "diff"], capture_output=True, text=True).stdout
-        fix = {"check": c.id, "command": " ".join(c.fix_cmd), "files": [f for f in changed if f not in protected],
-               "tests_protected": protected, "diff": _redact(diff, list(self.secrets.values()))[-20000:],
-               "diff_sha256": hashlib.sha256(diff.encode()).hexdigest(), "had_previous_changes": bool(before.strip())}
+        pre_dirty = {ln[3:] for ln in self._git("status", "--porcelain").splitlines() if ln.strip()}
+        flagged = sorted({re.match(r"(.+?):\d+:\d+: ", ln)[1].replace("\\", "/") for ln in ev.extra.get("lint", []) if re.match(r"(.+?):\d+:\d+: ", ln)})
+        excluded = {"testes (protegidos)": [f for f in flagged if TEST_FILE.search(f)],
+                    "alterados por terceiros antes da correção": [f for f in flagged if f in pre_dirty]}
+        cand = [f for f in flagged if f not in excluded["testes (protegidos)"] and f not in pre_dirty]
+        if self.arch is not None:
+            nocov = [f for f in cand if (lambda o: o is None or not self.arch.tests_covering(o))(self.arch.owner_of(f))]
+            excluded["sem testes que exercitem o arquivo (regressão não detectável)"] = nocov
+            cand = [f for f in cand if f not in nocov]
+        fix = {"check": c.id, "command": " ".join(c.fix_cmd), "flagged_files": len(flagged), "excluded": excluded,
+               "files": [], "tests_protected": excluded["testes (protegidos)"], "diff": "", "diff_sha256": "",
+               "state": "NÃO EXECUTADA", "impact": []}
+        limit = int(self.project.get("max_fix_files") or 20)
+        if not cand:
+            fix["state"], fix["reason"] = "NÃO EXECUTADA", "nenhum arquivo elegível dentro das regras de segurança"
+            self.fixes.append(fix)
+            return fix
+        if len(cand) > limit:
+            fix["state"] = "AGUARDANDO AUTORIZAÇÃO"
+            fix["reason"] = (f"correção ampla: {len(cand)} arquivos (limite do projeto: {limit}); não aplicada — "
+                             f"aprovar exige aumentar o limite do projeto")
+            fix["proposal_files"] = cand[:50]
+            if self.arch is not None:
+                fix["impact"] = [self.arch.impact(o) for o in {self.arch.owner_of(f) for f in cand[:10]} if o]
+            self.fixes.append(fix)
+            return fix
+        before_head = git_commit(Path(self.ws))
+        run_cmd(c.fix_cmd + cand, self.ws, self._env(), 300, list(self.secrets.values()), self.cancel)
+        changed = [f for f in self._git("diff", "--name-only").split() if f not in pre_dirty]
+        stray = [f for f in changed if f not in cand]  # ferramenta mexeu fora do alvo: desfaz
+        for f in stray + [f for f in changed if TEST_FILE.search(f)]:
+            self._git("checkout", "--", f)
+        files = [f for f in changed if f in cand and not TEST_FILE.search(f)]
+        diff = self._git("diff", "--", *files) if files else ""
+        fix.update({"files": files, "stray_reverted": stray, "diff": _redact(diff, list(self.secrets.values()))[-20000:],
+                    "diff_sha256": hashlib.sha256(diff.encode()).hexdigest(), "base_commit": before_head,
+                    "state": "EM VERIFICAÇÃO"})
+        if self.arch is not None:
+            fix["impact"] = [self.arch.impact(o) for o in {self.arch.owner_of(f) for f in files[:10]} if o]
         self.fixes.append(fix)
         return fix
+
+    def rollback(self, fix: dict) -> None:
+        """Desfaz SOMENTE os arquivos desta correção (não toca em mudanças de terceiros, protegidas na seleção)."""
+        for f in fix.get("files", []):
+            self._git("checkout", "--", f)
+        fix["state"] = "REVERTIDA"
 
     def run(self, checks: list[Check]) -> dict[str, dict]:
         t_start = time.time()
@@ -585,20 +760,42 @@ class Engine:
             ev, ok, why = self._execute(c)
             status = PASS_BY_LEVEL[c.level] if ok else (FAIL if ok is False else (BLOCKED if c.level == "real" and ev is None else INCOMPLETE))
             res = self._res(c, status, why, ev)
+            if ok is False and ev is not None and ev.extra.get("diag"):
+                from .mave_diag import diagnose
+                found = diagnose(ev.extra["diag"], ev.command, self.arch, c.id)
+                seen = {k.get("signature") for k in self.knowledge}
+                for it in found:
+                    if it["id"] in seen:
+                        it["memory"] = "já observado em execução anterior deste projeto (contexto; não aplicado automaticamente)"
+                res["issues"] = [it["id"] for it in found]
+                self.issues += found
             if ok is False:
                 fix = self._try_fix(c, ev)
-                if fix and fix["files"]:
-                    self.progress(f"correção aplicada, repetindo: {c.title}")
+                if fix and fix["state"] == "EM VERIFICAÇÃO":
+                    self.progress(f"correção aplicada, verificando: {c.title}")
                     ev2, ok2, why2 = self._execute(c)
-                    res = self._res(c, PASS_BY_LEVEL[c.level] if ok2 else FAIL, f"após correção: {why2} (antes: {why})", ev2)
-                    res["fixed"] = bool(ok2)
-                    res["before"] = asdict(ev)
-                    reg = order.get("testes.suite")  # regressão: a suíte roda de novo depois da correção
-                    if reg and reg.id != c.id and reg.cmd and not reg.needs:
+                    reg = order.get("testes.suite")
+                    has_reg = bool(reg and reg.id != c.id and reg.cmd and not self._status_for(reg)[0])
+                    okr = None
+                    if has_reg:
                         self.progress("regressão após correção")
                         evr, okr, whyr = self._execute(reg)
-                        res["regression"] = {"check": reg.id, "status": PASS_BY_LEVEL[reg.level] if okr else FAIL,
-                                             "detail": whyr, "evidence": asdict(evr) if evr else None}
+                        res_reg = {"check": reg.id, "status": PASS_BY_LEVEL[reg.level] if okr else FAIL,
+                                   "detail": whyr, "evidence": asdict(evr) if evr else None}
+                    state, reason = verify_fix(ev, ev2, ok2, okr, has_reg)
+                    if state == "REPROVADA":
+                        self.rollback(fix)  # desfaz só os arquivos desta correção
+                        reason += "; alteração revertida"
+                        state = "REVERTIDA"
+                    fix["state"], fix["reason"] = state, reason
+                    res = self._res(c, PASS_BY_LEVEL[c.level] if ok2 and state == "APROVADA" else FAIL,
+                                    f"após correção: {why2} (antes: {why}) — correção {state}", ev2 if state != "REVERTIDA" else ev)
+                    res["fixed"] = state == "APROVADA"
+                    res["before"] = asdict(ev)
+                    if has_reg:
+                        res["regression"] = res_reg
+                elif fix and fix["state"] == "AGUARDANDO AUTORIZAÇÃO":
+                    res["detail"] += f" — correção proposta, não aplicada: {fix['reason']}"
             self.results[c.id] = res
         return self.results
 
@@ -607,15 +804,44 @@ class Engine:
                 "needs": c.needs, "cost_estimate_usd": c.cost_usd, "evidence": asdict(ev) if ev else None,
                 "verified_by": "Verifier (independente do executor)" if ev else None}
 
+def verify_fix(before: Evidence, after: Evidence | None, after_ok: bool | None, regression_ok: bool | None,
+               has_regression: bool) -> tuple[str, str]:
+    """Verificação INDEPENDENTE de uma correção: compara estado anterior e posterior a partir das evidências."""
+    if after is None:
+        return "INCONCLUSIVA", "a verificação não pôde ser repetida"
+    n0 = before.extra.get("lint_count")
+    n1 = after.extra.get("lint_count")
+    improved = after_ok is True or (n0 is not None and n1 is not None and n1 < n0)
+    if not improved:
+        return "REPROVADA", "o problema não diminuiu após a correção"
+    if has_regression and regression_ok is False:
+        return "REPROVADA", "a correção causou regressão"
+    if not has_regression or regression_ok is None:
+        return "PARCIALMENTE VALIDADA", "melhorou, mas sem regressão executável que comprove o restante do comportamento"
+    return ("APROVADA" if after_ok else "PARCIALMENTE VALIDADA",
+            "problema resolvido e regressão aprovada" if after_ok else f"apontamentos reduzidos ({n0} → {n1}); regressão aprovada")
+
+
+
+MAVE_VERSION = "2.0"
+
 
 def report(project: dict, objective: str, disc: dict, checks: list[Check], results: dict, fixes: list, spent: float,
-           started: float, run_id: int | None = None) -> dict:
+           started: float, run_id: int | None = None, engine: "Engine | None" = None) -> dict:
     items = [results[c.id] for c in checks if c.id in results]
     counts: dict[str, int] = {}
     for r in items:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     pending = [f"{r['title']}: {r['detail']}" for r in items if r["status"] in (NEED_CRED, NEED_AUTH, BLOCKED, NOT_TESTED, INCOMPLETE)]
-    body = {"run_id": run_id, "project": project.get("name"), "version": disc.get("commit"), "objective": objective,
+    wt = disc.get("worktree") or {}
+    body = {"run_id": run_id, "mave_version": MAVE_VERSION, "project": project.get("name"), "source": project.get("source"),
+            "version": wt.get("label") or disc.get("commit"), "worktree": wt, "objective": objective,
+            "permissions": {k: bool(project.get(k)) for k in ("allow_exec", "allow_fix", "allow_net", "allow_install")}
+            | {"budget_usd": project.get("budget_usd", 0)},
+            "plan_detail": plan_detail(objective, checks),
+            "architecture": engine.arch.summary() if engine is not None and engine.arch is not None else None,
+            "issues": engine.issues if engine is not None else [],
+            "environment": engine.env_info if engine is not None else {},
             "areas": interpret(objective), "discovery": disc,
             "plan": [{"id": c.id, "title": c.title, "level": LEVELS[c.level], "needs": c.needs, "depends": c.depends,
                       "cost_estimate_usd": c.cost_usd} for c in checks],
@@ -646,10 +872,18 @@ def verify_report(rep: dict) -> list[str]:
         if r["status"] == SIM and "simulado" not in r["level"]:
             problems.append(f"{r['id']}: 'simulação' com nível {r['level']}")
         ev = r.get("evidence")
-        if approved and ev and r["id"] in parsers and not ev["command"].startswith("["):
+        if approved and ev and r["id"] in parsers and not ev["command"].startswith("[") and "correção" not in r.get("detail", ""):
             ok, _ = Verifier.passed(parsers[r["id"]], Evidence(**ev))
             if ok is not True:
                 problems.append(f"{r['id']}: evidência não sustenta a aprovação")
+    for f in rep.get("fixes", []):
+        if f.get("state") == "APROVADA" and (not f.get("files") or not f.get("diff_sha256")):
+            problems.append(f"correção em {f.get('check')}: aprovada sem diff registrado")
+        if f.get("state") == "APROVADA" and not any(r.get("regression") for r in rep.get("results", []) if r["id"] == f.get("check")):
+            problems.append(f"correção em {f.get('check')}: aprovada sem regressão")
+    for it in rep.get("issues", []):
+        if it.get("status") not in ("HIPÓTESE", "INCONCLUSIVO", "CONFIRMADA"):
+            problems.append(f"problema {it.get('id')}: estado de diagnóstico inválido")
     return problems
 
 

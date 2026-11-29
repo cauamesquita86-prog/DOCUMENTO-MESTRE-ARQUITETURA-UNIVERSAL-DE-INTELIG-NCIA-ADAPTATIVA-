@@ -62,8 +62,12 @@ CREATE TABLE IF NOT EXISTS mave_secrets (id INTEGER PRIMARY KEY, user_id INTEGER
     name TEXT NOT NULL, secret BLOB NOT NULL, created REAL NOT NULL, last_used REAL);
 CREATE TABLE IF NOT EXISTS mave_runs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
     objective TEXT NOT NULL, status TEXT NOT NULL, progress TEXT, report TEXT, created REAL NOT NULL, finished REAL);
+CREATE TABLE IF NOT EXISTS mave_knowledge (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+    kind TEXT NOT NULL, signature TEXT NOT NULL, summary TEXT NOT NULL, evidence_run INTEGER, confidence TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ativo', seen INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, updated REAL NOT NULL,
+    UNIQUE(project_id, kind, signature));
 """
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MIGRATIONS = {
     # v1 -> v2: 2FA, versão de senha (invalida sessões ao trocar), sessões com criação
     2: ["ALTER TABLE users ADD COLUMN totp_secret BLOB", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0",
@@ -73,6 +77,12 @@ MIGRATIONS = {
     # v2 -> v3: vínculo com a conta Microsoft (token de renovação CIFRADO pelo cofre) para descoberta Azure
     3: ["CREATE TABLE IF NOT EXISTS azure_links (user_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, secret BLOB NOT NULL, "
         "created REAL NOT NULL, updated REAL NOT NULL)"],
+    # v4 -> v5: MAVE 2.0 — memória técnica (por projeto), permissões instalar/limite de correção
+    5: ["""CREATE TABLE IF NOT EXISTS mave_knowledge (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+    kind TEXT NOT NULL, signature TEXT NOT NULL, summary TEXT NOT NULL, evidence_run INTEGER, confidence TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ativo', seen INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, updated REAL NOT NULL,
+    UNIQUE(project_id, kind, signature))""", "ALTER TABLE mave_projects ADD COLUMN allow_install INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE mave_projects ADD COLUMN max_fix_files INTEGER NOT NULL DEFAULT 20"],
     # v3 -> v4: MAVE (validação autônoma): projetos, credenciais por projeto (cifradas) e execuções
     4: [t.strip() for t in """CREATE TABLE IF NOT EXISTS mave_projects (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL,
     source TEXT NOT NULL, budget_usd REAL NOT NULL DEFAULT 0, allow_exec INTEGER NOT NULL DEFAULT 0,
@@ -196,7 +206,7 @@ class Store:
         with self._lock:
             for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
                       "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links", "mave_projects",
-                      "mave_secrets", "mave_runs"):
+                      "mave_secrets", "mave_runs", "mave_knowledge"):
                 self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
             self._db.execute("DELETE FROM users WHERE id=?", (user_id,))
 

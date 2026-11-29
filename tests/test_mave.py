@@ -13,7 +13,7 @@ from maestro.platform.orchestrator import PlatformError  # noqa: E402
 from maestro.platform.services import Maestro  # noqa: E402
 
 
-def make_project(tmp_path, failing=False, lint=False, secret=False, marker=None, prints_env=None):
+def make_project(tmp_path, failing=False, lint=False, secret=False, marker=None, prints_env=None, ruff_cfg=False):
     proj = tmp_path / "proj"
     (proj / "tests").mkdir(parents=True)
     (proj / "calc.py").write_text(("import os\n\n" if lint else "") + "def soma(a, b):\n    return a + b\n")
@@ -24,7 +24,8 @@ def make_project(tmp_path, failing=False, lint=False, secret=False, marker=None,
         body += f"\n\ndef test_env():\n    import os\n    print('VALOR=' + os.environ.get({prints_env!r}, 'AUSENTE'))\n    " \
                 f"print('MK=' + os.environ.get('MAESTRO_MASTER_KEY', 'AUSENTE'))\n    assert False\n"
     (proj / "tests" / "test_calc.py").write_text(body)
-    (proj / "pyproject.toml").write_text("[project]\nname='p'\nversion='0'\n[tool.pytest.ini_options]\npythonpath=['.']\n")
+    (proj / "pyproject.toml").write_text("[project]\nname='p'\nversion='0'\n[tool.pytest.ini_options]\npythonpath=['.']\n"
+                                         + ("[tool.ruff.lint]\nselect=['F401']\n" if ruff_cfg else ""))
     if secret:
         (proj / "config.py").write_text("TOKEN = 'ghp_" + "a1B2c3D4" * 5 + "'\n")
     subprocess.run("git init -q && git add -A && git -c user.email=a@b -c user.name=t commit -qm i", shell=True, cwd=proj, check=True)
@@ -62,7 +63,7 @@ def test_planning_follows_objective_and_discovery(tmp_path):
     assert mave.interpret("verificar a segurança") == ["seguranca"]
     assert set(mave.interpret("validar tudo")) == set(mave.AREAS)
     ids = [c.id for c in mave.plan(disc, "testes", {"allow_exec": True})]
-    assert ids == ["testes.suite"]
+    assert ids == ["ambiente.dependencias", "testes.suite"]  # 2.0: ambiente conferido antes de rodar testes
     plan = {c.id: c for c in mave.plan(disc, "tudo", {})}
     assert "exec" in plan["testes.suite"].needs  # sem autorização, executar o projeto vira pendência
     assert plan["api_web.servico"].reason_if_skipped and plan["provedores.reais"].level == "real"
@@ -120,7 +121,7 @@ def test_report_check_catches_tampering_and_false_approvals(m, tmp_path):
 
 # -- correção autorizada, regressão e proteção dos testes ------------------------------------------------------
 def test_autofix_with_regression_never_touches_tests(m, tmp_path):
-    proj = make_project(tmp_path, lint=True)
+    proj = make_project(tmp_path, lint=True, ruff_cfg=True)  # regras do projeto: F401 é defeito para ele
     (proj / "tests" / "test_calc.py").write_text("import os\n" + (proj / "tests" / "test_calc.py").read_text())
     subprocess.run("git -c user.email=a@b -c user.name=t commit -qam lint", shell=True, cwd=proj, check=True)
     uid = m.store.create_user("a@x.io", "senha-forte-123")

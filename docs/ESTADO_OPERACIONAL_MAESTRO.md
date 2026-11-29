@@ -62,8 +62,8 @@ Comprovado: disparo remoto, execução na nuvem, relatório no Summary, comentá
 
 | Projeto | Versão | Resultado | Evidência |
 |---|---|---|---|
-| MAESTRO (autovalidação) | `31f2793` + MAVE | 11 aprovados (estático/local/simulado), provedores reais AGUARDANDO AUTORIZAÇÃO, conferência ok | `benchmarks/results/MAVE_MAESTRO.md` |
-| TRADW (Tradw-System/tradw, privado, leitura) | `764ccb1` | estrutura, 2118 JSON, segredos, .env, pip-audit, **122 testes** e desempenho APROVADOS EM TESTE LOCAL; **lint REPROVADO** (95 → 86 após correção automática; 311 arquivos corrigidos, testes protegidos, regressão 122 aprovados); serviço web e integrações reais NÃO TESTADOS (não declarados) | execução local nesta sessão; correções NÃO enviadas ao repositório TRADW (clone restaurado) |
+| MAESTRO (autovalidação, MAVE 1) | `31f2793` + alterações não commitadas (não indicadas na época) | 11 aprovados (estático/local/simulado), provedores reais AGUARDANDO AUTORIZAÇÃO, conferência ok | `benchmarks/results/MAVE_MAESTRO.md` |
+| TRADW (Tradw-System/tradw, privado, leitura) | `764ccb1` | **MAVE 2.0:** estrutura, 2118 JSON, **0 erros reais de código** (regras conservadoras; o projeto não configura lint), segredos, .env, pip-audit, dependências do ambiente, **122 testes** e desempenho APROVADOS EM TESTE LOCAL; nenhuma correção aplicada; serviço web e integrações reais NÃO TESTADOS (não declarados); arquitetura: 613 módulos, 2375 dependências, 0 ciclos na carga, 511 módulos sem teste. *Correção do relatório anterior:* "95 apontamentos" estava errado (contagem truncada; real: 1369 de estilo pelos padrões do ruff) e a correção de 311 arquivos foi desproporcional — ver docs/MAVE.md | execução local; nada enviado ao TRADW |
 
 ## 6. Testes (última medição local, Linux)
 
