@@ -114,7 +114,11 @@ async function decideFix(run, index, decision) {
   await Promise.all([loadMave(), loadMaveDash()]);
   if (decision === "aprovar") await followRun(d.result.run_id); else showMave(run);
 }
-async function loadMaveDash() {
+async function loadMaveDash() {  // aria-busy enquanto carrega: leitores de tela e testes sabem quando o painel está estável
+  const box = $("#mvdash"); box.setAttribute("aria-busy", "true");
+  try { await renderMaveDash(); } finally { box.removeAttribute("aria-busy"); }
+}
+async function renderMaveDash() {
   const d = await api("/api/mave/overview"); if (!d.ok) return;
   const o = d.overview, t = o.totals, fmt = (m) => Object.entries(m).map(([k, v]) => `${k}: ${v}`).join(" · ") || "nenhuma";
   $("#mvdashcards").replaceChildren(...[["Projetos", String(o.projects.length)], ["Execuções", String(t["execuções"])],
