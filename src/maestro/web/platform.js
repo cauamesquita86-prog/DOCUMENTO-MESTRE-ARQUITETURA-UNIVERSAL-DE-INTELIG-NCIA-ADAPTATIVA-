@@ -47,6 +47,7 @@ async function boot() {
 function show(user) {
   $("#auth").hidden = !!user; $("#app").hidden = !user; $("#nav").hidden = !user; $("#logout").hidden = !user;
   $("#who").textContent = user ? user.email : "";
+  window.scrollTo(0, 0);  // depois de entrar/sair, começa do topo (antes: ficava no meio da página no celular)
   if (user) refreshAll();
 }
 for (const id of ["login", "register"]) {

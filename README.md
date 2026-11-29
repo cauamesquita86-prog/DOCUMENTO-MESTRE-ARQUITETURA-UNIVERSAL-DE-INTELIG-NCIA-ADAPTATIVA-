@@ -14,10 +14,10 @@ Biblioteca Python que coordena **especialistas**: modelos, ferramentas ou servi�
 
 O projeto também oferece um portão de validação (`PolicyGate`): com ele, uma política aprendida só substitui a estável depois de um teste estatístico num conjunto separado. O uso do portão é opcional e explícito; o núcleo não o aciona sozinho.
 
-> **Versão 0.8.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
+> **Versão 0.9.0, projeto experimental testável.** Iniciativa da TAKIMISHI.
 > O código foi testado em Linux, Windows e macOS pela CI. Os resultados experimentais vêm de **especialistas simulados**, e a integração com modelos de IA reais **ainda não foi validada**. Leia [Limitações](#11-limitações-conhecidas) antes de tirar conclusões.
 
-## Plataforma multimodelo (v0.8)
+## Plataforma multimodelo (v0.9)
 
 ```bash
 # Windows: clique duas vezes em scripts\start\maestro.bat   ·   Linux/macOS:
@@ -32,7 +32,7 @@ aprovação humana e **memória por projeto**. Conta com 2FA, backup e restaura�
 
 **Estado honesto:** a integração com provedores reais está implementada e testada contra simuladores de protocolo;
 a validação com chamadas reais ainda não foi concluída ([PROVIDERS.md](PROVIDERS.md#estado-da-validação-com-provedores-reais)).
-Instalação: [INSTALL.md](INSTALL.md) · Provedores: [PROVIDERS.md](PROVIDERS.md) · Configuração: [CONFIGURATION.md](CONFIGURATION.md) ·
+Validar com suas chaves: [docs/VALIDACAO_REAL.md](docs/VALIDACAO_REAL.md) · Instalação: [INSTALL.md](INSTALL.md) · Provedores: [PROVIDERS.md](PROVIDERS.md) · Configuração: [CONFIGURATION.md](CONFIGURATION.md) ·
 Arquitetura e API: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).
 
 ![Plataforma](docs/figures/plataforma.png)

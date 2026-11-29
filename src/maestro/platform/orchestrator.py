@@ -109,8 +109,17 @@ def compare(answers: list[dict[str, Any]]) -> dict[str, Any]:
 class Platform:
     def __init__(self, data_dir: str, allow_custom_base_url: bool = False):
         self._jobs_by_run: dict[int, Any] = {}
-        self.vault = Vault(data_dir)
         self.store = Store(f"{data_dir}/platform.sqlite3")
+        has_secrets = bool(self.store.q("SELECT 1 FROM credentials LIMIT 1") or
+                           self.store.q("SELECT 1 FROM users WHERE totp_secret IS NOT NULL LIMIT 1"))
+        # Antes: sem master.key, uma chave NOVA era criada em silêncio e as chaves salvas viravam lixo ilegível.
+        self.vault = Vault(data_dir, allow_create=not has_secrets)
+        # execuções que estavam em andamento quando o processo terminou não ficam "executando" para sempre
+        self.store.x("UPDATE runs SET status='interrompida (processo encerrado)', finished=? WHERE status IN "
+                     "('executando', 'planejando')", (time.time(),))
+        self._budget_lock = threading.Lock()
+        self._reserved: dict[int, dict[int, float]] = {}
+        self._local = threading.local()
         self.allow_custom_base_url = allow_custom_base_url
         self._run_lock = threading.Lock()
 
@@ -227,12 +236,39 @@ class Platform:
             raise NeedsConfirmation("há modelos sem preço cadastrado: o custo não pode ser estimado",
                                     {"unknown_price": unknown, "estimated_known_usd": round(known, 6)})
         now = time.time()
-        checks = [("per_run", b["per_run"], known), ("daily", b["daily"], self.store.spent_since(user_id, now - 86400) + known),
-                  ("monthly", b["monthly"], self.store.spent_since(user_id, now - 30 * 86400) + known)]
-        for name, limit, value in checks:
-            if limit is not None and value > limit:
-                raise PlatformError(f"orçamento {name} excedido: estimativa US$ {value:.4f} > limite US$ {limit:.4f}")
+        # Verificação e reserva atômicas: antes, execuções simultâneas passavam todas pelo limite (cada uma ignorava
+        # as outras em andamento). A reserva vale até o fim da execução (ver _budget_scope).
+        with self._budget_lock:
+            pending = sum(self._reserved.get(user_id, {}).values())
+            checks = [("per_run", b["per_run"], known),
+                      ("daily", b["daily"], self.store.spent_since(user_id, now - 86400) + pending + known),
+                      ("monthly", b["monthly"], self.store.spent_since(user_id, now - 30 * 86400) + pending + known)]
+            for name, limit, value in checks:
+                if limit is not None and value > limit:
+                    raise PlatformError(f"orçamento {name} excedido: estimativa US$ {value:.4f} (inclui execuções em "
+                                        f"andamento) > limite US$ {limit:.4f}")
+            stack = getattr(self._local, "stack", None)
+            if stack and known:
+                token = id(object()) ^ int(now * 1e6)
+                self._reserved.setdefault(user_id, {})[token] = known
+                stack[-1].append((user_id, token))
         return {"estimated_max_usd": round(known, 6), "unknown_price": unknown}
+
+    def _budget_scope(self):
+        import contextlib
+
+        @contextlib.contextmanager
+        def scope():
+            if not hasattr(self._local, "stack"):
+                self._local.stack = []
+            self._local.stack.append([])
+            try:
+                yield
+            finally:
+                for uid, tok in self._local.stack.pop():
+                    with self._budget_lock:
+                        self._reserved.get(uid, {}).pop(tok, None)
+        return scope()
 
     def set_budget(self, user_id: int, per_run, daily, monthly, confirm_unknown: bool) -> dict:
         vals = []
@@ -338,6 +374,10 @@ class Platform:
         return out
 
     def run(self, user_id: int, req: dict[str, Any]) -> dict[str, Any]:
+        with self._budget_scope():
+            return self._run_impl(user_id, req)
+
+    def _run_impl(self, user_id: int, req: dict[str, Any]) -> dict[str, Any]:
         mode = req.get("mode")
         if mode not in MODES:
             raise PlatformError("modo inválido")
