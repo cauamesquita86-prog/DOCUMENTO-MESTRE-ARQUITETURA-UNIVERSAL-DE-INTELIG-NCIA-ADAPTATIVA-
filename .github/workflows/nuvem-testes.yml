@@ -37,7 +37,7 @@ jobs:
         run: |
           set -o pipefail
           case "${{ inputs.conjunto }}" in
-            rapido) cmd="python -m pytest -q tests/test_platform.py tests/test_v09_robustness.py tests/test_v091_usability.py tests/test_v08_security.py" ;;
+            rapido) cmd="python -m pytest -q tests/test_platform.py tests/test_v09_robustness.py tests/test_v091_usability.py tests/test_v08_security.py tests/test_nuvem.py" ;;
             completo) cmd="python -m pytest -q" ;;
             cenarios-provedores) cmd="python scripts/multimodel_scenarios.py --out resultados" ;;
             demonstracao) cmd="python scripts/demo_empresarial.py" ;;
