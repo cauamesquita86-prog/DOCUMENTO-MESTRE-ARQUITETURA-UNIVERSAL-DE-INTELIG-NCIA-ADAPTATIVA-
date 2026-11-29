@@ -3,6 +3,54 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — preparação para usuários reais (versão continua 0.9.0)
+
+### Corrigido (auditoria do primeiro uso no navegador; cada item com teste de regressão)
+- Execução sem modelo, com 1 modelo em modo de comparação ou sem provedor conectado: agora a tela diz o que fazer
+  antes de chamar o servidor (antes: "escolha de 1 a 6 modelos").
+- Modelos sem preço: a mensagem não listava quais (o detalhe se perdia na execução em segundo plano) e aparecia o texto
+  "null"; agora lista os modelos e oferece **"Executar mesmo assim (custo desconhecido)"**.
+- Botão **Testar** da conexão não dava retorno; "Salvar preço" sem modelos falhava em silêncio; "1 modelos acessíveis".
+- Workflows: execução mostra andamento e o estado final; texto da confirmação de custo explicado.
+- **Windows:** `SO_REUSEADDR` deixava uma segunda cópia (ou outro programa) usar a mesma porta; agora porta exclusiva.
+- **Aprovação de workflow sob corrida** (dois cliques/abas) podia avançar duas vezes; agora compara-e-troca no banco.
+- Roteador: sem exploração ficava preso no primeiro modelo barato (medido no novo benchmark); nova opção `explore`
+  (padrão desligada) no modo Automático.
+- Script do Windows fechava a janela sem mostrar o erro e não verificava Python 3.10+; terminal agora explica como
+  encerrar (Ctrl+C) e confirma "MAESTRO encerrado."; simulador não imprime traceback quando o cliente cancela.
+
+### Roteador (investigação com experimentos; ver docs/BENCHMARK_MODOS.md)
+- Causas medidas de o roteamento ficar abaixo do melhor modelo fixo: qualidade desconhecida tratada como igual (o
+  barato vencia para sempre) e notas escassas amplificadas pela normalização. Novo **aprendizado UCB** (`auto.ucb`;
+  na interface, "aprender com as minhas notas"), padrão desligado: 0,521 → 0,685 no mundo generalista; supera o
+  modelo fixo no mundo de especialistas (0,689 vs 0,647). Benchmark agora com os dois mundos.
+
+### Validação real e demonstração
+- `platform-admin validate-real`: lista de verificação com SUAS chaves já cadastradas (autenticação, modelos, tarefa,
+  latência, custo, streaming, cancelamento, erro, paralelo, orçamento), teto de gasto, relatório sem segredos.
+- `scripts/real_benchmark.py`: benchmark real com gabarito calculado por programa, calibração ≠ avaliação, teto total.
+- `scripts/demo_empresarial.py`: demonstração narrada em 10 atos, sem credenciais, rotulada SIMULADO.
+- Simulador recusa modelo inexistente com 404, como os provedores reais.
+
+### Experiência de uso
+- Celular: alvos de toque do menu ≥ 40 px, caixas de seleção maiores, campos com 16 px (sem zoom automático no iPhone).
+- "Baixar resultado (.md)" em cada execução. Mensagem de orçamento excedido em português ("por execução", "diário").
+
+### Documentação
+- ESTRATEGIA_COMERCIAL, PROGRAMA_AVALIADORES, RELATORIO_AVALIACOES (vazio: nenhuma avaliação recebida),
+  atualização de LICENCA (comparação para o objetivo declarado + recomendação, sem escolher), VALIDACAO_REAL §8–9.
+
+### Adicionado
+- `scripts/start/maestro.command` (duplo clique no macOS); `.gitattributes` (CRLF no `.bat`).
+- `python -m maestro platform-admin report`: diagnóstico **sem segredos** (sem chaves, e-mails, tarefas ou respostas).
+- `scripts/smoke_platform.py`: ciclo de vida completo (iniciar → usar → encerrar → reiniciar → persistência → porta
+  ocupada), agora na CI de Linux, Windows e macOS.
+- `scripts/multimodel_scenarios.py`: auditoria dos 5 adaptadores e cenários A–G contra o simulador (57 verificações).
+- `scripts/modes_benchmark.py`: benchmark simulado dos modos com calibração/avaliação separadas e hipóteses desfavoráveis.
+- Documentação: PRIMEIRO_USO, AVALIACAO_INDEPENDENTE (+ modelo de issue), VALIDACAO_WINDOWS_MACOS, BENCHMARK_MODOS,
+  AUDITORIA_DISTRIBUICAO e o pacote `docs/comercial/` (visão geral, apresentação, arquitetura, ficha, benchmarks,
+  demonstração, avaliação empresarial, requisitos de piloto, monetização).
+
 ## [0.9.0] — 2026-11-29
 
 ### Corrigido (auditoria executando o sistema real; cada item com teste de regressão)

@@ -166,7 +166,7 @@ class Platform:
     def _probe(self, prov: Provider) -> tuple[str, str, list[dict[str, Any]]]:
         try:
             ms = prov.list_models()
-            return "conectada", f"{len(ms)} modelos acessíveis", [m.__dict__ for m in ms]
+            return "conectada", f"{len(ms)} modelo{'s' if len(ms) != 1 else ''} acessíve{'is' if len(ms) != 1 else 'l'}", [m.__dict__ for m in ms]
         except AuthError as exc:
             return "credencial recusada", redact(str(exc), (prov.key,))[:300], []
         except ProviderError as exc:
@@ -245,8 +245,9 @@ class Platform:
                       ("monthly", b["monthly"], self.store.spent_since(user_id, now - 30 * 86400) + pending + known)]
             for name, limit, value in checks:
                 if limit is not None and value > limit:
-                    raise PlatformError(f"orçamento {name} excedido: estimativa US$ {value:.4f} (inclui execuções em "
-                                        f"andamento) > limite US$ {limit:.4f}")
+                    pt = {"per_run": "por execução", "daily": "diário", "monthly": "mensal"}[name]
+                    raise PlatformError(f"orçamento {name} ({pt}) excedido: estimativa US$ {value:.6f} (inclui execuções em "
+                                        f"andamento) > limite US$ {limit:.6f}. Ajuste em Consumo e orçamento.")
             stack = getattr(self._local, "stack", None)
             if stack and known:
                 token = id(object()) ^ int(now * 1e6)

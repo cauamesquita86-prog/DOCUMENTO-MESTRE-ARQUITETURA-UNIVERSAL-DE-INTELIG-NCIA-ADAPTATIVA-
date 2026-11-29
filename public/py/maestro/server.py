@@ -411,6 +411,13 @@ class MaestroServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128  # fila de conexões pendentes (o padrão 5 causa esperas de 1 s sob rajadas)
 
+    def server_bind(self):  # Windows: porta exclusiva (SO_REUSEADDR lá permite duas cópias na mesma porta)
+        import socket
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def __init__(self, addr: tuple[str, int], trust_proxy: bool = False, secure_cookie: bool = False,
                  allowed_hosts: tuple[str, ...] = ()):
         super().__init__(addr, Handler)

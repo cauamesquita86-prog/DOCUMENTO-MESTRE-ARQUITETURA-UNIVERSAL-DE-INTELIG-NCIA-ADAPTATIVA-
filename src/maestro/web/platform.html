@@ -92,7 +92,9 @@
           <label>Quantos modelos <input name="n" type="number" min="1" max="6" value="2"></label>
           <label>Depois <select name="then"><option value="consolidate">consolidar</option><option value="parallel">comparar</option>
             <option value="review">revisão cruzada</option><option value="single">só o melhor</option></select></label>
-          <label>Especialidade (opcional) <input name="tag" maxlength="40" placeholder="ex.: codigo"></label></div>
+          <label>Especialidade (opcional) <input name="tag" maxlength="40" placeholder="ex.: codigo"></label>
+          <label title="Testa cada modelo algumas vezes antes de confiar no ranking. Custa chamadas extras.">Explorar modelos pouco usados (mín. de chamadas, 0 = não) <input name="explore" type="number" min="0" max="20" value="0"></label>
+          <label title="Modelos com poucas notas recebem bônus e são experimentados; com notas suficientes vence quem acerta mais. Avalie respostas com 👍/👎."><span><input type="checkbox" name="ucb"> aprender com as minhas notas (UCB)</span></label></div>
         <fieldset id="picker"><legend>Modelos (marque e, se quiser, dê um papel)</legend><div id="pick"></div></fieldset>
         <label id="teamwrap" hidden>Equipe <select name="team_id" id="teamsel"></select></label>
         <label id="conswrap">Consolidador (opcional) <select name="consolidator" id="cons"></select></label>

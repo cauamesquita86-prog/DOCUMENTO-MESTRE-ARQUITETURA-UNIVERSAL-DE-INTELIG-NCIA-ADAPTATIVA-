@@ -385,6 +385,15 @@ class PlatformServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 128
 
+    def server_bind(self):
+        # No Windows, SO_REUSEADDR deixa OUTRO processo usar a mesma porta (a 2ª cópia "funcionava" e podia receber o
+        # tráfego da 1ª). Lá usamos SO_EXCLUSIVEADDRUSE; em Unix o comportamento padrão já recusa porta ocupada.
+        import socket
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
     def __init__(self, addr, platform: Maestro, simulator=None, allow_signup: bool = True, secure_cookie: bool = False,
                  allowed_hosts: tuple[str, ...] = ()):
         super().__init__(addr, Handler)
@@ -431,18 +440,20 @@ def main(a) -> int:
         print(f"Não foi possível usar a porta {a.port} ({exc.strerror}). Outro programa (ou outro MAESTRO) já está nela: "
               f"feche-o ou use --port com outro número, ex.: --port {a.port + 1}")
         return 1
-    print(f"MAESTRO Platform {__version__} em http://{a.host}:{srv.server_address[1]}/  dados: {a.data}")
+    print(f"MAESTRO Platform {__version__} em http://{a.host}:{srv.server_address[1]}/  dados: {a.data}", flush=True)
     if getattr(a, "open", False):
         import webbrowser
         threading.Timer(0.8, lambda: webbrowser.open(f"http://127.0.0.1:{srv.server_address[1]}/")).start()
     if a.host not in ("127.0.0.1", "localhost", "::1"):
-        print("ATENÇÃO: acessível pela rede. Use HTTPS na frente (proxy) e --secure-cookie; considere --no-signup.")
+        print("ATENÇÃO: acessível pela rede. Use HTTPS na frente (proxy) e --secure-cookie; considere --no-signup.", flush=True)
     if sim:
-        print("SIMULADOR LOCAL ativo: conexões marcadas 'simulador' NÃO falam com provedores reais.")
+        print("SIMULADOR LOCAL ativo: conexões marcadas 'simulador' NÃO falam com provedores reais.", flush=True)
+    print("Para encerrar: Ctrl+C nesta janela. Contas, chaves cifradas e histórico continuam salvos para a próxima vez.", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         srv.server_close()
+        print("MAESTRO encerrado.", flush=True)
     return 0

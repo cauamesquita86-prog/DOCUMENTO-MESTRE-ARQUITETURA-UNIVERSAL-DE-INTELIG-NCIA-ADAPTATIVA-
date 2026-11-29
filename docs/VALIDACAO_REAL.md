@@ -63,3 +63,36 @@ Defina limites por execução, dia e mês em **Consumo** antes de usar automaç�
 
 1. No MAESTRO: **Conexões → Remover** (apaga a chave cifrada do seu computador).
 2. **No provedor:** revogue a chave no console dele — só isso a invalida de fato.
+
+## 8. Validação automática (recomendado, depois de cadastrar as chaves na interface)
+
+Com as chaves já cadastradas na interface (passos 1–2) e o **preço** do modelo cadastrado em *Modelos*, rode no
+seu computador:
+
+```bash
+python -m maestro platform-admin validate-real --email SEU_EMAIL --max-usd 0.05
+# opcional: escolher o modelo de cada provedor (padrão: o mais barato com preço cadastrado)
+python -m maestro platform-admin validate-real --email SEU_EMAIL --max-usd 0.05 --model openai=gpt-4o-mini
+```
+
+A senha da conta é pedida no terminal. O comando, para cada provedor **real** conectado (o simulador nunca entra):
+autenticação → lista de modelos → tarefa real (resposta esperada: 395) → latência → custo calculado → streaming →
+cancelamento → erro de modelo inexistente reconhecido. Com 2 ou mais provedores aprovados, executa um **paralelo**.
+Com preço cadastrado, confirma que o **orçamento recusa** uma execução acima do limite. O limite "por execução" da
+conta vira `--max-usd` durante o teste e volta ao valor original no fim.
+
+Saída: `maestro-validacao-real.md` — sem chaves, sem dica da chave, sem e-mail. Custo esperado: frações de centavo
+por provedor (≤ 48 tokens de saída por chamada). Para publicar como evidência, copie o arquivo para
+`benchmarks/results/` (revise antes) e abra um PR.
+
+## 9. Benchmark com provedores reais
+
+Depois da validação, compare os modos com tarefas de resposta verificável (gabarito calculado por programa):
+
+```bash
+python scripts/real_benchmark.py --email SEU_EMAIL --model openai=MODELO --model anthropic=MODELO --max-usd 1.00 --dry-run
+python scripts/real_benchmark.py --email SEU_EMAIL --model openai=MODELO --model anthropic=MODELO --max-usd 1.00
+```
+
+O `--dry-run` mostra quantas chamadas serão feitas sem chamar nada. O teto `--max-usd` é total e obrigatório.
+Resultado em `benchmarks/results/REAL_<data>.md`. Metodologia: [BENCHMARK_MODOS.md](BENCHMARK_MODOS.md).

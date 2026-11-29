@@ -1,0 +1,52 @@
+name: Avaliação da plataforma
+description: Relato de quem seguiu docs/AVALIACAO_INDEPENDENTE.md (plataforma multimodelo)
+labels: [avaliacao, plataforma]
+body:
+  - type: markdown
+    attributes:
+      value: "**Não inclua chaves de API, tokens, senhas, e-mails nem conteúdo privado de tarefas.** Vulnerabilidades: use Security → Report a vulnerability."
+  - type: input
+    id: os
+    attributes: {label: Sistema operacional e versão, placeholder: "Windows 11 23H2 / macOS 14.5 / Ubuntu 24.04"}
+    validations: {required: true}
+  - type: input
+    id: env
+    attributes: {label: Ambiente, description: "versão do Python, commit (git rev-parse --short HEAD), forma de instalação"}
+    validations: {required: true}
+  - type: checkboxes
+    id: providers
+    attributes:
+      label: Provedores testados
+      options:
+        - label: "Simulador local"
+        - label: "OpenAI (real)"
+        - label: "Anthropic (real)"
+        - label: "Google Gemini (real)"
+        - label: "DeepSeek (real)"
+        - label: "xAI (real)"
+  - type: checkboxes
+    id: features
+    attributes:
+      label: Funcionalidades usadas
+      options:
+        - label: "Individual / Paralelo / Consolidação / Revisão / Sequencial"
+        - label: "Automático (roteador)"
+        - label: "Workflows ou Planos"
+        - label: "Memória por projeto"
+        - label: "Orçamento e custos"
+        - label: "Encerrar e reiniciar (persistência)"
+  - type: textarea
+    id: problems
+    attributes: {label: Problemas encontrados, description: "Passos, o que esperava, o que aconteceu. Inclua o código de requisição mostrado na tela, se houver."}
+  - type: textarea
+    id: results
+    attributes: {label: Resultados obtidos, description: "ex.: saída de scripts/smoke_platform.py, contagem do pytest, latência/custo reais observados"}
+  - type: dropdown
+    id: clarity
+    attributes:
+      label: Ficou claro o que é real e o que é simulado?
+      options: ["Sim", "Parcialmente", "Não"]
+    validations: {required: true}
+  - type: textarea
+    id: suggestions
+    attributes: {label: Sugestões de melhoria}

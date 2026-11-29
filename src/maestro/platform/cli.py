@@ -31,7 +31,18 @@ def add_admin_arguments(ap: argparse.ArgumentParser) -> None:
     sub.add_parser("purge", help="apaga memórias expiradas e sessões vencidas")
     sub.add_parser("check", help="verifica dados, chave mestra e integridade do banco")
     sub.add_parser("forget-credentials", help="apaga as chaves de API cifradas (ex.: chave mestra perdida); contas e histórico ficam")
-    for p in (r, b, s, sub.choices["purge"], sub.choices["check"], sub.choices["forget-credentials"]):
+    rp = sub.add_parser("report", help="relatório de diagnóstico SEM segredos (para avaliação independente ou suporte)")
+    rp.add_argument("--out", default="maestro-diagnostico.json")
+    vr = sub.add_parser("validate-real", help="valida, com SUAS chaves já cadastradas na interface, os provedores reais "
+                                              "(autenticação, modelos, tarefa, streaming, cancelamento, erros, custo, orçamento)")
+    vr.add_argument("--email", required=True, help="a conta da interface (a senha é pedida no terminal)")
+    vr.add_argument("--max-usd", type=float, required=True, help="teto por execução durante a validação (ex.: 0.05)")
+    vr.add_argument("--model", action="append", default=[], metavar="PROVEDOR=MODELO",
+                    help="modelo a usar num provedor (padrão: o mais barato com preço cadastrado)")
+    vr.add_argument("--out", default="maestro-validacao-real.md")
+    vr.add_argument("--yes", action="store_true", help="não pedir confirmação de custo")
+    vr.add_argument("--include-local", action="store_true", help=argparse.SUPPRESS)  # testes: inclui o simulador
+    for p in (r, b, s, sub.choices["purge"], sub.choices["check"], sub.choices["forget-credentials"], rp, vr):
         p.add_argument("--data", default=os.path.expanduser("~/.maestro-platform"))
 
 
@@ -123,6 +134,39 @@ def _admin_cmd(a, m, getpass, time) -> int:
         m.store.x("DELETE FROM sessions WHERE expires < ?", (time.time(),))
         print(f"{n} memórias expiradas apagadas; sessões vencidas removidas")
         return 0
+    if a.admin == "validate-real":
+        from .realcheck import run_validation, to_markdown
+        import sys
+        # sem terminal (ex.: entrada redirecionada), lê uma linha: no Windows o getpass ignoraria a entrada e travaria
+        pw = getpass.getpass("senha da conta: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+        uid = m.store.authenticate(a.email, pw)
+        if not uid:
+            print("e-mail ou senha incorretos")
+            return 1
+        if not 0 < a.max_usd <= 5:
+            print("--max-usd deve estar entre 0 e 5 (dólares por execução)")
+            return 1
+        override = dict(x.split("=", 1) for x in a.model if "=" in x)
+        print(f"Isto faz chamadas REAIS e pagas (poucos tokens por chamada; teto US$ {a.max_usd} por execução), "
+              "a cada provedor conectado.")
+        if not a.yes and input("Digite SIM para continuar: ").strip().upper() != "SIM":
+            print("cancelado")
+            return 1
+        rep = run_validation(m, uid, a.max_usd, override, include_local=a.include_local)
+        md = to_markdown(rep)
+        with open(a.out, "w", encoding="utf-8") as fh:
+            fh.write(md)
+        print(md)
+        print(f"relatório gravado em {a.out}")
+        fails = [c for p in rep["providers"] for c in p["checks"] if c["ok"] is False]
+        return 0 if rep["providers"] and not fails else 1
+    if a.admin == "report":
+        rep = diagnostic_report(m)
+        import json
+        with open(a.out, "w", encoding="utf-8") as fh:
+            json.dump(rep, fh, ensure_ascii=False, indent=1)
+        print(f"relatório gravado em {a.out} (sem chaves, e-mails, tarefas ou respostas; revise antes de compartilhar)")
+        return 0
     ok = m.store.q("PRAGMA integrity_check")[0]["integrity_check"] == "ok"
     n_users = m.store.q("SELECT COUNT(*) AS n FROM users")[0]["n"]
     bad = 0
@@ -133,6 +177,37 @@ def _admin_cmd(a, m, getpass, time) -> int:
             bad += 1
     print(f"banco íntegro: {ok}; contas: {n_users}; credenciais que não decifram com a chave mestra atual: {bad}")
     return 0 if ok and not bad else 1
+
+
+def diagnostic_report(m) -> dict:
+    """Só contagens e estados agregados. Nunca: chaves (nem a dica), e-mails, tarefas, respostas, nomes de conexão."""
+    import platform
+    import sys
+
+    from .. import __version__
+    q = m.store.q
+    try:
+        import cryptography
+        crypto = cryptography.__version__
+    except Exception:  # pragma: no cover
+        crypto = None
+    calls = q("SELECT provider, COUNT(*) AS n, SUM(CASE WHEN status='ok' THEN 1 ELSE 0 END) AS ok, "
+              "AVG(latency) AS lat FROM calls GROUP BY provider")
+    return {
+        "maestro": __version__, "python": sys.version.split()[0], "os": platform.system(), "os_release": platform.release(),
+        "machine": platform.machine(), "cryptography": crypto,
+        "database_ok": q("PRAGMA integrity_check")[0]["integrity_check"] == "ok",
+        "accounts": q("SELECT COUNT(*) AS n FROM users")[0]["n"],
+        "connections_by_provider_and_status": q("SELECT provider, status, COUNT(*) AS n FROM credentials GROUP BY provider, status"),
+        "calls_by_provider": [{"provider": c["provider"], "calls": c["n"], "ok": c["ok"],
+                               "mean_latency_s": round(c["lat"] or 0, 3)} for c in calls],
+        "runs_by_mode_and_status": q("SELECT mode, status, COUNT(*) AS n FROM runs GROUP BY mode, status"),
+        "note": "sem chaves, e-mails, tarefas, respostas ou nomes de conexão; conexões de simulador aparecem com o provedor imitado",
+    }
+
+
+def _has_table(m, name: str) -> bool:
+    return bool(m.store.q("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)))
 
 
 def entry() -> int:

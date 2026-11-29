@@ -206,6 +206,16 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: scripts\start\maestro.bat && .venv\Scripts\python -c "import cryptography, maestro.platform.services"
+      - name: macOS (atalho de duplo clique)
+        if: runner.os == 'macOS'
+        run: sh scripts/start/maestro.command
+      - name: Ciclo de vida real (iniciar, usar, encerrar, reiniciar, persistência)
+        if: runner.os != 'Windows'
+        run: .venv/bin/python scripts/smoke_platform.py
+      - name: Ciclo de vida real (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: .venv\Scripts\python scripts\smoke_platform.py
 
   mutation:
     name: Teste de mutação dirigido (controles críticos)
