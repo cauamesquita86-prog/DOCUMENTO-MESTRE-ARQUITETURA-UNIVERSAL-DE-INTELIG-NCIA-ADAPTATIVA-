@@ -100,7 +100,7 @@ def main() -> int:
     a = ap.parse_args()
     from maestro.platform.services import Maestro
     m = Maestro(a.data)
-    pw = os.environ.get(a.password_env, "") if (a.password_env and a.include_local) else getpass.getpass("senha da conta: ")
+    pw = os.environ.get(a.password_env, "") if (a.password_env and a.include_local) else (getpass.getpass("senha da conta: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n"))
     uid = m.store.authenticate(a.email, pw)
     if not uid:
         print("e-mail ou senha incorretos")

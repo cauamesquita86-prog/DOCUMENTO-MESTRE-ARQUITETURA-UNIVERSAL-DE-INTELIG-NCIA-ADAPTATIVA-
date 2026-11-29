@@ -136,7 +136,10 @@ def _admin_cmd(a, m, getpass, time) -> int:
         return 0
     if a.admin == "validate-real":
         from .realcheck import run_validation, to_markdown
-        uid = m.store.authenticate(a.email, getpass.getpass("senha da conta: "))
+        import sys
+        # sem terminal (ex.: entrada redirecionada), lê uma linha: no Windows o getpass ignoraria a entrada e travaria
+        pw = getpass.getpass("senha da conta: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+        uid = m.store.authenticate(a.email, pw)
         if not uid:
             print("e-mail ou senha incorretos")
             return 1

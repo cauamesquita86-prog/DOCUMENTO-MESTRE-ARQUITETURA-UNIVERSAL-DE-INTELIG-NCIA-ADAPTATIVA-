@@ -248,3 +248,25 @@ def test_enterprise_demo_runs_all_acts_labeled_simulated():
     assert "RECUSADA antes de chamar" in r.stdout and "após reabrir: aguardando aprovação" in r.stdout
     cipher = r.stdout.split("como a chave fica no disco (início): ")[1].split("…")[0]
     assert "sim-key" not in cipher and cipher.startswith("b'gAAAA")  # token Fernet, não a chave
+
+
+def test_validate_real_cli_end_to_end(tmp_path, sim, monkeypatch):
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    d = str(tmp_path / "d")
+    os.makedirs(d)
+    mm = Maestro(d)
+    uid = mm.store.create_user("c@x.io", "senha-forte-123")
+    mm.connect(uid, "openai", "o", "sim-drip-key-SEGREDO77", sim.base_url("openai"), trusted_base=True)
+    mm.set_price(uid, "openai", "sim-gpt-a", 1, 2)
+    mm.store.close()
+    out = tmp_path / "v.md"
+    cmd = [sys.executable, "-m", "maestro", "platform-admin", "validate-real", "--data", d, "--email", "c@x.io",
+           "--max-usd", "0.05", "--out", str(out), "--yes"]
+    env = {**os.environ, "PYTHONPATH": os.path.join(ROOT, "src"), "PYTHONIOENCODING": "utf-8"}
+    r = subprocess.run(cmd, input="senha-errada\n", capture_output=True, text=True, env=env, timeout=60, encoding="utf-8")
+    assert r.returncode == 1 and "incorretos" in r.stdout
+    r = subprocess.run(cmd + ["--include-local"], input="senha-forte-123\n", capture_output=True, text=True, env=env,
+                       timeout=120, encoding="utf-8")
+    txt = out.read_text(encoding="utf-8")
+    assert "SIMULADOR" in txt and "SEGREDO" not in txt and "c@x.io" not in txt, r.stdout + r.stderr
+    assert "| openai | sim-gpt-a | tarefa real | APROVADO" in txt
