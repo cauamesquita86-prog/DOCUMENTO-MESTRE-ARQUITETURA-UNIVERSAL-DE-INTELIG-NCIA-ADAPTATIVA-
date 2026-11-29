@@ -101,7 +101,7 @@ def browser():
 def test_every_static_text_has_an_english_translation(browser, server):
     page = browser.new_page(locale="en-US")
     page.goto(server)
-    page.wait_for_function("window.MaestroI18n")
+    page.wait_for_selector("#lang")  # criado quando o i18n inicializa (seletor, não eval: a CSP proíbe)
     missing = page.evaluate("(ss) => ss.filter(s => MaestroI18n.t(s) === s)", static_strings())
     assert sorted(set(missing) - SAME) == [], "textos sem tradução para o inglês"
     page.close()
@@ -113,7 +113,7 @@ def test_every_static_text_has_an_english_translation(browser, server):
 def test_first_visit_language_follows_the_browser(browser, server, loc, expected, h1):
     page = browser.new_page(locale=loc)
     page.goto(server)
-    page.wait_for_function("window.MaestroI18n")
+    page.wait_for_selector("#lang")  # criado quando o i18n inicializa (seletor, não eval: a CSP proíbe)
     assert page.evaluate("MaestroI18n.lang") == expected
     assert page.evaluate("document.documentElement.lang") == expected
     assert page.inner_text("h1") == h1
@@ -126,15 +126,15 @@ def test_switch_persist_and_restore_portuguese_exactly(browser, server):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(server)
-    page.wait_for_function("window.MaestroI18n")
-    page.wait_for_function("document.getElementById('ver').textContent.trim() !== ''")  # versão chega da API depois
+    page.wait_for_selector("#lang")  # criado quando o i18n inicializa (seletor, não eval: a CSP proíbe)
+    page.wait_for_selector("#ver:not(:empty)", state="attached")  # versão chega da API depois (seletor: a CSP proíbe eval)
     before = page.inner_text("body")
     ph_before = page.get_attribute("#register input[name=password]", "minlength")
     page.select_option("#lang", "en")
     assert page.inner_text("#login h2") == "Sign in" and page.inner_text("#register button") == "Create account"
     assert page.get_attribute("a.skip", "href") == "#main" and page.inner_text("a.skip") == "Skip to content"
     page.reload()
-    page.wait_for_function("window.MaestroI18n")
+    page.wait_for_selector("#lang")  # criado quando o i18n inicializa (seletor, não eval: a CSP proíbe)
     assert page.evaluate("MaestroI18n.lang") == "en", "preferência não persistiu"
     assert page.input_value("#lang") == "en"
     page.select_option("#lang", "pt-BR")
@@ -147,14 +147,14 @@ def test_switch_persist_and_restore_portuguese_exactly(browser, server):
 def test_language_selector_is_accessible_and_keyboard_operable(browser, server):
     page = browser.new_page(locale="pt-BR")
     page.goto(server)
-    page.wait_for_function("window.MaestroI18n")
+    page.wait_for_selector("#lang")  # criado quando o i18n inicializa (seletor, não eval: a CSP proíbe)
     sel = page.locator("#lang")
     assert sel.get_attribute("aria-label") == "Idioma / Language"
     assert [o.get_attribute("lang") for o in sel.locator("option").all()] == ["pt-BR", "en"]
     sel.focus()
     assert page.evaluate("document.activeElement.id") == "lang"
     page.keyboard.press("ArrowDown")  # teclado troca a opção
-    page.wait_for_function("MaestroI18n.lang === 'en'")
+    page.wait_for_selector("html[lang=en]", state="attached")
     assert page.inner_text("h1") == "One interface to coordinate several AI models"
     page.close()
 
@@ -179,7 +179,6 @@ def test_english_app_flow_messages_dialogs_and_layout(browser, server, vp):
     assert page.input_value("#mvrun textarea[name=objective]").startswith("Validate everything")
     page.fill("#delform input[name=password]", "senha-forte-123")  # pede confirm(): diálogo traduzido e CANCELADO
     page.click("#delform button")
-    page.wait_for_function("1")
     assert dialogs == ["Delete the account and ALL data? This cannot be undone."]
     assert page.is_visible("#app")  # cancelado: nada foi excluído
     assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
