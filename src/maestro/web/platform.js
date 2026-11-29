@@ -95,7 +95,25 @@ const btn = (t, fn) => { const b = el("button", { type: "button", class: "ghost"
 
 const isAzure = () => String($("#prov").value || "").startsWith("azure");
 $("#prov").addEventListener("change", () => { $("#azendpoint").hidden = !isAzure(); $("#azdeps").hidden = !isAzure(); });
+function azMode(manual) {
+  $("#azauto").hidden = manual; $("#azmanual").hidden = !manual;
+  $("#azmodeauto").className = manual ? "ghost" : ""; $("#azmodemanual").className = manual ? "" : "ghost";
+}
+$("#azmodeauto").addEventListener("click", () => azMode(false));
+$("#azmodemanual").addEventListener("click", () => azMode(true));
+$("#azmanual").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); const f = form(ev.target);
+  f.verify = !!ev.target.verify.checked; f.use_simulator = !!ev.target.use_simulator.checked;
+  if (f.provider === "azure-foundry" && !f.deployments.trim()) return msg($("#azmsg"), { ok: false, error: "no Foundry, informe o nome da implantação" }, "");
+  $("#azmsg").className = "msg"; $("#azmsg").textContent = "Validando endereço, chave e implantações…";
+  const d = await api("/api/credentials", f);
+  if (d.ok) ev.target.api_key.value = "";
+  msg($("#azmsg"), { ok: d.ok && d.credential.status === "conectada", error: d.ok ? `${d.credential.status} — ${d.credential.status_detail}` : d.error },
+    d.ok ? `Conectado: ${d.credential.status_detail}` : "");
+  refreshAll();
+});
 async function loadAzure() {
+  $("#azmansim").hidden = !META.simulator;
   const d = await api("/api/azure"); if (!d.ok) return;
   const a = d.azure;
   $("#azstate").textContent = !a.login_available ? "Login Microsoft não configurado neste servidor (veja docs/AZURE_INTEGRATION.md). Use a opção 2."
@@ -122,6 +140,7 @@ $("#azdiscover").addEventListener("click", async () => {
   msg($("#azmsg"), { ok: true }, `${d.resources.length} recurso(s) de IA encontrado(s).`);
   $("#azres").replaceChildren(table(d.resources, [["name", "recurso"], ["kind", "tipo"], ["location", "região"],
     [(r) => r.deployments.map((x) => x.error ? "erro: " + x.error : `${x.name} (${x.model || "?"} ${x.version || ""}, ${x.state || "?"})`).join("; ") || "nenhuma implantação", "implantações"],
+    [(r) => (r.connected.length ? "conectado (catálogo atualizado)" : "não conectado"), "estado"],
     [(r) => el("span", {}, ...Object.keys(r.endpoints).map((prov) => btn(prov === "azure-openai" ? "Conectar (Azure OpenAI)" : "Conectar (AI Foundry)", async (e) => {
       e.target.disabled = true; const c = await api("/api/azure/connect", { resource_id: r.id, provider: prov });
       msg($("#azmsg"), c, c.ok ? `Conectado: ${c.credential.label} — ${c.credential.status_detail}` : ""); refreshAll(); }))), "ações"]]));

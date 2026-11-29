@@ -69,16 +69,34 @@
       </form>
       <p id="connmsg" class="msg" aria-live="polite"></p>
       <div id="azure" class="panel">
-        <h3>Conectar Microsoft Azure</h3>
-        <p class="note">Azure OpenAI e Azure AI Foundry. <b>Opção 1 — entrar com a Microsoft:</b> o MAESTRO encontra
-          sozinho seus recursos e o que está implantado (nada de IP ou endereço para digitar). <b>Opção 2 — por chave:</b>
-          escolha "Microsoft Azure …" no formulário acima e cole o ponto de extremidade e a chave do Portal Azure.</p>
-        <p id="azstate" class="note"></p>
-        <div class="row"><button type="button" id="azlogin">Entrar com a Microsoft</button>
-          <button type="button" id="azdiscover" class="ghost">Descobrir recursos</button>
-          <button type="button" id="azunlink" class="ghost">Desconectar conta Microsoft</button></div>
+        <h3>Conectar Microsoft Azure (Azure OpenAI e Azure AI Foundry)</h3>
+        <p class="note">Escolha como prefere conectar. Em nenhuma das opções é preciso informar IP ou porta.</p>
+        <div class="row" role="group" aria-label="Modalidade de conexão Azure">
+          <button type="button" id="azmodeauto">Conectar automaticamente com Microsoft</button>
+          <button type="button" id="azmodemanual" class="ghost">Configurar conexão manualmente</button></div>
+        <div id="azauto">
+          <p class="note"><b>Automática:</b> entre com sua conta Microsoft; o MAESTRO encontra seus recursos e o que está
+            implantado neles, testa e conecta. O catálogo é atualizado sempre que você toca em Descobrir.</p>
+          <p id="azstate" class="note"></p>
+          <div class="row"><button type="button" id="azlogin">Entrar com a Microsoft</button>
+            <button type="button" id="azdiscover" class="ghost">Descobrir recursos e atualizar catálogo</button>
+            <button type="button" id="azunlink" class="ghost">Desconectar conta Microsoft</button></div>
+          <div id="azres" class="scroll"></div>
+        </div>
+        <form id="azmanual" class="form-col" hidden>
+          <p class="note"><b>Manual:</b> no Portal Azure, abra o recurso → <b>Chaves e Ponto de Extremidade</b> e copie os dados.</p>
+          <label>Serviço <select name="provider"><option value="azure-openai">Azure OpenAI</option>
+            <option value="azure-foundry">Azure AI Foundry (Model Inference)</option></select></label>
+          <label>Nome da conexão <input name="label" maxlength="60" required value="azure"></label>
+          <label>Ponto de extremidade <input name="base_url" inputmode="url" autocomplete="off" required
+            placeholder="https://meu-recurso.openai.azure.com"></label>
+          <label>Chave do recurso <input name="api_key" type="password" autocomplete="off" required></label>
+          <label>Implantação(ões) <input name="deployments" autocomplete="off" placeholder="nome da sua implantação (obrigatório no Foundry)"></label>
+          <label><span><input type="checkbox" name="verify" checked> testar cada implantação agora (1 token; custo ínfimo)</span></label>
+          <label id="azmansim" hidden><span><input type="checkbox" name="use_simulator"> usar simulador local</span></label>
+          <button type="submit">Validar e conectar</button>
+        </form>
         <p id="azmsg" class="msg" aria-live="polite"></p>
-        <div id="azres" class="scroll"></div>
       </div>
       <div id="creds" class="scroll"></div>
     </section>

@@ -23,6 +23,7 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
     """Login do Entra ID (código de dispositivo) + Azure Resource Manager, no formato oficial."""
     polls = 0
     revoked = False
+    extra: list = []  # implantações adicionadas depois (atualização de catálogo)
 
     def log_message(self, *a):
         pass
@@ -75,7 +76,8 @@ class FakeMicrosoft(BaseHTTPRequestHandler):
             return self._j(200, {"value": [
                 {"name": "sim-azure-gpt-a", "sku": {"name": "Standard", "capacity": 10},
                  "properties": {"provisioningState": "Succeeded", "model": {"format": "OpenAI", "name": "gpt-4o-mini", "version": "2024-07-18"}}},
-                {"name": "quebrada", "properties": {"provisioningState": "Failed", "model": {"format": "OpenAI", "name": "gpt-4o"}}}]})
+                {"name": "quebrada", "properties": {"provisioningState": "Failed", "model": {"format": "OpenAI", "name": "gpt-4o"}}},
+                *FakeMicrosoft.extra]})
         return self._j(404, {"error": {"code": "NotFound", "message": self.path}})
 
 
@@ -93,7 +95,7 @@ def ms(monkeypatch):
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     monkeypatch.setattr(azure, "ARM", base)
     monkeypatch.setattr(azure, "LOGIN", base)
-    FakeMicrosoft.polls, FakeMicrosoft.revoked = 0, False
+    FakeMicrosoft.polls, FakeMicrosoft.revoked, FakeMicrosoft.extra = 0, False, []
     yield base
     srv.shutdown()
     srv.server_close()
@@ -224,3 +226,60 @@ def test_router_treats_azure_deployments_by_their_own_stats():
     r = rt.rank([c("azure-openai", "dep-a", 10, 10, 0.001), c("openai", "gpt", 10, 5, 0.001)], "reliable")
     assert r["ranking"][0]["provider"] == "azure-openai"
     time.sleep(0)
+
+
+# -- modalidade MANUAL ---------------------------------------------------------------------------------
+def test_manual_mode_validates_each_informed_deployment(m, sim):
+    uid = m.store.create_user("man@x.io", "senha-forte-123")
+    c = m.connect(uid, "azure-foundry", "fdy", "sim-key-az-0009", sim.base_url("azure-foundry"), trusted_base=True,
+                  deployments="sim-azure-gpt-a, inexistente", verify=True)
+    assert c["status"] == "conectada" and [x["id"] for x in c["models"]] == ["sim-azure-gpt-a"]
+    assert "verificada" in c["models"][0]["source"] and "inexistente (não existe)" in c["status_detail"]
+    allbad = m.connect(uid, "azure-foundry", "x", "sim-key-az-0009", sim.base_url("azure-foundry"), trusted_base=True,
+                       deployments="nada", verify=True)
+    assert allbad["status"] == "falha de conexão" and allbad["models"] == [] and "nada" in allbad["status_detail"]
+    badkey = m.connect(uid, "azure-foundry", "y", "sim-bad-key-AZ99", sim.base_url("azure-foundry"), trusted_base=True,
+                       deployments="sim-azure-gpt-a", verify=True)
+    assert badkey["status"] == "credencial recusada" and "sim-bad" not in badkey["status_detail"]
+    r = m.run(uid, {"mode": "single", "prompt": "6 * 7", "confirm_unknown_cost": True,
+                    "targets": [{"credential_id": c["id"], "model": "sim-azure-gpt-a"}]})
+    assert r["steps"][0]["status"] == "ok" and "42" in r["steps"][0]["text"]  # inferência pela conexão manual
+    with pytest.raises(PlatformError, match="sem IP"):
+        m.connect(uid, "azure-foundry", "z", "sim-key-az-0009", "https://192.168.0.10", deployments="a", verify=True)
+    assert not m.azure_status(uid)["linked"]  # manual não cria vínculo Microsoft nem guarda tokens
+
+
+# -- modalidade AUTOMÁTICA: catálogo atualizado a cada descoberta ---------------------------------------
+def test_automatic_mode_catalog_refresh_adds_and_removes(m, sim, ms, monkeypatch):
+    uid = m.store.create_user("auto@x.io", "senha-forte-123")
+    monkeypatch.setenv("MAESTRO_AZURE_CLIENT_ID", "app-teste")
+    m.azure_device_start(uid)
+    m.azure_device_poll(uid)
+    m.azure_device_poll(uid)
+    monkeypatch.setattr(orchestrator, "azure_endpoint", lambda u: sim.base_url("azure-openai"))
+    c = m.azure_connect(uid, ACC, "azure-openai")
+    ids = [x["id"] for x in c["models"]]
+    assert "sim-azure-gpt-a" in ids and "quebrada" not in ids
+    r = m.run(uid, {"mode": "single", "prompt": "6 * 7", "confirm_unknown_cost": True,
+                    "targets": [{"credential_id": c["id"], "model": "sim-azure-gpt-a"}]})
+    assert "42" in r["steps"][0]["text"]  # inferência pela conexão automática
+    # sincronização compara o endereço do recurso: aponta a conexão para o endereço oficial descoberto
+    m.store.x("UPDATE credentials SET base_url=? WHERE id=?", ("https://meu-recurso.openai.azure.com", c["id"]))
+    monkeypatch.setattr(orchestrator, "azure_endpoint", azure_endpoint)
+    FakeMicrosoft.extra = [{"name": "nova-implantacao", "properties": {"provisioningState": "Succeeded",
+                                                                       "model": {"format": "OpenAI", "name": "gpt-4.1-mini"}}}]
+    res = m.azure_discover(uid)
+    assert res[0]["connected"] == [c["id"]]
+    cur = [x["id"] for x in m.credentials(uid)[0]["models"]]
+    assert cur == ["nova-implantacao", "sim-azure-gpt-a"]
+    FakeMicrosoft.extra = []
+    m.azure_discover(uid)
+    assert [x["id"] for x in m.credentials(uid)[0]["models"]] == ["sim-azure-gpt-a"]  # removida sai do catálogo
+    other = m.store.create_user("outro@x.io", "senha-forte-123")
+    with pytest.raises(PlatformError, match="não conectada"):
+        m.azure_discover(other)  # vínculo Microsoft é por usuário
+    # reconectar (atualizar permissões) substitui o vínculo sem duplicar
+    m.azure_device_start(uid)
+    FakeMicrosoft.polls = 5
+    assert m.azure_device_poll(uid) == {"state": "conectado"}
+    assert len(m.store.q("SELECT 1 FROM azure_links WHERE user_id=?", (uid,))) == 1

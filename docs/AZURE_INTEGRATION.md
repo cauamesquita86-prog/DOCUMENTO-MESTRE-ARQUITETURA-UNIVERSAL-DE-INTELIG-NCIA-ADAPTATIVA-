@@ -28,7 +28,19 @@ encontra sozinha). O MAESTRO só aceita `https://<nome>.openai.azure.com`, `http
 e `https://<nome>.services.ai.azure.com` — IP, porta, `http` e qualquer outro domínio são recusados (o que também
 impede SSRF). Rotas e versões de API são montadas internamente.
 
-## Três formas de conectar
+## As duas modalidades (interface → Conexões → Conectar Microsoft Azure)
+
+| | **Conectar automaticamente com Microsoft** | **Configurar conexão manualmente** |
+|---|---|---|
+| O que você faz | toca em *Entrar com a Microsoft*, digita o código em microsoft.com/devicelogin e autoriza | cola ponto de extremidade, chave e nome da(s) implantação(ões) do Portal Azure |
+| O MAESTRO faz | encontra assinaturas, recursos e implantações (só os acessíveis à sua conta), pega a chave do recurso escolhido, testa e conecta; **a cada "Descobrir" atualiza o catálogo** das conexões desse recurso (novas implantações entram, removidas/falhas saem) | valida o domínio, testa a chave, lista as implantações quando o recurso permite e **testa cada implantação informada** com 1 token (descarta as que não existem) |
+| Guarda | token de renovação Microsoft (cifrado) + chave do recurso (cifrada) | só a chave do recurso (cifrada) |
+| Requisito | aplicativo registrado no Entra ID (configuração única, §Forma 1) | nenhum |
+| Desconectar / reconectar | *Desconectar conta Microsoft*; entrar de novo atualiza as permissões | *Remover* / *Trocar chave* na lista de conexões |
+
+Você escolhe livremente; as duas resultam no mesmo tipo de conexão no roteador.
+
+## Três formas de conectar (detalhe técnico)
 
 | Forma | Para quem | O que você informa | Descobre sozinho |
 |---|---|---|---|

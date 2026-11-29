@@ -11,6 +11,9 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 - "Conectar Microsoft Azure": login por código de dispositivo (celular), descoberta de assinaturas/recursos/implantações
   pelo Azure Resource Manager, conexão com `listKeys`, renovação e desconexão; migração do banco v3 (`azure_links`).
 - Actions: Azure por chave (secret) ou identidade federada OIDC sem segredo (`id-token: write`).
+- Duas modalidades explícitas na interface: **Conectar automaticamente com Microsoft** (descoberta + atualização do
+  catálogo das conexões a cada descoberta) e **Configurar conexão manualmente** (assistida; testa cada implantação
+  informada com 1 token e descarta as inexistentes).
 
 ### Corrigido
 - Campos com atributo `hidden` continuavam visíveis por causa do CSS dos formulários.

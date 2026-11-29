@@ -144,7 +144,7 @@ class Platform:
             "custom_base_url": bool(c["base_url"])}
 
     def connect(self, user_id: int, provider: str, label: str, api_key: str, base_url: str | None = None,
-                trusted_base: bool = False, deployments: Any = None) -> dict:
+                trusted_base: bool = False, deployments: Any = None, verify: bool = False) -> dict:
         if provider not in PROVIDERS:
             raise PlatformError("provedor desconhecido")
         if not isinstance(label, str) or not LABEL_RE.match(label):
@@ -170,6 +170,7 @@ class Platform:
         key = api_key.strip()
         prov = Provider(PROVIDERS[provider], key, base_url)
         status, detail, models = self._probe(prov)
+        bad: list[str] = []
         if deps and status in ("conectada", "falha de conexão") and "recusou" not in detail:
             known = {m["id"] for m in models}
             models += [ModelInfo(d, provider, None, capabilities=["texto"],
@@ -177,7 +178,26 @@ class Platform:
                        for d in deps if d not in known]
             if status == "falha de conexão" and "não lista implantações" in detail:
                 status = "conectada"
-            detail = f"{len(models)} implantação(ões) disponível(is)" if status == "conectada" else detail
+            if verify and status == "conectada":
+                # conexão manual: confirma cada implantação informada com uma chamada mínima (1 token de saída)
+                ok, bad = [], []
+                for mi in models:
+                    if not mi["source"].startswith("implantação informada por você"):
+                        ok.append(mi)
+                        continue
+                    try:
+                        prov.chat(mi["id"], "Responda só OK.", "OK", max_tokens=1, timeout=30)
+                        ok.append(mi | {"source": "implantação informada por você e verificada"})
+                    except AuthError:
+                        status, detail = "credencial recusada", "a chave foi recusada ao chamar a implantação"
+                        break
+                    except ProviderError as exc:
+                        bad.append(f"{mi['id']} ({'não existe' if exc.status == 404 else redact(str(exc), (key,))[:80]})")
+                models = ok if status == "conectada" else []
+                if status == "conectada" and not models:
+                    status, detail = "falha de conexão", "nenhuma implantação informada respondeu: " + ", ".join(bad)
+            detail = (f"{len(models)} implantação(ões) disponível(is)" + (f"; descartadas: {', '.join(bad)}" if verify and bad else "")
+                      if status == "conectada" else detail)
         cid = self.store.x("INSERT INTO credentials(user_id, provider, label, secret, hint, base_url, status, status_detail, "
                            "models, checked, created) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                            (user_id, provider, label, self.vault.seal(user_id, key), hint(key), base_url or None, status,
