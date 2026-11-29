@@ -227,7 +227,8 @@ def test_regressions_found_by_self_validation():
     ok, why = mave.Verifier.passed("pytest", skipped)
     assert ok is None and "ignorados" in why  # tudo ignorado = INCOMPLETO, não reprovado nem aprovado
     big = "57/57 verificações aprovadas\n" + "x" * 20000
-    ev = mave.run_cmd([sys.executable, "-c", f"print({big!r})"], ".", {"PATH": os.environ["PATH"]}, 30, [])
+    env = mave.Engine(".", {}, {})._env()  # mesmo ambiente do motor (Windows precisa de SYSTEMROOT e UTF-8)
+    ev = mave.run_cmd([sys.executable, "-c", f"print({big!r})"], ".", env, 30, [])
     assert mave.Verifier.passed("scenarios", ev)[0] is True and mave.Verifier.integrity(ev)  # resumo no início
 
 
