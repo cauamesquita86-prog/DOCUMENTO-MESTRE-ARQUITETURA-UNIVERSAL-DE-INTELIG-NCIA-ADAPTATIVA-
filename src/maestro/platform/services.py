@@ -290,8 +290,45 @@ class Maestro(Platform):
             res = azure.discover(tok)
         except azure.AzureError as exc:
             raise PlatformError(str(exc)) from None
-        self.store.audit(user_id, "azure.discover", {"resources": len(res)})
+        sync = self._azure_sync_catalog(user_id, res)
+        self.store.audit(user_id, "azure.discover", {"resources": len(res), **sync})
+        for r in res:
+            r["connected"] = sync["connected"].get(r["id"], [])
         return res
+
+    def _azure_sync_catalog(self, user_id: int, resources: list[dict]) -> dict:
+        """Atualização automática do catálogo: conexões Azure cujo endereço pertence a um recurso descoberto passam a
+        refletir as implantações ATUAIS (novas entram, removidas/falhas saem). Conexões manuais de recursos que a conta
+        não enxerga ficam como estão."""
+        from .providers import azure_endpoint
+        by_ep: dict[str, tuple[dict, str]] = {}
+        for r in resources:
+            for prov, ep in r["endpoints"].items():
+                try:
+                    by_ep[azure_endpoint(ep)] = (r, prov)
+                except Exception:
+                    continue
+        added = removed = 0
+        connected: dict[str, list[int]] = {}
+        for c in self.store.q("SELECT id, provider, base_url, models FROM credentials WHERE user_id=? AND provider LIKE 'azure-%'",
+                              (user_id,)):
+            hit = by_ep.get((c["base_url"] or "").rstrip("/"))
+            if not hit or hit[1] != c["provider"]:
+                continue
+            r, prov = hit
+            connected.setdefault(r["id"], []).append(c["id"])
+            cur = {d["name"]: d for d in r["deployments"] if d.get("name") and d.get("state") in (None, "Succeeded")
+                   and (prov == "azure-foundry" or (d.get("format") or "OpenAI") == "OpenAI")}
+            old = {m["id"] for m in json.loads(c["models"] or "[]")}
+            models = [{"id": n, "provider": prov, "display_name": f"{d.get('model') or '?'} {d.get('version') or ''}".strip(),
+                       "context_tokens": None, "max_output_tokens": None, "modalities_in": None, "capabilities": ["texto"],
+                       "source": "implantação descoberta no Azure Resource Manager"} for n, d in sorted(cur.items())]
+            added += len(set(cur) - old)
+            removed += len(old - set(cur))
+            self.store.x("UPDATE credentials SET models=?, status_detail=?, checked=? WHERE id=? AND user_id=?",
+                         (json.dumps(models), f"{len(models)} implantação(ões) (catálogo atualizado do Azure)", time.time(),
+                          c["id"], user_id))
+        return {"added": added, "removed": removed, "connected": connected}
 
     def azure_connect(self, user_id: int, resource_id: str, provider: str, deployments: Any = None) -> dict:
         """Conecta um recurso descoberto: pega a chave via listKeys (com SUAS permissões) e cadastra no cofre."""

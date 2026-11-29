@@ -284,7 +284,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     base = str(body["base_url"])[:300]
                 return self._json(200, {"ok": True, "credential": p.connect(uid, str(body.get("provider")), label,
                                                                               body.get("api_key"), base, trusted_base=sim,
-                                                                              deployments=body.get("deployments"))})
+                                                                              deployments=body.get("deployments"),
+                                                                              verify=bool(body.get("verify")))})
             if path == "/api/azure/login":
                 return self._json(200, {"ok": True, "login": p.azure_device_start(uid)})
             if path == "/api/azure/poll":

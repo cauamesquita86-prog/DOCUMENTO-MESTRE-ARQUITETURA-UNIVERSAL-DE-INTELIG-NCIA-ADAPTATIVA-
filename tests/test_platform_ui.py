@@ -268,3 +268,31 @@ def test_azure_connection_flow_on_mobile(browser, url):
     assert "sim-azure-gpt-a" in page.inner_text("#runout")
     assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
     page.close()
+
+
+def test_azure_two_modes_are_selectable_and_manual_works(browser, url):
+    import time
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    page.goto(url)
+    page.fill("#register input[name=email]", "azmodos@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    assert page.is_visible("text=Conectar automaticamente com Microsoft") and page.is_visible("text=Configurar conexão manualmente")
+    assert page.is_visible("#azauto") and page.is_hidden("#azmanual")
+    page.click("#azmodemanual")
+    assert page.is_hidden("#azauto") and page.is_visible("#azmanual")
+    page.select_option("#azmanual select[name=provider]", "azure-foundry")
+    page.fill("#azmanual input[name=base_url]", "https://meu.services.ai.azure.com")
+    page.fill("#azmanual input[name=api_key]", "sim-key-azman-1")
+    page.fill("#azmanual input[name=deployments]", "sim-azure-gpt-a, inexistente")
+    page.check("#azmanual input[name=use_simulator]")
+    page.click("#azmanual button[type=submit]")
+    deadline = time.time() + 15
+    while "Conectado" not in page.inner_text("#azmsg") and time.time() < deadline:
+        time.sleep(0.2)
+    t = page.inner_text("#azmsg")
+    assert "Conectado" in t and "inexistente (não existe)" in t, t
+    page.click("#azmodeauto")
+    assert page.is_visible("#azauto") and page.is_hidden("#azmanual")
+    page.close()
