@@ -12,6 +12,7 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
   "null"; agora lista os modelos e oferece **"Executar mesmo assim (custo desconhecido)"**.
 - Botão **Testar** da conexão não dava retorno; "Salvar preço" sem modelos falhava em silêncio; "1 modelos acessíveis".
 - Workflows: execução mostra andamento e o estado final; texto da confirmação de custo explicado.
+- **Windows:** `SO_REUSEADDR` deixava uma segunda cópia (ou outro programa) usar a mesma porta; agora porta exclusiva.
 - **Aprovação de workflow sob corrida** (dois cliques/abas) podia avançar duas vezes; agora compara-e-troca no banco.
 - Roteador: sem exploração ficava preso no primeiro modelo barato (medido no novo benchmark); nova opção `explore`
   (padrão desligada) no modo Automático.
