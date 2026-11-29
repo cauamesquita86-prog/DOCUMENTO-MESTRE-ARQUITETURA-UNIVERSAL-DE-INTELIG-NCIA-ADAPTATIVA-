@@ -1,6 +1,5 @@
 """Suíte INDEPENDENTE do MAVE: confere a partir de efeitos observáveis (arquivos, saídas, hashes), não do que o motor diz."""
 import copy
-import os
 import secrets
 import sys
 import subprocess
