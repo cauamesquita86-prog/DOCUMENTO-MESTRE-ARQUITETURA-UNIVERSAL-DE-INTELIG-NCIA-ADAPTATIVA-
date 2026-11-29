@@ -5,6 +5,9 @@ const el = (tag, props = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) (k === "class" ? (e.className = v) : (e[k] = v));
   for (const k of kids) if (k !== null && k !== undefined) e.append(k);
+  if (tag === "pre" && !("tabIndex" in props)) {  // texto longo com rolagem: precisa receber foco para rolar pelo teclado
+    e.tabIndex = 0; e.setAttribute("role", "region"); e.setAttribute("aria-label", props["aria-label"] || "saída detalhada");
+  }
   return e;
 };
 const fmt = (v) => (v === null || v === undefined ? "—" : typeof v === "string" ? v : JSON.stringify(v));
@@ -61,7 +64,7 @@ for (const id of ["login", "register"]) {
 }
 $("#logout").addEventListener("click", async () => { await api("/api/auth/logout", {}); show(null); });
 
-async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure(), loadMave()]); kpis(); }
+async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure(), loadMave(), loadMaveDash()]); kpis(); }
 
 async function loadOps() {
   const d = await api("/api/ops"); if (!d.ok) return;
@@ -100,6 +103,46 @@ async function loadMave() {
     [(r) => el("span", {}, btn("Relatório", () => showMave(r.id)), " ",
       ["na fila", "executando"].includes(r.status) ? btn("Cancelar", async () => { await api(`/api/mave/runs/${r.id}/cancel`, {}); loadMave(); }) : ""), "ações"]]));
 }
+async function decideFix(run, index, decision) {
+  const txt = decision === "aprovar"
+    ? "Aprovar esta correção? Ela será aplicada SOMENTE aos arquivos da proposta, numa nova execução, com reverificação, regressão e reversão automática se algo piorar."
+    : "Rejeitar esta proposta? Nada será alterado e a rejeição fica registrada na memória do projeto.";
+  if (!confirm(txt)) return;
+  const d = await api(`/api/mave/runs/${run}/fixes/${index}/decide`, { decision });
+  if (!d.ok) return msg($("#mvmsg"), d, "");
+  msg($("#mvmsg"), { ok: true }, decision === "aprovar" ? `Aprovada: execução #${d.result.run_id} iniciada só com os arquivos da proposta.` : "Proposta rejeitada e registrada.");
+  await Promise.all([loadMave(), loadMaveDash()]);
+  if (decision === "aprovar") await followRun(d.result.run_id); else showMave(run);
+}
+async function loadMaveDash() {  // aria-busy enquanto carrega: leitores de tela e testes sabem quando o painel está estável
+  const box = $("#mvdash"); box.setAttribute("aria-busy", "true");
+  try { await renderMaveDash(); } finally { box.removeAttribute("aria-busy"); }
+}
+async function renderMaveDash() {
+  const d = await api("/api/mave/overview"); if (!d.ok) return;
+  const o = d.overview, t = o.totals, fmt = (m) => Object.entries(m).map(([k, v]) => `${k}: ${v}`).join(" · ") || "nenhuma";
+  $("#mvdashcards").replaceChildren(...[["Projetos", String(o.projects.length)], ["Execuções", String(t["execuções"])],
+    ["Em andamento", String(t["em andamento"])], ["Hipóteses (últimas execuções)", String(t["hipóteses"])],
+    ["Propostas pendentes", String(o.pending_proposals.length)], ["Alertas", String(o.alerts.length)]]
+    .map(([a, b]) => el("div", { class: "card" }, el("b", { textContent: a }), b)),
+    el("p", { class: "note", textContent: `Verificações (última execução de cada projeto): ${fmt(t["verificações"])}. Correções: ${fmt(t["correções"])}.` }));
+  $("#mvdashalerts").replaceChildren(...(o.alerts.length ? o.alerts.map((a) => el("p", { class: "err", role: "alert" },
+    `⚠ [${a.level}] ${a.text} `, ...(a.run ? [btn("Ver relatório", () => showMave(a.run))] : [])))
+    : [el("p", { class: "okmsg", textContent: "Sem alertas." })]));
+  $("#mvdashprojects").replaceChildren(table(o.projects, [["name", "projeto"], [(p) => p.run ? `#${p.run} ${p.status}` : p.status, "última execução"],
+    [(p) => p.version || "—", "versão"], [(p) => p.counts ? fmt(p.counts) : "—", "resultados"],
+    [(p) => p.run ? btn("Relatório", () => showMave(p.run)) : "—", "ações"]]));
+  $("#mvdashpending").replaceChildren(o.pending_proposals.length ? table(o.pending_proposals, [["project", "projeto"], [(x) => "#" + x.run, "execução"],
+    ["check", "verificação"], ["files", "arquivos"], ["reason", "motivo"],
+    [(x) => el("span", {}, btn("Ver diff e impacto", () => showMave(x.run)), " ", btn("Aprovar", () => decideFix(x.run, x.index, "aprovar")), " ",
+      btn("Rejeitar", () => decideFix(x.run, x.index, "rejeitar"))), "decisão"]]) : el("p", { class: "note", textContent: "Nenhuma proposta pendente." }));
+  $("#mvdashdecided").replaceChildren(o.decisions.length ? table(o.decisions, [["project", "projeto"], [(x) => "#" + x.run, "execução"], ["check", "verificação"],
+    ["files", "arquivos"], ["decision", "decisão"], [(x) => x.new_run ? btn(`Execução #${x.new_run}`, () => showMave(x.new_run)) : "—", "resultado"]])
+    : el("p", { class: "note", textContent: "Nenhuma decisão registrada." }));
+  $("#mvdashint").replaceChildren(o.integrations.length ? table(o.integrations, [["provider", "provedor"], ["label", "conexão"], ["status", "estado"],
+    [(c) => c.real ? "endereço oficial" : "endereço próprio (não conta como real)", "tipo"]]) : el("p", { class: "note", textContent: "Nenhuma conexão de provedor cadastrada." }));
+}
+$("#mvdashload").addEventListener("click", loadMaveDash);
 async function showMave(id) {
   const d = await api(`/api/mave/runs/${id}`); if (!d.ok) return msg($("#mvmsg"), d, "");
   const r = d.run, rep = r.report, box = $("#mvreport"); box.hidden = false;
@@ -123,8 +166,12 @@ async function showMave(id) {
       table(rep.issues, [["status", "estado"], ["description", "problema"], ["probable_cause", "causa provável"], ["confidence", "confiança"],
         [(i) => i.location ? `${i.location}${i.component ? " (" + i.component + ")" : ""}` : "—", "local"], [(i) => i.affected_count, "testes afetados"],
         [(i) => (i.proof_needed || []).join("; "), "como comprovar"], [(i) => i.memory || "", "memória"]])] : []),
-    ...(rep.fixes.length ? [el("h4", { textContent: "Correções" }), ...rep.fixes.map((f) => el("div", {},
+    ...(rep.fixes.length ? [el("h4", { textContent: "Correções" }), ...rep.fixes.map((f, fi) => el("div", {},
       el("p", { textContent: `${f.check}: ${f.state}${f.reason ? " — " + f.reason : ""}` }),
+      ...(f.decision ? [el("p", { class: "note", textContent: `Decisão: ${f.decision.decision}${f.decision.run ? ` → execução #${f.decision.run}` : ""} (${new Date(f.decision.at * 1000).toLocaleString()})` })]
+        : f.state === "AGUARDANDO AUTORIZAÇÃO" && f.proposal_files ? [el("p", {}, btn("Aprovar só estes arquivos", () => decideFix(r.id, fi, "aprovar")), " ",
+          btn("Rejeitar", () => decideFix(r.id, fi, "rejeitar")))] : []),
+      ...(f.approved_scope ? [el("p", { class: "note", textContent: `Escopo aprovado na execução #${f.approved_scope.from_run}: ${f.approved_scope.files.length} arquivo(s); fora do escopo, não tocados: ${f.approved_scope.outside_scope_skipped.length}` })] : []),
       el("pre", { className: "answer", textContent: `${f.command}\napontados: ${f.flagged_files ?? "?"} · aplicados: ${(f.files || []).join(", ") || "nenhum"}\n` +
         Object.entries(f.excluded || {}).map(([k, v]) => `excluídos — ${k}: ${v.length ? v.slice(0, 10).join(", ") + (v.length > 10 ? ` … (+${v.length - 10})` : "") : "nenhum"}`).join("\n") +
         (f.proposal_files ? `\nPROPOSTA (não aplicada): ${f.proposal_files.length} arquivos — ${f.proposal_files.slice(0, 10).join(", ")}` : "") +
@@ -152,9 +199,14 @@ $("#mvrun").addEventListener("submit", async (ev) => { ev.preventDefault(); cons
   const d = await api("/api/mave/runs", { project_id: +f.project_id, objective: f.objective });
   if (!d.ok) return msg($("#mvmsg"), d, "");
   msg($("#mvmsg"), d, `Validação #${d.run.run_id} iniciada. Acompanhe abaixo.`); $("#mvrunbtn").disabled = true;
+  await followRun(d.run.run_id); $("#mvrunbtn").disabled = false; });
+async function followRun(id) {  // acompanha até terminar (lista e painel atualizados) e abre o relatório
+  $("#mvreport").setAttribute("aria-busy", "true");
   for (let i = 0; i < 1800; i++) { await new Promise((r) => setTimeout(r, 2000)); await loadMave();
-    const r = MV.runs.find((x) => x.id === d.run.run_id); if (!r || !["na fila", "executando"].includes(r.status)) break; }
-  $("#mvrunbtn").disabled = false; showMave(d.run.run_id); });
+    const r = MV.runs.find((x) => x.id === id); if (!r || !["na fila", "executando"].includes(r.status)) break; }
+  $("#mvreport").removeAttribute("aria-busy");
+  await loadMaveDash(); showMave(id);
+}
 
 let CREDS = [], USAGE = null, RUNS = [];
 async function loadCreds() {

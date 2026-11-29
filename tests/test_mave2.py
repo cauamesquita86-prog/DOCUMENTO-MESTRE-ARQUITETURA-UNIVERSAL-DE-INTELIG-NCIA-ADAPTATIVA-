@@ -268,3 +268,74 @@ def test_architecture_evidence_is_first_line_and_lazy_rules(tmp_path):
     e = arch.edges["p.m"]
     assert e["p.a"] == "p/m.py:2" and e["p.b"] == "p/m.py:4" and e["p.c"] == "p/m.py:11"
     assert arch.lazy == {("p.m", "p.a")}
+
+
+# -- decisão explícita sobre propostas e painel ----------------------------------------------------------------
+def _wait(m, uid, rid):
+    end = time.time() + 240
+    while time.time() < end:
+        r = m.mave_run_detail(uid, rid)
+        if r["status"] not in ("na fila", "executando"):
+            return r
+        time.sleep(0.3)
+    raise AssertionError("não terminou")
+
+
+def test_approved_proposal_applies_only_to_approved_files_and_is_decided_once(m, tmp_path):
+    from maestro.platform.services import PlatformError
+    proj = _lint_proj(tmp_path, 3)
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    p, rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True, max_fix_files=1)
+    first = m.mave_state(uid)["runs"][0]["id"]
+    assert rep["fixes"][0]["state"] == "AGUARDANDO AUTORIZAÇÃO"
+    ov = m.mave_overview(uid)
+    assert [(x["run"], x["index"], x["files"]) for x in ov["pending_proposals"]] == [(first, 0, 3)]
+    # a proposta no relatório guardado é editada para aprovar só 2 dos 3 (simula proposta parcial): o 3º fica fora
+    r = m.mave_run_detail(uid, first)
+    r["report"]["fixes"][0]["proposal_files"] = ["m0.py", "m1.py"]
+    m.store.x("UPDATE mave_runs SET report=? WHERE id=?", (json.dumps(r["report"]), first))
+    out = m.mave_decide_fix(uid, first, 0, "aprovar")
+    new = _wait(m, uid, out["run_id"])["report"]
+    fix = new["fixes"][0]
+    assert sorted(fix["files"]) == ["m0.py", "m1.py"] and fix["approved_scope"]["outside_scope_skipped"] == ["m2.py"]
+    assert "import os" in (proj / "m2.py").read_text(encoding="utf-8")       # fora do escopo: intocado
+    assert "import os" not in (proj / "m0.py").read_text(encoding="utf-8")
+    with pytest.raises(PlatformError, match="já foi decidida"):
+        m.mave_decide_fix(uid, first, 0, "rejeitar")
+    ov = m.mave_overview(uid)
+    assert ov["pending_proposals"] == [] and ov["decisions"][0]["decision"] == "aprovar"
+    assert ov["decisions"][0]["new_run"] == out["run_id"]
+    assert any(a["action"] == "mave.fix_aprovar" for a in m.store.q("SELECT action FROM audit WHERE user_id=?", (uid,)))
+
+
+def test_rejected_proposal_changes_nothing_and_is_remembered(m, tmp_path):
+    from maestro.platform.services import PlatformError
+    proj = _lint_proj(tmp_path, 3)
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    p, _rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True, max_fix_files=1)
+    rid = m.mave_state(uid)["runs"][0]["id"]
+    with pytest.raises(PlatformError, match="aprovar' ou 'rejeitar"):
+        m.mave_decide_fix(uid, rid, 0, "talvez")
+    with pytest.raises(PlatformError, match="não encontrada"):
+        m.mave_decide_fix(uid, rid, 9, "rejeitar")
+    assert m.mave_decide_fix(uid, rid, 0, "rejeitar") == {"decision": "rejeitar"}
+    assert len(m.mave_state(uid)["runs"]) == 1  # nada novo foi executado
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=proj, capture_output=True, text=True).stdout == ""
+    k = m.mave_knowledge(uid, p["id"])
+    assert any(x["kind"] == "estratégia rejeitada" and x["confidence"] == "decisão humana" for x in k)
+    other = m.store.create_user("b@x.io", "senha-forte-123")  # outra conta não decide propostas alheias
+    with pytest.raises(PlatformError, match="não encontrada"):
+        m.mave_decide_fix(other, rid, 0, "aprovar")
+
+
+def test_only_waiting_proposals_can_be_decided(m, tmp_path):
+    from maestro.platform.services import PlatformError
+    proj = _lint_proj(tmp_path, 1)
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    _p, rep = run(m, uid, proj, "qualidade e testes", allow_exec=True, allow_fix=True)
+    assert rep["fixes"][0]["state"] != "AGUARDANDO AUTORIZAÇÃO"
+    rid = m.mave_state(uid)["runs"][0]["id"]
+    with pytest.raises(PlatformError, match="só propostas AGUARDANDO"):
+        m.mave_decide_fix(uid, rid, 0, "aprovar")
+    ov = m.mave_overview(uid)
+    assert ov["projects"][0]["run"] == rid and ov["totals"]["execuções"] == 1 and ov["integrations"] == []

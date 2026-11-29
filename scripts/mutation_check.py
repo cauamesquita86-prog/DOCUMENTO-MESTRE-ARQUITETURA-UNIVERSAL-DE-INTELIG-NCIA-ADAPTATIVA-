@@ -69,6 +69,11 @@ MUTANTS = [
      "tests/test_mave_langs.py", "importação com caminho calculado tratada como dependência confirmada"),
     ("platform/mave_langs.py", 'edges = {a: [b for b, e in ds.items() if e["kind"] == "estático"]', 'edges = {a: [b for b, e in ds.items() if True]',
      "tests/test_mave_langs.py", "import dinâmico fecha ciclo de carga"),
+    # decisão humana: aprovação nunca amplia o escopo
+    ("platform/mave.py", "            cand = [f for f in cand if f in allowed]", "            pass",
+     "tests/test_mave2.py", "correção aprovada toca arquivos fora da proposta"),
+    ("platform/services.py", '        if fix.get("decision"):', "        if False:",
+     "tests/test_mave2.py", "proposta decidida mais de uma vez"),
 ]
 
 

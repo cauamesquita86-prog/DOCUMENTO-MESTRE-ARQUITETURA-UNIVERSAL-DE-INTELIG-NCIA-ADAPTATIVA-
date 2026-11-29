@@ -196,6 +196,16 @@
       <p class="note">Cadastre um projeto, escreva o que quer validar e acompanhe. O MAVE descobre a arquitetura, planeja,
         executa, corrige o que você autorizar, repete e entrega um relatório com evidências. Cada resultado mostra o nível
         de prova (estático, local, simulado, real, operacional): <b>simulação nunca conta como real</b>.</p>
+      <div id="mvdash" class="panel" aria-labelledby="mvdashh"><h3 id="mvdashh">Painel</h3>
+        <p class="note">Tudo aqui vem das execuções registradas; nada é estimado.
+          <button type="button" id="mvdashload">Atualizar painel</button></p>
+        <div class="cards" id="mvdashcards" aria-live="polite"></div>
+        <h4>Alertas</h4><div id="mvdashalerts" role="region" aria-label="Alertas do MAVE"></div>
+        <h4>Projetos</h4><div id="mvdashprojects" class="scroll"></div>
+        <h4>Propostas aguardando sua decisão</h4><div id="mvdashpending" class="scroll"></div>
+        <h4>Decisões tomadas</h4><div id="mvdashdecided" class="scroll"></div>
+        <h4>Integrações (conexões de provedores)</h4><div id="mvdashint" class="scroll"></div>
+      </div>
       <form id="mvproj" class="form-col panel"><h3>Novo projeto</h3>
         <label>Nome <input name="name" maxlength="60" required placeholder="TRADW"></label>
         <label>Origem <input name="source" required placeholder="https://github.com/organizacao/projeto  ·  ou: maestro"></label>
