@@ -53,14 +53,19 @@ CREATE INDEX IF NOT EXISTS idx_mem ON memories(user_id, project_id);
 CREATE TABLE IF NOT EXISTS model_prefs (user_id INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
     tags TEXT NOT NULL DEFAULT '[]', excluded INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, provider, model));
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS azure_links (user_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, secret BLOB NOT NULL,
+    created REAL NOT NULL, updated REAL NOT NULL);
 """
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MIGRATIONS = {
     # v1 -> v2: 2FA, versão de senha (invalida sessões ao trocar), sessões com criação
     2: ["ALTER TABLE users ADD COLUMN totp_secret BLOB", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE sessions ADD COLUMN created REAL NOT NULL DEFAULT 0",
         "ALTER TABLE calls ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1",
         "ALTER TABLE calls ADD COLUMN cost_known INTEGER NOT NULL DEFAULT 1"],
+    # v2 -> v3: vínculo com a conta Microsoft (token de renovação CIFRADO pelo cofre) para descoberta Azure
+    3: ["CREATE TABLE IF NOT EXISTS azure_links (user_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, secret BLOB NOT NULL, "
+        "created REAL NOT NULL, updated REAL NOT NULL)"],
 }
 SESSION_TTL = 7 * 24 * 3600
 
@@ -175,7 +180,7 @@ class Store:
     def delete_user(self, user_id: int) -> None:
         with self._lock:
             for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
-                      "workflows", "wf_runs", "projects", "memories", "model_prefs"):
+                      "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links"):
                 self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
             self._db.execute("DELETE FROM users WHERE id=?", (user_id,))
 

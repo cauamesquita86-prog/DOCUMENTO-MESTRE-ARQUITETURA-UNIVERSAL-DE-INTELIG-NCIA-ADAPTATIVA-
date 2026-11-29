@@ -60,10 +60,26 @@
         <label>Provedor <select name="provider" id="prov"></select></label>
         <label>Nome <input name="label" maxlength="60" required value="principal"></label>
         <label class="grow">Chave de API <input name="api_key" type="password" autocomplete="off" required></label>
+        <label id="azendpoint" hidden class="grow">Ponto de extremidade do recurso Azure
+          <input name="base_url" inputmode="url" autocomplete="off" placeholder="https://meu-recurso.openai.azure.com"></label>
+        <label id="azdeps" hidden>Implantações (opcional, separadas por vírgula)
+          <input name="deployments" autocomplete="off" placeholder="gpt-4o-mini, meu-modelo"></label>
         <label id="simwrap" hidden><span><input type="checkbox" name="use_simulator"> usar simulador local</span></label>
         <button type="submit">Conectar e testar</button>
       </form>
       <p id="connmsg" class="msg" aria-live="polite"></p>
+      <div id="azure" class="panel">
+        <h3>Conectar Microsoft Azure</h3>
+        <p class="note">Azure OpenAI e Azure AI Foundry. <b>Opção 1 — entrar com a Microsoft:</b> o MAESTRO encontra
+          sozinho seus recursos e o que está implantado (nada de IP ou endereço para digitar). <b>Opção 2 — por chave:</b>
+          escolha "Microsoft Azure …" no formulário acima e cole o ponto de extremidade e a chave do Portal Azure.</p>
+        <p id="azstate" class="note"></p>
+        <div class="row"><button type="button" id="azlogin">Entrar com a Microsoft</button>
+          <button type="button" id="azdiscover" class="ghost">Descobrir recursos</button>
+          <button type="button" id="azunlink" class="ghost">Desconectar conta Microsoft</button></div>
+        <p id="azmsg" class="msg" aria-live="polite"></p>
+        <div id="azres" class="scroll"></div>
+      </div>
       <div id="creds" class="scroll"></div>
     </section>
 

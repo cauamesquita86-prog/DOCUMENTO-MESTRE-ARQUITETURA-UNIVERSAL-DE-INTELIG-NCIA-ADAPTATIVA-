@@ -61,3 +61,4 @@ h4{margin:0 0 4px;font-size:15px}
   input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
   label>span{display:inline-flex;align-items:center;gap:8px;min-height:40px}
 }
+[hidden]{display:none!important}  /* regras display:flex dos formulários anulavam o atributo hidden */

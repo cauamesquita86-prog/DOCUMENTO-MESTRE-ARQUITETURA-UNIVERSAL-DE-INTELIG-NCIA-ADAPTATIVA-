@@ -69,6 +69,35 @@ def main() -> int:
         if isinstance(pr, dict) and pr.get("entrada") is not None and pr.get("saida") is not None:
             m.set_price(uid, prov, mod, float(pr["entrada"]), float(pr["saida"]))
     rows = []
+    # Azure: endereço do recurso + chave (secret) OU identidade federada OIDC do GitHub (sem segredo guardado)
+    for prov, pre in (("azure-openai", "AZURE_OPENAI"), ("azure-foundry", "AZURE_FOUNDRY")):
+        ep = os.environ.get(f"{pre}_ENDPOINT", "").strip()
+        if not ep:
+            rows.append((prov, "não configurado", f"defina a variável {pre}_ENDPOINT (e {pre}_API_KEY ou a identidade OIDC)", ""))
+            continue
+        key, how = os.environ.get(f"{pre}_API_KEY", "").strip(), "chave (secret)"
+        if not key and os.environ.get("AZURE_CLIENT_ID") and os.environ.get("AZURE_TENANT_ID"):
+            from maestro.platform import azure
+            try:
+                key = "entra:" + azure.client_token(os.environ["AZURE_TENANT_ID"], os.environ["AZURE_CLIENT_ID"],
+                                                    azure.COGNITIVE_SCOPE, assertion=azure.github_oidc_token())
+                how = "identidade federada (OIDC, sem segredo)"
+            except azure.AzureError as exc:
+                rows.append((prov, "erro", f"OIDC: {str(exc)[:160]}", ""))
+                continue
+        if not key:
+            rows.append((prov, "sem credencial", f"cadastre o secret {pre}_API_KEY ou configure AZURE_CLIENT_ID/AZURE_TENANT_ID (OIDC)", ""))
+            continue
+        try:
+            sel = models.get(prov, "")
+            c = m.connect(uid, prov, f"actions-{prov}", key, bases.get(prov) or ep, trusted_base=bool(bases.get(prov)),
+                          deployments=sel or None)
+            rows.append((prov, c["status"], c["status_detail"], f"{how}; implantações: " + ", ".join(x["id"] for x in c["models"])[:300]))
+            if sel and not m.store.price(uid, prov, sel):
+                rows[-1] = rows[-1][:3] + (rows[-1][3] + f" — sem preço em cloud/precos.json (\"{prov}/{sel}\")",)
+        except Exception as exc:  # noqa: BLE001
+            rows.append((prov, "erro", str(exc)[:200], ""))
+        del key
     for prov, var in ENV.items():
         key = os.environ.get(var, "").strip()
         if not key:

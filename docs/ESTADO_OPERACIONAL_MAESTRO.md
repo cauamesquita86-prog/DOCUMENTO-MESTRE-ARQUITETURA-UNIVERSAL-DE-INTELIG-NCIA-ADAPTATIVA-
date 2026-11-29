@@ -5,7 +5,7 @@ Documento permanente para qualquer sessão (Claude, ChatGPT, pessoa) entender o 
 
 ## 1. O que é
 
-Plataforma de orquestração multimodelo (OpenAI, Anthropic, Gemini, DeepSeek, xAI) com chaves do próprio usuário (BYOK).
+Plataforma de orquestração multimodelo (OpenAI, Anthropic, Gemini, DeepSeek, xAI, Microsoft Azure OpenAI e Azure AI Foundry) com chaves do próprio usuário (BYOK).
 Python ≥ 3.10, servidor HTTP da biblioteca padrão + SQLite (WAL) + cofre Fernet. Versão: 0.9.0 (mudanças posteriores em
 CHANGELOG "Não lançado"). Arquitetura: [comercial/ARQUITETURA_PRODUTO.md](comercial/ARQUITETURA_PRODUTO.md) ·
 API: [PLATAFORMA.md](PLATAFORMA.md).
@@ -28,7 +28,9 @@ Não há banco gerenciado nem servidor público: decisão consciente (custo zero
 
 * Porta 8100; host permitido calculado de `CODESPACE_NAME`; `--secure-cookie` no Codespaces.
 * `cloud/precos.json`: preços por 1M tokens (vazio até o proprietário preencher com valores dos provedores).
-* Secrets esperados (nomes): `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`.
+* Secrets esperados (nomes): `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`,
+  `AZURE_OPENAI_API_KEY`, `AZURE_FOUNDRY_API_KEY`. Variables (não secretas): `AZURE_OPENAI_ENDPOINT`, `AZURE_FOUNDRY_ENDPOINT`,
+  `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` (OIDC). Codespaces secret: `MAESTRO_AZURE_CLIENT_ID` (login Microsoft na interface).
 * Teto de gasto nos workflows: até US$ 2 por disparo; benchmark exige simulação prévia e `confirmar=SIM`.
 
 ## 4. Integrações
@@ -38,6 +40,7 @@ Não há banco gerenciado nem servidor público: decisão consciente (custo zero
 | Claude Code ↔ GitHub (branch, commit, testes, PR, merge, disparar workflows) | **comprovada** | PRs #12, #13 e o PR desta mudança; disparos registrados em §5 |
 | Actions ↔ issue (comentário automático do resultado) | **comprovada** | issue #15, §5 |
 | Actions ↔ provedores reais | **preparada, não comprovada** | falta secret de chave de API |
+| MAESTRO ↔ Microsoft Azure (OpenAI/Foundry; login Entra ID, descoberta ARM, OIDC no Actions) | **implementada, aguardando credencial** | testes simulados em `tests/test_azure.py`; guia [AZURE_INTEGRATION.md](AZURE_INTEGRATION.md) |
 | ChatGPT ↔ repositório | **não comprovada daqui** | depende do conector GitHub na conta ChatGPT do proprietário; alternativa: colar links/texto |
 | ChatGPT ↔ API OpenAI dentro do MAESTRO | exige chave de API paga à parte (assinatura do ChatGPT não serve) | — |
 
@@ -66,6 +69,7 @@ Comprovado: disparo remoto, execução na nuvem, relatório no Summary, comentá
 | Criar o Codespace | proprietário | [OPERACAO_CELULAR.md](OPERACAO_CELULAR.md) §1 |
 | Cadastrar ≥ 2 chaves de API em Secrets + preços em `cloud/precos.json` | credencial | §3 do mesmo guia |
 | Rodar `verificar-chaves` → `validar` → `benchmark-simulacao` → `benchmark` | autorização de gasto | §3 |
+| Azure: registrar aplicativo no Entra ID **ou** usar chave do recurso | credencial | [AZURE_INTEGRATION.md](AZURE_INTEGRATION.md) |
 | Licença | decisão | [LICENCA.md](LICENCA.md) (recomendação: PolyForm Noncommercial + licença comercial) |
 | Validação física Windows/macOS | terceiros | [VALIDACAO_WINDOWS_MACOS.md](VALIDACAO_WINDOWS_MACOS.md) |
 | Avaliadores | terceiros | [PROGRAMA_AVALIADORES.md](PROGRAMA_AVALIADORES.md) |

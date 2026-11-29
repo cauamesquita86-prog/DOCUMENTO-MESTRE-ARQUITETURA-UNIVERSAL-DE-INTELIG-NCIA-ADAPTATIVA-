@@ -210,6 +210,122 @@ class Maestro(Platform):
                 raise NeedsConfirmation("informe o código do aplicativo autenticador", {"totp_required": True})
         return uid
 
+    # -- Microsoft Azure: login pelo celular e descoberta -------------------------------------------------
+    def _azure_app(self) -> tuple[str, str]:
+        import os
+        cid = os.environ.get("MAESTRO_AZURE_CLIENT_ID", "").strip()
+        if not cid:
+            raise PlatformError("login Microsoft não configurado neste servidor: defina MAESTRO_AZURE_CLIENT_ID "
+                                "(registro de aplicativo — docs/AZURE_INTEGRATION.md). Enquanto isso, use a conexão por chave.")
+        return cid, os.environ.get("MAESTRO_AZURE_TENANT", "organizations").strip() or "organizations"
+
+    def azure_status(self, user_id: int) -> dict:
+        import os
+        row = self.store.q("SELECT tenant, updated FROM azure_links WHERE user_id=?", (user_id,))
+        return {"login_available": bool(os.environ.get("MAESTRO_AZURE_CLIENT_ID")), "linked": bool(row),
+                "linked_at": row[0]["updated"] if row else None, "pending": user_id in getattr(self, "_az_pending", {})}
+
+    def azure_device_start(self, user_id: int) -> dict:
+        from . import azure
+        cid, tenant = self._azure_app()
+        try:
+            r = azure.device_start(cid, tenant)
+        except azure.AzureError as exc:
+            raise PlatformError(str(exc)) from None
+        if not hasattr(self, "_az_pending"):
+            self._az_pending: dict[int, dict] = {}
+        self._az_pending[user_id] = {"device_code": r["device_code"], "expires": time.time() + int(r.get("expires_in", 900))}
+        self.store.audit(user_id, "azure.login_start")
+        return {"user_code": r.get("user_code"), "verification_uri": r.get("verification_uri") or "https://microsoft.com/devicelogin",
+                "expires_in": r.get("expires_in"), "interval": r.get("interval", 5)}
+
+    def azure_device_poll(self, user_id: int) -> dict:
+        from . import azure
+        cid, tenant = self._azure_app()
+        pend = getattr(self, "_az_pending", {}).get(user_id)
+        if not pend or pend["expires"] < time.time():
+            getattr(self, "_az_pending", {}).pop(user_id, None)
+            raise PlatformError("nenhum login Microsoft em andamento (ou o código expirou): comece de novo")
+        try:
+            r = azure.device_poll(cid, tenant, pend["device_code"])
+        except azure.AzureError as exc:
+            self._az_pending.pop(user_id, None)
+            raise PlatformError(str(exc)) from None
+        if r.get("pending"):
+            return {"state": "aguardando"}
+        self._az_pending.pop(user_id, None)
+        if not r.get("refresh_token"):
+            raise PlatformError("a Microsoft não concedeu acesso contínuo (offline_access); tente de novo")
+        now = time.time()
+        self.store.x("INSERT INTO azure_links(user_id, tenant, secret, created, updated) VALUES (?,?,?,?,?) "
+                     "ON CONFLICT(user_id) DO UPDATE SET tenant=excluded.tenant, secret=excluded.secret, updated=excluded.updated",
+                     (user_id, tenant, self.vault.seal(user_id, r["refresh_token"]), now, now))
+        self.store.audit(user_id, "azure.linked")
+        return {"state": "conectado"}
+
+    def _azure_arm_token(self, user_id: int) -> str:
+        from . import azure
+        cid, _t = self._azure_app()
+        row = self.store.q("SELECT tenant, secret FROM azure_links WHERE user_id=?", (user_id,))
+        if not row:
+            raise PlatformError("conta Microsoft não conectada: toque em \"Entrar com a Microsoft\"")
+        try:
+            rt = self.vault.open(user_id, row[0]["secret"])
+            r = azure.refresh(cid, row[0]["tenant"], rt)
+        except azure.AzureError as exc:
+            raise PlatformError(f"o acesso à conta Microsoft expirou ou foi revogado ({exc}); entre de novo") from None
+        except Exception:
+            raise PlatformError("não foi possível ler o vínculo Microsoft; entre de novo") from None
+        if r.get("refresh_token"):  # rotação: guarda o novo token de renovação
+            self.store.x("UPDATE azure_links SET secret=?, updated=? WHERE user_id=?",
+                         (self.vault.seal(user_id, r["refresh_token"]), time.time(), user_id))
+        if not r.get("access_token"):
+            raise PlatformError("a Microsoft não emitiu o token de acesso")
+        return r["access_token"]
+
+    def azure_discover(self, user_id: int) -> list[dict]:
+        from . import azure
+        tok = self._azure_arm_token(user_id)
+        try:
+            res = azure.discover(tok)
+        except azure.AzureError as exc:
+            raise PlatformError(str(exc)) from None
+        self.store.audit(user_id, "azure.discover", {"resources": len(res)})
+        return res
+
+    def azure_connect(self, user_id: int, resource_id: str, provider: str, deployments: Any = None) -> dict:
+        """Conecta um recurso descoberto: pega a chave via listKeys (com SUAS permissões) e cadastra no cofre."""
+        from . import azure
+        if provider not in ("azure-openai", "azure-foundry"):
+            raise PlatformError("tipo de serviço Azure inválido")
+        tok = self._azure_arm_token(user_id)
+        try:
+            found = {r["id"]: r for r in azure.discover(tok)}
+            res = found.get(str(resource_id))
+            if res is None:
+                raise PlatformError("recurso não encontrado entre os acessíveis à sua conta")
+            endpoint = res["endpoints"].get(provider)
+            if not endpoint:
+                raise PlatformError("este recurso não oferece esse tipo de serviço")
+            if res["local_auth_disabled"]:
+                raise PlatformError("o recurso desativou chaves (só Entra ID): use a execução por identidade (Actions/OIDC) "
+                                    "ou habilite chaves no recurso")
+            key = azure.list_keys(tok, res["id"])
+        except azure.AzureError as exc:
+            raise PlatformError(str(exc)) from None
+        names = deployments or [d["name"] for d in res["deployments"] if d.get("name") and d.get("state") in (None, "Succeeded")
+                                and (provider == "azure-foundry" or (d.get("format") or "OpenAI") == "OpenAI")]
+        label = f"{res['name']}"[:50]
+        c = self.connect(user_id, provider, label, key, endpoint, deployments=names)
+        del key
+        self.store.audit(user_id, "azure.connect", {"provider": provider, "credential": c["id"], "deployments": len(names)})
+        return c
+
+    def azure_unlink(self, user_id: int) -> None:
+        self.store.x("DELETE FROM azure_links WHERE user_id=?", (user_id,))
+        getattr(self, "_az_pending", {}).pop(user_id, None)
+        self.store.audit(user_id, "azure.unlinked")
+
     def ops_status(self, user_id: int) -> dict[str, Any]:
         """Painel de operação (celular/nuvem): saúde do serviço e trilha de auditoria DESTE usuário. Sem segredos."""
         import os

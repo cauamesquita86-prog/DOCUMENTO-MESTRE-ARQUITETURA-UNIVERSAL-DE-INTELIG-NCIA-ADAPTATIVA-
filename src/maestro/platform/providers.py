@@ -36,6 +36,7 @@ _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}")
 
 class ProviderError(RuntimeError):
     kind = "error"
+    status: int | None = None  # código HTTP, quando a falha veio de uma resposta HTTP
 
 
 class AuthError(ProviderError):
@@ -70,7 +71,34 @@ PROVIDERS: dict[str, ProviderSpec] = {p.id: p for p in [
     ProviderSpec("deepseek", "DeepSeek", "openai", "https://api.deepseek.com",
                  "https://api-docs.deepseek.com", "chave de API da DeepSeek Platform"),
     ProviderSpec("xai", "xAI", "openai", "https://api.x.ai/v1", "https://docs.x.ai", "chave de API do xAI Console"),
+    # Azure: o endereço é o do SEU recurso (nome.openai.azure.com / nome.services.ai.azure.com); nunca IP.
+    ProviderSpec("azure-openai", "Microsoft Azure OpenAI", "azure_openai", "",
+                 "https://learn.microsoft.com/azure/ai-services/openai/reference",
+                 "chave do recurso Azure OpenAI (Portal Azure → recurso → Chaves e Ponto de Extremidade)"),
+    ProviderSpec("azure-foundry", "Microsoft Azure AI Foundry", "azure_foundry", "",
+                 "https://learn.microsoft.com/azure/ai-foundry/model-inference/reference/reference-model-inference-api",
+                 "chave do recurso Azure AI Foundry / AI Services (Portal Azure → recurso → Chaves e Ponto de Extremidade)"),
 ]}
+
+# Versões estáveis das APIs de dados do Azure (documentação oficial da Microsoft)
+AZURE_OPENAI_API = "2024-10-21"            # chat/completions por implantação
+AZURE_OPENAI_LIST_API = "2023-03-15-preview"  # listagem de implantações no plano de dados (alguns recursos não oferecem)
+AZURE_FOUNDRY_API = "2024-05-01-preview"   # Azure AI Model Inference API
+_AZURE_HOST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\.(openai\.azure\.com|cognitiveservices\.azure\.com|services\.ai\.azure\.com)$")
+
+
+def azure_endpoint(url: str) -> str:
+    """Normaliza o endereço do recurso Azure e recusa qualquer outra coisa (IP, porta, http, domínio de terceiros):
+    o usuário cola o "Ponto de extremidade" do Portal Azure e o MAESTRO monta as rotas. Também evita SSRF."""
+    if not isinstance(url, str):
+        raise ProviderError("informe o ponto de extremidade do recurso Azure")
+    u = urllib.parse.urlsplit(url.strip())
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or u.port is not None or u.username or not _AZURE_HOST.match(host):
+        raise ProviderError("ponto de extremidade Azure inválido: use o endereço https://<recurso>.openai.azure.com, "
+                            "https://<recurso>.cognitiveservices.azure.com ou https://<recurso>.services.ai.azure.com "
+                            "mostrado no Portal Azure (sem IP, sem porta)")
+    return f"https://{host}"
 
 
 @dataclass
@@ -116,7 +144,9 @@ def _open(method: str, url: str, headers: dict[str, str], body: dict | None, tim
             raise AuthError(f"{host} recusou a credencial (HTTP {exc.code}). {detail}") from None
         if exc.code == 429:
             raise RateLimited(f"{host} limitou as requisições (HTTP 429). {detail}") from None
-        raise ProviderError(f"{host} respondeu HTTP {exc.code}. {detail}") from None
+        err = ProviderError(f"{host} respondeu HTTP {exc.code}. {detail}")
+        err.status = exc.code
+        raise err from None
     except TimeoutError:
         raise ProviderTimeout(f"sem resposta em {timeout:.0f}s") from None
     except urllib.error.URLError as exc:
@@ -186,7 +216,8 @@ class Provider:
     """Cliente de um provedor para UMA credencial."""
 
     def __init__(self, spec: ProviderSpec, api_key: str, base_url: str | None = None):
-        if not api_key or len(api_key) > 500 or any(c in api_key for c in "\r\n"):
+        limit = 8000 if api_key.startswith("entra:") else 500  # token do Entra ID (JWT) é maior que uma chave
+        if not api_key or len(api_key) > limit or any(c in api_key for c in "\r\n"):
             raise ProviderError("chave de API vazia ou malformada")
         self.spec = spec
         self.key = api_key
@@ -198,10 +229,59 @@ class Provider:
             return {"x-api-key": self.key, "anthropic-version": "2023-06-01"}
         if f == "gemini":
             return {"x-goog-api-key": self.key}
+        if f in ("azure_openai", "azure_foundry"):
+            # "entra:<token>" = token do Microsoft Entra ID (OIDC/identidade); senão, chave do recurso
+            return ({"authorization": f"Bearer {self.key[6:]}"} if self.key.startswith("entra:") else {"api-key": self.key})
         return {"authorization": f"Bearer {self.key}"}
+
+    def _chat_url(self, model: str) -> str:
+        f = self.spec.family
+        if f == "azure_openai":
+            return (f"{self.base}/openai/deployments/{urllib.parse.quote(model, safe='-._')}/chat/completions"
+                    f"?api-version={AZURE_OPENAI_API}")
+        if f == "azure_foundry":
+            return f"{self.base}/models/chat/completions?api-version={AZURE_FOUNDRY_API}"
+        return f"{self.base}/chat/completions"
+
+    def _chat_body(self, model: str, body: dict) -> dict:
+        if self.spec.family == "azure_openai":
+            body.pop("model", None)  # a implantação vai na URL
+        if self.spec.family == "azure_foundry":
+            body.pop("stream_options", None)  # não faz parte da Model Inference API
+        return body
 
     def list_models(self, timeout: float = 20.0) -> list[ModelInfo]:
         f, out = self.spec.family, []
+        if f == "azure_openai":
+            try:
+                r = _request("GET", f"{self.base}/openai/deployments?api-version={AZURE_OPENAI_LIST_API}", self._h(), None,
+                             timeout, self.key)
+            except AuthError:
+                raise
+            except ProviderError as exc:
+                if exc.status in (400, 404):
+                    raise ProviderError("este recurso não lista implantações por chave: use \"Conectar com a Microsoft\" "
+                                        "(descoberta automática) ou informe o nome das implantações") from None
+                raise
+            for d in r.get("data", []):
+                if isinstance(d, dict) and isinstance(d.get("id"), str):
+                    st = d.get("status")
+                    out.append(ModelInfo(d["id"], self.spec.id, f"{d.get('model') or '?'}" + (f" ({st})" if st and st != "succeeded" else ""),
+                                         capabilities=["texto"], source="implantação listada pelo recurso Azure"))
+            return sorted(out, key=lambda m: m.id)
+        if f == "azure_foundry":
+            try:
+                r = _request("GET", f"{self.base}/models/info?api-version={AZURE_FOUNDRY_API}", self._h(), None, timeout, self.key)
+                if isinstance(r.get("model_name"), str):
+                    out.append(ModelInfo(r["model_name"], self.spec.id, r.get("model_provider_name"), capabilities=["texto"],
+                                         source="implantação informada pelo endpoint Azure"))
+            except AuthError:
+                raise
+            except ProviderError as exc:
+                if exc.status is None:  # rede: não dá para afirmar que a chave vale
+                    raise
+                # recurso multi-modelo: credencial aceita, mas sem listagem no plano de dados → descoberta ou nomes informados
+            return out
         if f == "openai":
             r = _request("GET", f"{self.base}/models", self._h(), None, timeout, self.key)
             for m in r.get("data", []):
@@ -238,12 +318,12 @@ class Provider:
         if not isinstance(model, str) or not _MODEL_RE.fullmatch(model) or ".." in model:
             raise ProviderError("identificador de modelo inválido")
         t0, f = time.monotonic(), self.spec.family
-        if f == "openai":
+        if f in ("openai", "azure_openai", "azure_foundry"):
             body: dict[str, Any] = {"model": model, "max_tokens": max_tokens,
                                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
             if temperature is not None:
                 body["temperature"] = temperature
-            r = _request("POST", f"{self.base}/chat/completions", self._h(), body, timeout, self.key)
+            r = _request("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
             try:
                 ch = r["choices"][0]
                 text = ch["message"].get("content") or ""
@@ -297,13 +377,13 @@ class Provider:
                 parts.append(txt)
                 on_delta(txt)
         try:
-            if f == "openai":
+            if f in ("openai", "azure_openai", "azure_foundry"):
                 body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "stream": True,
                                         "stream_options": {"include_usage": True},
                                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
                 if temperature is not None:
                     body["temperature"] = temperature
-                resp = _open("POST", f"{self.base}/chat/completions", self._h(), body, timeout, self.key)
+                resp = _open("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
                 for ev in _sse(resp, cancel, timeout):
                     got = ev.get("model", got)
                     for ch in ev.get("choices") or []:

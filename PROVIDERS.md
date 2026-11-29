@@ -10,6 +10,10 @@ Claude Pro, Gemini Advanced…) **não** dão acesso à API: crie uma chave de A
 | Google Gemini | aistudio.google.com → Get API key | `POST /v1beta/models/{m}:generateContent` (`x-goog-api-key`) | `GET /v1beta/models` (só os que suportam `generateContent`) |
 | DeepSeek | platform.deepseek.com | compatível com OpenAI em `api.deepseek.com` | `GET /models` |
 | xAI | console.x.ai | compatível com OpenAI em `api.x.ai/v1` | `GET /v1/models` |
+| Microsoft Azure OpenAI | Portal Azure → recurso → Chaves e Ponto de Extremidade, **ou** "Entrar com a Microsoft" | `POST {recurso}/openai/deployments/{implantação}/chat/completions` (`api-key` ou Entra ID) | implantações do recurso; descoberta completa via Azure Resource Manager |
+| Microsoft Azure AI Foundry | idem | Azure AI Model Inference API `POST {recurso}/models/chat/completions` | via Azure Resource Manager ou nomes informados |
+
+Azure: detalhes, permissões, OIDC e limitações em [docs/AZURE_INTEGRATION.md](docs/AZURE_INTEGRATION.md).
 
 ## Comportamento comum
 

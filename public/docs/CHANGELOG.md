@@ -3,6 +3,18 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — Microsoft Azure (Azure OpenAI e Azure AI Foundry)
+
+### Adicionado
+- Provedores `azure-openai` e `azure-foundry` no adaptador comum (chat, streaming, cancelamento, erros, custos,
+  orçamento, roteador, paralelo, consolidação). Endereço só de domínios oficiais Azure (sem IP/porta).
+- "Conectar Microsoft Azure": login por código de dispositivo (celular), descoberta de assinaturas/recursos/implantações
+  pelo Azure Resource Manager, conexão com `listKeys`, renovação e desconexão; migração do banco v3 (`azure_links`).
+- Actions: Azure por chave (secret) ou identidade federada OIDC sem segredo (`id-token: write`).
+
+### Corrigido
+- Campos com atributo `hidden` continuavam visíveis por causa do CSS dos formulários.
+
 ## [Não lançado] — operação 100% em nuvem pelo celular
 
 ### Adicionado

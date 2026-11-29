@@ -61,7 +61,7 @@ for (const id of ["login", "register"]) {
 }
 $("#logout").addEventListener("click", async () => { await api("/api/auth/logout", {}); show(null); });
 
-async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps()]); kpis(); }
+async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure()]); kpis(); }
 
 async function loadOps() {
   const d = await api("/api/ops"); if (!d.ok) return;
@@ -92,6 +92,44 @@ async function loadCreds() {
       btn("Remover", async () => { if (confirm(`Remover a conexão "${c.label}"? A chave cifrada será apagada.`)) { await api(`/api/credentials/${c.id}/delete`, {}); refreshAll(); } })), "ações"]]));
 }
 const btn = (t, fn) => { const b = el("button", { type: "button", class: "ghost", textContent: t }); b.addEventListener("click", fn); return b; };
+
+const isAzure = () => String($("#prov").value || "").startsWith("azure");
+$("#prov").addEventListener("change", () => { $("#azendpoint").hidden = !isAzure(); $("#azdeps").hidden = !isAzure(); });
+async function loadAzure() {
+  const d = await api("/api/azure"); if (!d.ok) return;
+  const a = d.azure;
+  $("#azstate").textContent = !a.login_available ? "Login Microsoft não configurado neste servidor (veja docs/AZURE_INTEGRATION.md). Use a opção 2."
+    : a.linked ? `Conta Microsoft conectada (última atualização ${new Date(a.linked_at * 1000).toLocaleString()}).` : "Conta Microsoft não conectada.";
+  $("#azlogin").disabled = !a.login_available; $("#azdiscover").disabled = !a.linked; $("#azunlink").disabled = !a.linked;
+}
+$("#azlogin").addEventListener("click", async () => {
+  const d = await api("/api/azure/login", {});
+  if (!d.ok) return msg($("#azmsg"), d, "");
+  const link = el("a", { href: d.login.verification_uri, target: "_blank", rel: "noopener", textContent: d.login.verification_uri });
+  $("#azmsg").className = "msg"; $("#azmsg").replaceChildren("1) Abra ", link, " 2) digite o código ", el("b", { textContent: d.login.user_code }),
+    " 3) entre e autorize. Esperando…");
+  for (let i = 0; i < 180; i++) {
+    await new Promise((r) => setTimeout(r, Math.max(5, d.login.interval || 5) * 1000));
+    const p = await api("/api/azure/poll", {});
+    if (!p.ok) return msg($("#azmsg"), p, "");
+    if (p.result.state === "conectado") { msg($("#azmsg"), { ok: true }, "Conta Microsoft conectada. Toque em Descobrir recursos."); return loadAzure(); }
+  }
+});
+$("#azdiscover").addEventListener("click", async () => {
+  $("#azmsg").className = "msg"; $("#azmsg").textContent = "Consultando sua conta Azure…";
+  const d = await api("/api/azure/discover", {});
+  if (!d.ok) return msg($("#azmsg"), d, "");
+  msg($("#azmsg"), { ok: true }, `${d.resources.length} recurso(s) de IA encontrado(s).`);
+  $("#azres").replaceChildren(table(d.resources, [["name", "recurso"], ["kind", "tipo"], ["location", "região"],
+    [(r) => r.deployments.map((x) => x.error ? "erro: " + x.error : `${x.name} (${x.model || "?"} ${x.version || ""}, ${x.state || "?"})`).join("; ") || "nenhuma implantação", "implantações"],
+    [(r) => el("span", {}, ...Object.keys(r.endpoints).map((prov) => btn(prov === "azure-openai" ? "Conectar (Azure OpenAI)" : "Conectar (AI Foundry)", async (e) => {
+      e.target.disabled = true; const c = await api("/api/azure/connect", { resource_id: r.id, provider: prov });
+      msg($("#azmsg"), c, c.ok ? `Conectado: ${c.credential.label} — ${c.credential.status_detail}` : ""); refreshAll(); }))), "ações"]]));
+});
+$("#azunlink").addEventListener("click", async () => {
+  if (!confirm("Desconectar a conta Microsoft? As conexões já cadastradas continuam; para cortar o acesso de vez, revogue também em myapplications.microsoft.com.")) return;
+  const d = await api("/api/azure/unlink", {}); msg($("#azmsg"), d, "Conta Microsoft desconectada."); loadAzure(); $("#azres").replaceChildren();
+});
 
 $("#connect").addEventListener("submit", async (ev) => {
   ev.preventDefault();
