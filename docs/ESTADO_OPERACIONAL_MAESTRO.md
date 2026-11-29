@@ -1,0 +1,66 @@
+# Estado operacional do MAESTRO
+
+Documento permanente para qualquer sessão (Claude, ChatGPT, pessoa) entender o projeto sem reconstruir contexto.
+**Sem segredos.** Atualize a cada mudança de estado relevante (data no topo de cada seção alterada).
+
+## 1. O que é
+
+Plataforma de orquestração multimodelo (OpenAI, Anthropic, Gemini, DeepSeek, xAI) com chaves do próprio usuário (BYOK).
+Python ≥ 3.10, servidor HTTP da biblioteca padrão + SQLite (WAL) + cofre Fernet. Versão: 0.9.0 (mudanças posteriores em
+CHANGELOG "Não lançado"). Arquitetura: [comercial/ARQUITETURA_PRODUTO.md](comercial/ARQUITETURA_PRODUTO.md) ·
+API: [PLATAFORMA.md](PLATAFORMA.md).
+
+## 2. Onde roda (proprietário sem computador)
+
+| Função | Serviço | Endereço | Estado |
+|---|---|---|---|
+| Código e rastreabilidade | GitHub (repositório público) | https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA- | ativo |
+| Interface do MAESTRO | GitHub Codespaces (porta 8100 privada) | criado pelo proprietário em https://codespaces.new/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-?quickstart=1 ; endereço final `https://<codespace>-8100.app.github.dev/` | **aguardando o proprietário criar** (exige a conta dele) |
+| Testes/demonstração na nuvem | GitHub Actions — `nuvem-testes.yml` | https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/workflows/nuvem-testes.yml | ver §5 |
+| Provedores reais na nuvem | GitHub Actions — `nuvem-provedores.yml` + Secrets | https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/workflows/nuvem-provedores.yml | **sem chaves cadastradas** |
+| CI | GitHub Actions — `ci.yml`, `codeql.yml` | https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions | verde na main |
+| Desenvolvimento | Claude Code na nuvem (claude.ai/code) | — | em uso |
+
+Dados do Codespace: `/workspaces/.maestro-platform` (`platform.sqlite3`, `master.key`, `servidor.log`).
+Não há banco gerenciado nem servidor público: decisão consciente (custo zero/baixo, sem exposição pública, sem SaaS).
+
+## 3. Configurações não secretas
+
+* Porta 8100; host permitido calculado de `CODESPACE_NAME`; `--secure-cookie` no Codespaces.
+* `cloud/precos.json`: preços por 1M tokens (vazio até o proprietário preencher com valores dos provedores).
+* Secrets esperados (nomes): `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`.
+* Teto de gasto nos workflows: até US$ 2 por disparo; benchmark exige simulação prévia e `confirmar=SIM`.
+
+## 4. Integrações
+
+| Integração | Estado | Evidência |
+|---|---|---|
+| Claude Code ↔ GitHub (branch, commit, testes, PR, merge, disparar workflows) | **comprovada** | PRs #12, #13 e o PR desta mudança; disparos registrados em §5 |
+| Actions ↔ issue (comentário automático do resultado) | ver §5 | |
+| Actions ↔ provedores reais | **preparada, não comprovada** | falta secret de chave de API |
+| ChatGPT ↔ repositório | **não comprovada daqui** | depende do conector GitHub na conta ChatGPT do proprietário; alternativa: colar links/texto |
+| ChatGPT ↔ API OpenAI dentro do MAESTRO | exige chave de API paga à parte (assinatura do ChatGPT não serve) | — |
+
+## 5. Evidências de execução na nuvem
+
+(preenchido após a integração deste PR — ver o PR seguinte)
+
+## 6. Testes (última medição local, Linux)
+
+`python -m pytest -q` → 907 aprovados, 6 ignorados, 0 falhas · `ruff check .` limpo · mutação 27/27 (rodada anterior).
+
+## 7. Pendências e decisões
+
+| Item | Tipo | Como fazer pelo celular |
+|---|---|---|
+| Criar o Codespace | proprietário | [OPERACAO_CELULAR.md](OPERACAO_CELULAR.md) §1 |
+| Cadastrar ≥ 2 chaves de API em Secrets + preços em `cloud/precos.json` | credencial | §3 do mesmo guia |
+| Rodar `verificar-chaves` → `validar` → `benchmark-simulacao` → `benchmark` | autorização de gasto | §3 |
+| Licença | decisão | [LICENCA.md](LICENCA.md) (recomendação: PolyForm Noncommercial + licença comercial) |
+| Validação física Windows/macOS | terceiros | [VALIDACAO_WINDOWS_MACOS.md](VALIDACAO_WINDOWS_MACOS.md) |
+| Avaliadores | terceiros | [PROGRAMA_AVALIADORES.md](PROGRAMA_AVALIADORES.md) |
+| Roteamento com estatísticas por tipo de tarefa | técnico (pendente) | [BENCHMARK_MODOS.md](BENCHMARK_MODOS.md) |
+
+## 8. Próxima ação recomendada
+
+Proprietário: cadastrar 2 chaves em Secrets → disparar `verificar-chaves` → preencher preços → `validar`.
