@@ -74,6 +74,8 @@ MUTANTS = [
      "tests/test_mave2.py", "correção aprovada toca arquivos fora da proposta"),
     ("platform/services.py", '        if fix.get("decision"):', "        if False:",
      "tests/test_mave2.py", "proposta decidida mais de uma vez"),
+    ("platform/services.py", "        with _MAVE_DECIDE_LOCK:", "        with threading.RLock():",
+     "tests/test_mave2.py", "decisões simultâneas sobre a mesma proposta aceitas as duas"),
 ]
 
 

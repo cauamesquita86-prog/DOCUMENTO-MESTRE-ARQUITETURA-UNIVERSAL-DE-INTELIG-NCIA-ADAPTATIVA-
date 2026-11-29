@@ -3,6 +3,23 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — Auditoria pós-integração (PRs #22 e #23)
+
+### Corrigido
+- **Decisões simultâneas sobre a mesma proposta** eram aceitas as duas ("aprovar" e "rejeitar" ao mesmo tempo: a
+  correção era aplicada E a memória registrava a rejeição). Agora ler → conferir → gravar é atômico, a decisão é gravada
+  antes de qualquer efeito e é desfeita se a nova execução não puder começar.
+- **Memória técnica herdada por outro projeto:** apagar um projeto do MAVE não apagava a memória dele, e o SQLite
+  reaproveita o id do último projeto apagado — o projeto novo mostrava as hipóteses do antigo. A memória agora é apagada
+  junto (o diálogo de confirmação diz isso).
+- **Dados da pessoa traduzidos:** em inglês, um projeto chamado "Painel" aparecia como "Dashboard". Colunas com dados
+  digitados e identificadores não são mais traduzidas.
+- 4 testes de regressão (cada um falha no código anterior) e 1 mutante novo (35/35).
+
+### Encontrado e NÃO corrigido (exige decisão: muda modelo de dados/contrato)
+- Equipes, workflows e planos guardam `credential_id`; o SQLite reaproveita o id de uma conexão apagada, e uma equipe
+  salva com uma conexão OpenAI passou a rodar, sem aviso, numa conexão Anthropic criada depois (reproduzido).
+
 ## [Não lançado] — Internacionalização (inglês / português do Brasil)
 
 ### Adicionado

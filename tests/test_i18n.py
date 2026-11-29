@@ -239,3 +239,21 @@ def test_english_mave_report_and_dashboard_are_translated_but_data_is_not(browse
     page.close()
     srv.shutdown()
     srv.server_close()
+
+
+def test_user_data_is_never_translated(browser, server):
+    """Um projeto chamado "Painel" continua "Painel" em inglês: nomes e textos da pessoa são dados, não interface."""
+    page = browser.new_page(locale="en-US")
+    page.goto(server)
+    page.fill("#register input[name=email]", "data@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    page.fill("#mvproj input[name=name]", "Painel")
+    page.fill("#mvproj input[name=source]", "maestro")
+    page.click("#mvproj button[type=submit]")
+    page.wait_for_selector("#mvprojects td:has-text('maestro')")
+    cells = page.locator("#mvprojects tbody td").all_inner_texts()
+    assert "Painel" in cells and "Dashboard" not in cells
+    assert page.inner_text("#validacao h2") == "Autonomous Validation (MAVE)"  # a interface continua traduzida
+    page.close()

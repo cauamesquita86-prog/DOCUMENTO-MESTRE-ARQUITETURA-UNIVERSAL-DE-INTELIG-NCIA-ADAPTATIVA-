@@ -25,12 +25,18 @@ const msg = (node, d, okText) => {
   node.className = "msg " + (d.ok ? "okmsg" : "err");
   node.textContent = d.ok ? okText : "Erro: " + d.error + (d.request_id ? ` (código ${d.request_id})` : "");
 };
+// colunas com dados digitados pela pessoa ou identificadores: a camada de idioma (i18n.js) não as traduz
+const USER_DATA_FIELDS = new Set(["name", "label", "source", "prompt", "project", "model", "credential", "hint", "check",
+  "location", "evidence", "email", "key", "objective"]);
 function table(rows, cols) {
   if (!rows.length) return el("p", { class: "muted", textContent: "Nada ainda." });
   const t = el("table");
   t.append(el("thead", {}, el("tr", {}, ...cols.map(([, h]) => el("th", { scope: "col", textContent: h })))));
   const tb = el("tbody");
-  for (const r of rows) tb.append(el("tr", {}, ...cols.map(([k]) => { const v = typeof k === "function" ? k(r) : r[k]; return el("td", {}, v instanceof Node ? v : fmt(v)); })));
+  for (const r of rows) tb.append(el("tr", {}, ...cols.map(([k]) => { const v = typeof k === "function" ? k(r) : r[k];
+    const td = el("td", {}, v instanceof Node ? v : fmt(v));
+    if (USER_DATA_FIELDS.has(k)) td.setAttribute("translate", "no");  // dado da pessoa/identificador: nunca traduzido
+    return td; })));
   t.append(tb);
   return t;
 }
@@ -92,7 +98,7 @@ async function loadMave() {
     [(p) => [p.allow_exec ? "executar" : "", p.allow_fix ? `corrigir (até ${p.max_fix_files} arq.)` : "", p.allow_net ? "internet" : "",
       p.allow_install ? "instalar dependências" : ""].filter(Boolean).join(", ") || "só análise", "autorizações"],
     [(p) => { const r = MV.runs.find((x) => x.project_id === p.id); return r ? `#${r.id} ${r.status}` : "nunca validado"; }, "última validação"],
-    [(p) => btn("Remover", async () => { if (confirm(`Remover o projeto "${p.name}", suas credenciais e execuções?`)) { await api(`/api/mave/projects/${p.id}/delete`, {}); loadMave(); } }), "ações"]]));
+    [(p) => btn("Remover", async () => { if (confirm(`Remover o projeto "${p.name}", suas credenciais, execuções e memória técnica?`)) { await api(`/api/mave/projects/${p.id}/delete`, {}); loadMave(); } }), "ações"]]));
   const opts = (all) => [...(all ? [el("option", { value: "", textContent: "todos os projetos" })] : []), ...MV.projects.map((p) => el("option", { value: String(p.id), textContent: p.name }))];
   $("#mvsecproj").replaceChildren(...opts(true)); $("#mvrunproj").replaceChildren(...opts(false)); $("#mvkproj").replaceChildren(...opts(false));
   $("#mvsecrets").replaceChildren(table(MV.secrets, [["name", "credencial"], [(x) => pname(x.project_id), "uso"],

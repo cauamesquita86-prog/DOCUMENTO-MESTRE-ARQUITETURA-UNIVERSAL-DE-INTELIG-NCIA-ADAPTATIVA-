@@ -333,7 +333,7 @@
     [/^Aprovada: execução #(\d+) iniciada só com os arquivos da proposta\.$/, "Approved: run #$1 started with the proposal's files only."],
     [/^Projeto "(.+)" cadastrado\.$/, "Project \"$1\" registered."],
     [/^Credencial (\S+) guardada cifrada\.$/, "Credential $1 stored encrypted."],
-    [/^Remover o projeto "(.+)", suas credenciais e execuções\?$/, "Remove the project \"$1\", its credentials and runs?"],
+    [/^Remover o projeto "(.+)", suas credenciais, execuções e memória técnica\?$/, "Remove the project \"$1\", its credentials, runs and technical memory?"],
     [/^Remover a conexão "(.+)"\? A chave cifrada será apagada\.$/, "Remove the connection \"$1\"? The encrypted key will be deleted."],
     [/^Remover a equipe "(.+)"\?$/, "Remove the team \"$1\"?"],
     [/^Remover o projeto "(.+)" e toda a sua memória\?$/, "Remove the project \"$1\" and all its memory?"],
