@@ -82,6 +82,9 @@ def must(cond, msg):
 
 
 def main() -> int:
+    for st in (sys.stdout, sys.stderr):  # console do Windows (cp1252) não tem →, ±, —
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--data")
     a = ap.parse_args()

@@ -18,6 +18,7 @@ garantia de ausência de falhas.
 | Sessões | cookie `HttpOnly; SameSite=Strict`; `--secure-cookie` para HTTPS; "sair de todos os dispositivos" | sem achado |
 | CSRF | POST exige cabeçalho `X-Maestro-Request` + verificação de `Origin` | sem achado |
 | DNS rebinding | lista de `Host` aceitos (localhost/127.0.0.1 + `--allowed-host`) | sem achado |
+| Porta exclusiva no Windows | `SO_REUSEADDR` no Windows permite que outro processo use a mesma porta | **achado e corrigido:** `SO_EXCLUSIVEADDRUSE` na plataforma e na vitrine; a fumaça na CI do Windows verifica a recusa da 2ª cópia |
 | Exposição de rede | padrão `127.0.0.1`; aviso explícito ao usar outro `--host` | sem achado |
 | Interface | CSP `default-src 'self'` sem `unsafe-eval`; conteúdo sempre via `textContent` | sem achado |
 | Exportação | "Exportar meus dados" omite chaves e 2FA; **novo** `platform-admin report` só com contagens (teste verifica ausência de chave, e-mail, tarefa e nome de conexão) | sem achado |

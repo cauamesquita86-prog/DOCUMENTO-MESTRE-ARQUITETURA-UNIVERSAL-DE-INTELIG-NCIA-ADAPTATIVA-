@@ -210,6 +210,9 @@ def scenarios(sim: Simulator, m: Maestro, uid: int, creds: dict[str, int]) -> No
 
 
 def main() -> int:
+    for st in (sys.stdout, sys.stderr):  # console do Windows (cp1252) não tem →, ±, —
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "benchmarks", "results"))
     a = ap.parse_args()

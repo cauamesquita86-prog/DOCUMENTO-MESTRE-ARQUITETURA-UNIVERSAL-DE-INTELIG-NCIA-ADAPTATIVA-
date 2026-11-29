@@ -3,6 +3,32 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — preparação para usuários reais (versão continua 0.9.0)
+
+### Corrigido (auditoria do primeiro uso no navegador; cada item com teste de regressão)
+- Execução sem modelo, com 1 modelo em modo de comparação ou sem provedor conectado: agora a tela diz o que fazer
+  antes de chamar o servidor (antes: "escolha de 1 a 6 modelos").
+- Modelos sem preço: a mensagem não listava quais (o detalhe se perdia na execução em segundo plano) e aparecia o texto
+  "null"; agora lista os modelos e oferece **"Executar mesmo assim (custo desconhecido)"**.
+- Botão **Testar** da conexão não dava retorno; "Salvar preço" sem modelos falhava em silêncio; "1 modelos acessíveis".
+- Workflows: execução mostra andamento e o estado final; texto da confirmação de custo explicado.
+- **Aprovação de workflow sob corrida** (dois cliques/abas) podia avançar duas vezes; agora compara-e-troca no banco.
+- Roteador: sem exploração ficava preso no primeiro modelo barato (medido no novo benchmark); nova opção `explore`
+  (padrão desligada) no modo Automático.
+- Script do Windows fechava a janela sem mostrar o erro e não verificava Python 3.10+; terminal agora explica como
+  encerrar (Ctrl+C) e confirma "MAESTRO encerrado."; simulador não imprime traceback quando o cliente cancela.
+
+### Adicionado
+- `scripts/start/maestro.command` (duplo clique no macOS); `.gitattributes` (CRLF no `.bat`).
+- `python -m maestro platform-admin report`: diagnóstico **sem segredos** (sem chaves, e-mails, tarefas ou respostas).
+- `scripts/smoke_platform.py`: ciclo de vida completo (iniciar → usar → encerrar → reiniciar → persistência → porta
+  ocupada), agora na CI de Linux, Windows e macOS.
+- `scripts/multimodel_scenarios.py`: auditoria dos 5 adaptadores e cenários A–G contra o simulador (57 verificações).
+- `scripts/modes_benchmark.py`: benchmark simulado dos modos com calibração/avaliação separadas e hipóteses desfavoráveis.
+- Documentação: PRIMEIRO_USO, AVALIACAO_INDEPENDENTE (+ modelo de issue), VALIDACAO_WINDOWS_MACOS, BENCHMARK_MODOS,
+  AUDITORIA_DISTRIBUICAO e o pacote `docs/comercial/` (visão geral, apresentação, arquitetura, ficha, benchmarks,
+  demonstração, avaliação empresarial, requisitos de piloto, monetização).
+
 ## [0.9.0] — 2026-11-29
 
 ### Corrigido (auditoria executando o sistema real; cada item com teste de regressão)
