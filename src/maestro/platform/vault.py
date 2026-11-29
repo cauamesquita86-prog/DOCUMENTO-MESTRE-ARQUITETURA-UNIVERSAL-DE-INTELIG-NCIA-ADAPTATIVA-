@@ -25,13 +25,19 @@ class VaultError(RuntimeError):
 
 
 class Vault:
-    def __init__(self, data_dir: str):
+    def __init__(self, data_dir: str, allow_create: bool = True):
         env = os.environ.get("MAESTRO_MASTER_KEY")
         if env:
             key = env.encode()
         else:
             path = os.path.join(data_dir, "master.key")
             if not os.path.exists(path):
+                if not allow_create:
+                    raise VaultError(
+                        f"chave mestra ausente ({path}), mas o banco já tem chaves de API cifradas. Restaure o arquivo "
+                        "master.key do seu backup (ou defina MAESTRO_MASTER_KEY). Se ela foi perdida de vez, rode "
+                        "'python -m maestro platform-admin forget-credentials' para apagar as chaves ilegíveis e "
+                        "cadastrá-las de novo.")
                 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(fd, "wb") as f:
                     f.write(Fernet.generate_key())

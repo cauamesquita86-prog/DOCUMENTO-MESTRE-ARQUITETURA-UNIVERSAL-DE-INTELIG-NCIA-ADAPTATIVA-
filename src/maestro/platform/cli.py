@@ -30,7 +30,8 @@ def add_admin_arguments(ap: argparse.ArgumentParser) -> None:
     s.add_argument("--src", required=True)
     sub.add_parser("purge", help="apaga memórias expiradas e sessões vencidas")
     sub.add_parser("check", help="verifica dados, chave mestra e integridade do banco")
-    for p in (r, b, s, sub.choices["purge"], sub.choices["check"]):
+    sub.add_parser("forget-credentials", help="apaga as chaves de API cifradas (ex.: chave mestra perdida); contas e histórico ficam")
+    for p in (r, b, s, sub.choices["purge"], sub.choices["check"], sub.choices["forget-credentials"]):
         p.add_argument("--data", default=os.path.expanduser("~/.maestro-platform"))
 
 
@@ -71,7 +72,26 @@ def admin(a) -> int:
         shutil.copy2(a.src, db)
         print("restaurado. As chaves de API só decifram com a MESMA chave mestra (master.key ou MAESTRO_MASTER_KEY).")
         return 0
-    m = Maestro(a.data)
+    if a.admin == "forget-credentials":
+        db = os.path.join(a.data, "platform.sqlite3")
+        if not os.path.exists(db):
+            print("nenhum banco encontrado")
+            return 1
+        if input("Apagar TODAS as chaves de API cifradas e segredos 2FA? Contas e histórico ficam. Digite APAGAR: ") != "APAGAR":
+            print("cancelado")
+            return 1
+        con = sqlite3.connect(db)
+        n = con.execute("DELETE FROM credentials").rowcount
+        con.execute("UPDATE users SET totp_secret=NULL, totp_enabled=0")
+        con.commit()
+        con.close()
+        print(f"{n} chaves apagadas; 2FA desativado. Cadastre as chaves de novo na interface (uma chave mestra nova será criada).")
+        return 0
+    try:
+        m = Maestro(a.data)
+    except Exception as exc:
+        print(f"não foi possível abrir os dados: {exc}")
+        return 1
     try:
         return _admin_cmd(a, m, getpass, time)
     finally:

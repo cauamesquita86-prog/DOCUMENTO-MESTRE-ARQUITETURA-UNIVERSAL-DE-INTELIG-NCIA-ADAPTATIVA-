@@ -50,6 +50,10 @@ MUTANTS = [
      "tests/test_platform_v08.py", "cancelamento ainda envia chamadas pendentes"),
     ("platform/providers.py", "        if exc.code in (401, 403) or (exc.code == 400 and", "        if exc.code in (401, 403) or (False and",
      "tests/test_v08_security.py", "Gemini 400 de chave inválida não reconhecido"),
+    ("platform/orchestrator.py", "self.vault = Vault(data_dir, allow_create=not has_secrets)", "self.vault = Vault(data_dir)",
+     "tests/test_v09_robustness.py", "chave mestra perdida substituída em silêncio"),
+    ("platform/orchestrator.py", "self.store.spent_since(user_id, now - 86400) + pending + known", "self.store.spent_since(user_id, now - 86400) + known",
+     "tests/test_v09_robustness.py", "orçamento sem reserva concorrente"),
     ("resilience.py", "self.failures >= self.failure_threshold", "self.failures > self.failure_threshold",
      "tests/test_properties.py tests/test_isolation.py", "circuito abre uma falha tarde"),
 ]

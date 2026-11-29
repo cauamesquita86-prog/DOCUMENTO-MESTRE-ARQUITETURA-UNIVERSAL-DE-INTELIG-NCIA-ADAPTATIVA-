@@ -419,9 +419,18 @@ def main(a) -> int:
     if a.simulator:
         from .simulator import Simulator
         sim = Simulator()
-    plat = Maestro(a.data, allow_custom_base_url=a.allow_custom_base_url)
-    srv = PlatformServer((a.host, a.port), plat, sim, allow_signup=not a.no_signup, secure_cookie=a.secure_cookie,
-                         allowed_hosts=tuple(a.allowed_host))
+    try:
+        plat = Maestro(a.data, allow_custom_base_url=a.allow_custom_base_url)
+    except Exception as exc:  # chave mestra ausente/inválida, banco corrompido, permissão
+        print(f"Não foi possível abrir os dados em {a.data}: {exc}")
+        return 1
+    try:
+        srv = PlatformServer((a.host, a.port), plat, sim, allow_signup=not a.no_signup, secure_cookie=a.secure_cookie,
+                             allowed_hosts=tuple(a.allowed_host))
+    except OSError as exc:
+        print(f"Não foi possível usar a porta {a.port} ({exc.strerror}). Outro programa (ou outro MAESTRO) já está nela: "
+              f"feche-o ou use --port com outro número, ex.: --port {a.port + 1}")
+        return 1
     print(f"MAESTRO Platform {__version__} em http://{a.host}:{srv.server_address[1]}/  dados: {a.data}")
     if getattr(a, "open", False):
         import webbrowser

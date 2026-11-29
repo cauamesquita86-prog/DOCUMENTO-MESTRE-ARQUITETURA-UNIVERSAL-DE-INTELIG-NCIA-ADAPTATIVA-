@@ -443,7 +443,11 @@ class MaestroServer(http.server.ThreadingHTTPServer):
 
 def serve(host: str = "127.0.0.1", port: int = 8000, trust_proxy: bool = False, secure_cookie: bool = False,
           allowed_hosts: tuple[str, ...] = ()) -> int:
-    srv = MaestroServer((host, port), trust_proxy=trust_proxy, secure_cookie=secure_cookie, allowed_hosts=allowed_hosts)
+    try:
+        srv = MaestroServer((host, port), trust_proxy=trust_proxy, secure_cookie=secure_cookie, allowed_hosts=allowed_hosts)
+    except OSError as exc:
+        print(f"Não foi possível usar a porta {port} ({exc.strerror}). Feche o programa que a usa ou use --port {port + 1}.")
+        return 1
     print(f"Maestro {__version__} — vitrine em http://{host}:{srv.server_address[1]}/  (Ctrl+C para encerrar)")
     if host not in ("127.0.0.1", "localhost", "::1"):
         print("ATENÇÃO: acessível pela rede. Leia PUBLIC_DEMO.md (proxy HTTPS, limites de CPU/memória do contêiner).")

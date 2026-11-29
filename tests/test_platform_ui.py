@@ -163,3 +163,18 @@ def test_live_stream_and_cancel_in_browser(browser, url):
     page.wait_for_selector("#runout h3:has-text('cancelada')", timeout=20000)
     assert not errors, errors
     page.close()
+
+
+def test_regression_mobile_after_signup_starts_at_top(browser, url):
+    """Antes: no celular, após o cadastro a página ficava rolada até o meio (seção Modelos)."""
+    page = browser.new_page(viewport={"width": 390, "height": 664})
+    page.goto(url)
+    page.wait_for_selector("#simbanner:not([hidden])")
+    page.fill("#register input[name=email]", "mob@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    page.wait_for_selector("#firstrun:not([hidden])")
+    assert page.evaluate("scrollY") == 0
+    assert page.evaluate("getComputedStyle(document.querySelector('.top')).position") == "static"
+    page.close()

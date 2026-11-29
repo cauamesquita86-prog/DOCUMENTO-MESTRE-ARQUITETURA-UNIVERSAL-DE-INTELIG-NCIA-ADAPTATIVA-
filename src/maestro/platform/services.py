@@ -218,8 +218,18 @@ class Maestro(Platform):
         row = self.store.q("SELECT pw FROM users WHERE id=?", (user_id,))[0]
         if not isinstance(password, str) or not check_password(password, row["pw"]):
             raise PlatformError("senha incorreta")
+        # cancela e espera as execuções em andamento: antes, elas continuavam gravando dados da conta apagada
+        mine = [j for j in self._jobs.values() if j.user_id == user_id and not j.finished]
+        for j in mine:
+            j.cancel.set()
+        deadline = time.time() + 15
+        while any(not j.finished for j in mine) and time.time() < deadline:
+            time.sleep(0.05)
         self.store.audit(user_id, "user.delete")
         self.store.delete_user(user_id)
+        with self._jobs_lock:
+            for j in mine:
+                self._jobs.pop(j.id, None)
 
     def rotate_key(self, user_id: int, cred_id: int, new_key: str) -> dict:
         prov, c = self._provider(user_id, cred_id)
@@ -420,6 +430,10 @@ class Maestro(Platform):
 
     # -- decomposição de tarefas -------------------------------------------------------------------------
     def propose_plan(self, user_id: int, req: dict[str, Any]) -> dict:
+        with self._budget_scope():
+            return self._propose_plan_impl(user_id, req)
+
+    def _propose_plan_impl(self, user_id: int, req: dict[str, Any]) -> dict:
         prompt = req.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 20000:
             raise PlatformError("tarefa: 1 a 20000 caracteres")
@@ -449,6 +463,10 @@ class Maestro(Platform):
                 "levels": [[s["id"] for s in lv] for lv in planner.levels(plan["subtasks"])]}
 
     def execute_plan(self, user_id: int, plan_id: Any, req: dict[str, Any]) -> dict:
+        with self._budget_scope():
+            return self._execute_plan_impl(user_id, plan_id, req)
+
+    def _execute_plan_impl(self, user_id: int, plan_id: Any, req: dict[str, Any]) -> dict:
         try:
             pid = int(plan_id)
         except (TypeError, ValueError):
@@ -687,20 +705,22 @@ class Maestro(Platform):
                     st["log"].append({"step": s["id"], "type": "model", "result": "nenhum modelo elegível", "t": time.time()})
                     break
                 target = {"credential_id": chosen[0]["credential_id"], "model": chosen[0]["model"]}
+            scope = self._budget_scope()
+            scope.__enter__()  # reserva da etapa liberada logo após a chamada (finally abaixo)
             try:
                 t = self._validate_targets(user_id, [dict(target, role=s.get("role"))])[0]
                 self._check_budget(user_id, [(t["provider"], t["model"])], len(row["input"]), 1024,
                                    bool(st["opts"].get("confirm_unknown_cost")))
-            except NeedsConfirmation as exc:
+            except PlatformError as exc:  # inclui NeedsConfirmation
+                scope.__exit__(None, None, None)
                 status = "falhou"
                 st["log"].append({"step": s["id"], "type": "model", "result": f"bloqueado: {exc}", "t": time.time()})
                 break
-            except PlatformError as exc:
-                status = "falhou"
-                st["log"].append({"step": s["id"], "type": "model", "result": f"bloqueado: {exc}", "t": time.time()})
-                break
-            prompt = workflows.render(s["prompt"], row["input"], {k: v.get("text", "") for k, v in st["outputs"].items()}, untrusted)
-            res = self._call(user_id, run_id, f"workflow · {s['id']}", t, self._role_system(t), prompt, 1024)
+            try:
+                prompt = workflows.render(s["prompt"], row["input"], {k: v.get("text", "") for k, v in st["outputs"].items()}, untrusted)
+                res = self._call(user_id, run_id, f"workflow · {s['id']}", t, self._role_system(t), prompt, 1024)
+            finally:
+                scope.__exit__(None, None, None)
             st["outputs"][s["id"]] = {"text": res.get("text", ""), "status": res["status"], "label": res["label"],
                                       "call_id": res["call_id"], "cost_usd": res.get("cost_usd")}
             st["log"].append({"step": s["id"], "type": "model", "result": res["status"], "label": res["label"],
