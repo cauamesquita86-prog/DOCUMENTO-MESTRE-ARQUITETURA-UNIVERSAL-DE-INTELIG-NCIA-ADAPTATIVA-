@@ -1,5 +1,10 @@
 # Demonstração reproduzível (15 min, sem expor chaves)
 
+**Versão automática (sem credenciais, 10 atos):** `python scripts/demo_empresarial.py --pausa` — problema, proposta,
+integração, paralelo, comparação, consolidação, roteamento, custos (com recusa de orçamento), segurança local e
+workflow que sobrevive a reinício. Tudo contra o SIMULADOR, rotulado. Resultados reais, quando existirem, ficam em
+`benchmarks/results/REAL_*.md` e são mostrados à parte.
+
 ## Preparação (antes da reunião)
 
 1. `sh scripts/start/maestro.sh --simulator --data ~/maestro-demo` (Windows: `scripts\start\maestro.bat --simulator --data %USERPROFILE%\maestro-demo`).

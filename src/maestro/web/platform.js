@@ -133,7 +133,7 @@ $("#runform").addEventListener("submit", async (ev) => {
   const f = form(ev.target); const out = $("#runout"); out.hidden = false;
   const body = { mode: f.mode, prompt: f.prompt, max_tokens: +f.max_tokens || 512, confirm_unknown_cost: !!ev.target.confirm_unknown_cost.checked };
   if (f.mode === "team") body.team_id = f.team_id;
-  else if (f.mode === "auto") body.auto = { strategy: f.strategy, n: +f.n || 2, then: f.then, ...(+f.explore > 0 ? { explore: +f.explore } : {}), ...(f.tag ? { tag: f.tag.trim().toLowerCase() } : {}) };
+  else if (f.mode === "auto") body.auto = { strategy: f.strategy, n: +f.n || 2, then: f.then, ...(+f.explore > 0 ? { explore: +f.explore } : {}), ...(ev.target.ucb.checked ? { ucb: 0.2 } : {}), ...(f.tag ? { tag: f.tag.trim().toLowerCase() } : {}) };
   else body.targets = picked();
   // validação antes de enviar, com o que fazer (antes: "escolha de 1 a 6 modelos" vindo do servidor)
   const hint = !MODELS.length ? "Nenhum modelo disponível: conecte um provedor em Conexões primeiro."
@@ -201,6 +201,20 @@ function renderRun(out, r) {
     el("p", { class: "note", textContent: r.comparison.method }));
   if (r.reviews && r.reviews.length) parts.push(el("h3", { textContent: "Revisão cruzada" }), ...r.reviews.map(card));
   if (r.consolidated) parts.push(el("h3", { textContent: "Consolidação" }), card(r.consolidated));
+  parts.push(btn("Baixar resultado (.md)", () => {
+    const L = [`# Execução #${r.run_id} — ${r.mode} — ${r.status || ""}`, "", `Tempo: ${r.elapsed_s}s · custo conhecido: US$ ${r.cost.known_usd}`
+      + ` · chamadas sem custo calculável: ${r.cost.calls_without_cost}`, ""];
+    const sec = (title, s) => L.push(`## ${title}: ${s.label}${s.role ? " (" + s.role + ")" : ""}`, "",
+      `estado ${s.status} · ${s.latency_s}s · tokens ${fmt(s.tokens_in)}/${fmt(s.tokens_out)} · custo ${s.cost_usd == null ? "desconhecido" : "US$ " + s.cost_usd.toFixed(6)}`,
+      "", s.status === "ok" ? s.text : "Erro: " + s.error, "");
+    r.steps.forEach((s) => sec(s.step, s));
+    if (r.comparison) L.push("## Comparação automática (sem IA)", "", r.comparison.verdict, "", r.comparison.method, "");
+    (r.reviews || []).forEach((s) => sec("revisão", s));
+    if (r.consolidated) sec("consolidação", r.consolidated);
+    L.push("---", "Exportado do MAESTRO (local). Sem chaves de API. Respostas de modelos: confira antes de usar.");
+    const a = el("a", { href: URL.createObjectURL(new Blob([L.join("\n")], { type: "text/markdown" })), download: `maestro-execucao-${r.run_id}.md` });
+    a.click();
+  }));
   parts.push(el("p", { class: "note", textContent: `Custo conhecido: US$ ${r.cost.known_usd} · chamadas sem custo calculável: ${r.cost.calls_without_cost}. ${r.cost.note}` }));
   out.replaceChildren(...parts.filter((x) => x !== null && x !== undefined));  // antes: nulos viravam o texto “null”
 }

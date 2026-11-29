@@ -13,8 +13,8 @@ Reproduzir: `python scripts/multimodel_scenarios.py` · resultado: **57/57 verif
 | provedor:openai | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |
 | provedor:openai | execução de uma tarefa | APROVADO | 42 na resposta |
 | provedor:openai | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |
-| provedor:openai | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
-| provedor:openai | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
+| provedor:openai | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
+| provedor:openai | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
 | provedor:openai | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |
 | provedor:openai | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |
 | provedor:openai | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |
@@ -23,8 +23,8 @@ Reproduzir: `python scripts/multimodel_scenarios.py` · resultado: **57/57 verif
 | provedor:anthropic | consulta de modelos | APROVADO | ['sim-claude-a'] |
 | provedor:anthropic | execução de uma tarefa | APROVADO | 42 na resposta |
 | provedor:anthropic | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/10 |
-| provedor:anthropic | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
-| provedor:anthropic | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
+| provedor:anthropic | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
+| provedor:anthropic | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
 | provedor:anthropic | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |
 | provedor:anthropic | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |
 | provedor:anthropic | estimativa e registro de custo | APROVADO | tokens 125/10 × preço cadastrado = US$ 0.00033000 (registrado) |
@@ -33,8 +33,8 @@ Reproduzir: `python scripts/multimodel_scenarios.py` · resultado: **57/57 verif
 | provedor:gemini | consulta de modelos | APROVADO | ['sim-gemini-a'] |
 | provedor:gemini | execução de uma tarefa | APROVADO | 42 na resposta |
 | provedor:gemini | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/10 |
-| provedor:gemini | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
-| provedor:gemini | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
+| provedor:gemini | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
+| provedor:gemini | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
 | provedor:gemini | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |
 | provedor:gemini | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |
 | provedor:gemini | estimativa e registro de custo | APROVADO | tokens 3/10 × preço cadastrado = US$ 0.00008600 (registrado) |
@@ -43,8 +43,8 @@ Reproduzir: `python scripts/multimodel_scenarios.py` · resultado: **57/57 verif
 | provedor:deepseek | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |
 | provedor:deepseek | execução de uma tarefa | APROVADO | 42 na resposta |
 | provedor:deepseek | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |
-| provedor:deepseek | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
-| provedor:deepseek | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
+| provedor:deepseek | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
+| provedor:deepseek | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
 | provedor:deepseek | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |
 | provedor:deepseek | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |
 | provedor:deepseek | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |
@@ -53,8 +53,8 @@ Reproduzir: `python scripts/multimodel_scenarios.py` · resultado: **57/57 verif
 | provedor:xai | consulta de modelos | APROVADO | ['sim-gpt-a', 'sim-gpt-b'] |
 | provedor:xai | execução de uma tarefa | APROVADO | 42 na resposta |
 | provedor:xai | streaming (SSE) | APROVADO | 5 pedaços; tokens 3/9 |
-| provedor:xai | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
-| provedor:xai | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
+| provedor:xai | erro de autenticação (401) reconhecido | APROVADO | AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {"error": {"message": "invalid api key"}} |
+| provedor:xai | limite de taxa (429) reconhecido | APROVADO | RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {"error": {"message": "rate limited"}} |
 | provedor:xai | timeout | APROVADO | ProviderTimeout: sem resposta em 0s |
 | provedor:xai | cancelamento durante streaming | APROVADO | interrompido em 0.60s; parcial=True |
 | provedor:xai | estimativa e registro de custo | APROVADO | tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado) |

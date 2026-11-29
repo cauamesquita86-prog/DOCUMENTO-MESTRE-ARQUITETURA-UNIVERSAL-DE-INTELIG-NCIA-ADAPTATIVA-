@@ -15,3 +15,4 @@ Qualquer número aqui vem de testes automatizados ou de simulações rotuladas.
 | [ROTEIRO_AVALIACAO_EMPRESARIAL.md](ROTEIRO_AVALIACAO_EMPRESARIAL.md) | equipe da empresa avaliadora | avaliação em 2 semanas, critérios de sucesso |
 | [REQUISITOS_PILOTO.md](REQUISITOS_PILOTO.md) | TI/segurança/jurídico | o que um piloto exige de cada lado |
 | [MONETIZACAO.md](MONETIZACAO.md) | proprietário | oportunidades e requisitos, condicionados à licença |
+| [ESTRATEGIA_COMERCIAL.md](ESTRATEGIA_COMERCIAL.md) | proprietário | clientes potenciais, proposta de valor, piloto pago, contratos recorrentes, custos, riscos |

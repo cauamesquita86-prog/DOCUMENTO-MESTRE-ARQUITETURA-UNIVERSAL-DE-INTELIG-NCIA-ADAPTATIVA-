@@ -63,3 +63,33 @@ Situação: o repositório é público e **não tem licença**. Juridicamente, i
 Para aceitar contribuições externas, em qualquer opção que não seja permissiva, adote um CLA (acordo de cessão de direitos do contribuidor).
 
 Isto não é aconselhamento jurídico. Para a decisão final, recomenda-se um advogado de propriedade intelectual.
+
+## Atualização (2026-11-29) — à luz do objetivo declarado
+
+Objetivo informado pelo proprietário: **manter a propriedade intelectual e o controle estratégico**, distribuir pelo
+GitHub para avaliação, e **gerar receita com empresas** (licenças, implantação, suporte). Com esse objetivo, as opções
+realistas se reduzem a três:
+
+| | A. Todos os direitos reservados + licença de avaliação | B. Source-available (PolyForm Noncommercial 1.0 ou BSL 1.1) + licença comercial | C. AGPL-3.0 + licença comercial (dupla) |
+|---|---|---|---|
+| Distribuição pública do código | sim (só leitura; uso precisa de permissão escrita) | sim, com termos padronizados | sim, código aberto (OSI) |
+| Uso por pessoas/avaliadores | só com licença de avaliação assinada ou aceita | livre para uso **não comercial** (PolyForm) ou não produtivo (BSL, conforme a "Additional Use Grant") | livre |
+| Uso comercial por empresas | só pago/autorizado | **só com licença comercial** | permitido; se modificar e oferecer via rede, precisa abrir o código |
+| Modificações e redistribuição | proibidas sem autorização | permitidas nos termos (sem uso comercial) | permitidas, mantendo AGPL |
+| Proteção da PI e controle | **máxima** | **alta** | média (qualquer um pode usar comercialmente sem pagar, se cumprir a AGPL) |
+| Licenciamento comercial separado | sim | sim (é o modelo) | sim (para quem não quer cumprir a AGPL) |
+| Adoção e confiança de desenvolvedores | baixa (atrito jurídico para testar) | média (termos claros e conhecidos; não é "open source") | alta |
+| Contribuições externas | não | só com CLA | só com CLA (para manter a licença dupla) |
+| Compatibilidade com dependências | `cryptography` (Apache-2.0/BSD) permite as três; manter avisos dela | idem | idem |
+| Reversibilidade | pode afrouxar depois | pode afrouxar depois (BSL vira aberta na data de mudança) | publicar sob AGPL é irreversível para as versões publicadas |
+
+**Recomendação fundamentada (a decisão é sua):** para o objetivo declarado, a opção **B — PolyForm Noncommercial 1.0.0
+com licença comercial separada** é a que melhor equilibra: avaliadores e desenvolvedores testam sem pedir permissão
+(o que a fase atual exige), empresas que usam comercialmente precisam de contrato (receita e controle), e a PI
+permanece com o titular. A **BSL 1.1** é alternativa equivalente se você quiser liberar o uso não produtivo e
+prometer abertura futura (data de mudança, ex.: 4 anos). A opção **A** maximiza controle, mas dificulta justamente a
+validação independente que é a próxima etapa. A **C** favorece adoção, mas permite uso comercial gratuito.
+
+Antes de decidir: (1) confirme com advogado a titularidade de código produzido com IA e o texto exato da licença
+comercial; (2) qualquer opção exige incluir `LICENSE` na raiz, aviso no README e cabeçalho nos pacotes; (3) eu não
+alterei nem escolhi a licença.

@@ -120,6 +120,9 @@ class _H(BaseHTTPRequestHandler):
         if not self._guard():
             return
         fam = self._fam()
+        model = body.get("model") or (self.path.split("/models/")[1].split(":")[0] if "/models/" in self.path else "")
+        if "inexistente" in model:  # como os provedores reais: modelo desconhecido → 404
+            return self._reply(404, {"error": {"message": f"model not found: {model}"}})
         if body.get("stream") or "streamGenerateContent" in self.path:
             return self._stream(fam, body)
         if fam == "anthropic":

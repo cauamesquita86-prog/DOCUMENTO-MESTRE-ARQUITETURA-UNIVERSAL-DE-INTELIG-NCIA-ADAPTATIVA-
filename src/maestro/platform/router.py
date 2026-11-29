@@ -13,6 +13,7 @@ Nenhuma reputação de fornecedor ou nome de modelo entra na pontuação.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 STRATEGIES: dict[str, dict[str, float]] = {
@@ -52,7 +53,7 @@ def _mean_known(vals: dict[str, float | None]) -> float:
 
 def rank(candidates: list[dict[str, Any]], strategy: str = "balanced", weights: dict[str, float] | None = None,
          require_tag: str | None = None, min_context: int | None = None, max_cost_per_call: float | None = None,
-         prompt_chars: int = 0, max_tokens: int = 1024, explore_min_calls: int = 0) -> dict[str, Any]:
+         prompt_chars: int = 0, max_tokens: int = 1024, explore_min_calls: int = 0, ucb: float = 0.0) -> dict[str, Any]:
     """``candidates``: itens de ``Platform.models`` + ``stats`` + ``prefs``. Devolve ranking e exclusões explicadas."""
     if weights is None:
         if strategy not in STRATEGIES:
@@ -95,6 +96,12 @@ def rank(candidates: list[dict[str, Any]], strategy: str = "balanced", weights: 
         n, ok = st.get("calls", 0), st.get("ok", 0)
         r_n, r_sum = st.get("ratings", 0), st.get("rating_sum", 0.0)
         raw["quality"][k] = (r_sum + 1) / (r_n + 2) if r_n else None  # média das notas (Laplace)
+        if ucb > 0:
+            # v0.9.1 — aprendizado com incerteza (UCB): qualidade = média das notas + bônus que encolhe com o número de
+            # notas. Modelo sem notas não fica "na média" (o que fazia o mais barato vencer para sempre): recebe o maior
+            # bônus e é experimentado; com notas suficientes, vence quem tem mais acertos. Ver benchmarks/results/MODES.md.
+            total = sum(((c2.get("stats") or {}).get("ratings", 0)) for _k, c2, _e in eligible)
+            raw["quality"][k] = (r_sum + 1) / (r_n + 2) + ucb * math.sqrt(math.log(total + 2) / (r_n + 1))
         raw["reliability"][k] = (ok + 1) / (n + 2) if n else None
         raw["cost"][k] = st.get("mean_cost") if st.get("mean_cost") is not None else est
         raw["latency"][k] = st.get("mean_latency")
@@ -111,7 +118,8 @@ def rank(candidates: list[dict[str, Any]], strategy: str = "balanced", weights: 
         comp = {m: norm[m][k] for m in METRICS}
         filled = {m: (comp[m] if comp[m] is not None else _mean_known(norm[m])) for m in METRICS}
         sources = {
-            "quality": f"avaliado ({r_n} notas)" if r_n else "desconhecido (sem notas)",
+            "quality": (f"avaliado ({r_n} notas) + bônus de incerteza (UCB)" if ucb > 0 else f"avaliado ({r_n} notas)") if r_n
+            else ("desconhecido (sem notas) — bônus máximo de incerteza (UCB)" if ucb > 0 else "desconhecido (sem notas)"),
             "reliability": f"observado ({ok}/{n} chamadas ok)" if n else "desconhecido (sem chamadas)",
             "cost": ("observado" if st.get("mean_cost") is not None else "estimado com preço informado") if raw["cost"][k] is not None
             else "desconhecido (sem preço)",
@@ -139,7 +147,8 @@ def rank(candidates: list[dict[str, Any]], strategy: str = "balanced", weights: 
             "note": "pontuação = média ponderada das métricas normalizadas entre os candidatos (0 = pior, 1 = melhor); "
                     "métrica desconhecida recebe a média dos candidatos conhecidos"
                     + (f"; exploração ativa: modelos com menos de {explore_min_calls} chamadas observadas vêm primeiro"
-                       if explore_min_calls > 0 else "")}
+                       if explore_min_calls > 0 else "")
+                    + (f"; aprendizado UCB ({ucb}): modelos com poucas notas recebem bônus de incerteza" if ucb > 0 else "")}
 
 
 def pick(ranking: list[dict[str, Any]], n: int, diverse: bool = True) -> list[dict[str, Any]]:

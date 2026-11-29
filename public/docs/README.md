@@ -33,7 +33,8 @@ aprovação humana e **memória por projeto**. Conta com 2FA, backup e restaura�
 **Estado honesto:** a integração com provedores reais está implementada e testada contra simuladores de protocolo;
 a validação com chamadas reais ainda não foi concluída ([PROVIDERS.md](PROVIDERS.md#estado-da-validação-com-provedores-reais)).
 **Primeiro uso (passo a passo, Windows/macOS/Linux): [docs/PRIMEIRO_USO.md](docs/PRIMEIRO_USO.md)** ·
-Avaliação independente: [docs/AVALIACAO_INDEPENDENTE.md](docs/AVALIACAO_INDEPENDENTE.md) · Para empresas: [docs/comercial/](docs/comercial/README.md) ·
+Avaliação independente: [docs/AVALIACAO_INDEPENDENTE.md](docs/AVALIACAO_INDEPENDENTE.md) ([programa de avaliadores](docs/PROGRAMA_AVALIADORES.md)) ·
+Demonstração sem chaves: `python scripts/demo_empresarial.py` · Para empresas: [docs/comercial/](docs/comercial/README.md) ·
 Benchmarks (simulados): [docs/BENCHMARK_MODOS.md](docs/BENCHMARK_MODOS.md) ·
 Validar com suas chaves: [docs/VALIDACAO_REAL.md](docs/VALIDACAO_REAL.md) · Instalação: [INSTALL.md](INSTALL.md) · Provedores: [PROVIDERS.md](PROVIDERS.md) · Configuração: [CONFIGURATION.md](CONFIGURATION.md) ·
 Arquitetura e API: [docs/PLATAFORMA.md](docs/PLATAFORMA.md).

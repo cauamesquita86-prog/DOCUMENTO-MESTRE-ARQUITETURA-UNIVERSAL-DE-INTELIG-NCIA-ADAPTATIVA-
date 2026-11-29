@@ -300,7 +300,8 @@ class Maestro(Platform):
             res = router.rank(self._candidates(user_id), opts.get("strategy", "balanced"), opts.get("weights"),
                               require_tag=opts.get("tag") or None, min_context=opts.get("min_context") or None,
                               max_cost_per_call=b["per_run"], prompt_chars=prompt_chars, max_tokens=max_tokens,
-                              explore_min_calls=max(0, min(20, int(opts.get("explore") or 0))))
+                              explore_min_calls=max(0, min(20, int(opts.get("explore") or 0))),
+                              ucb=max(0.0, min(1.0, float(opts.get("ucb") or 0))))
         except (ValueError, TypeError) as exc:
             raise PlatformError(str(exc)) from None
         return res

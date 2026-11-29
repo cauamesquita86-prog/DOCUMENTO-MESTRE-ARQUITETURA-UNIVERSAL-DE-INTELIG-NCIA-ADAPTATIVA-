@@ -11,21 +11,29 @@ real. Cada linha diz como reproduzir. Data de geração: 2026-11-29, commit dest
 | Carga da plataforma | requisições concorrentes no servidor local | `python scripts/load_platform.py` | [PLATFORM_LOAD.md](../../benchmarks/results/PLATFORM_LOAD.md) |
 | Ciclo de vida | iniciar, usar, encerrar, reiniciar, persistência, porta ocupada | `python scripts/smoke_platform.py` | aprovado em Linux; CI em Windows/macOS |
 
-## Resultado dos modos (simulado, sementes de avaliação 0–19)
+## Resultado dos modos (simulado, avaliação 0–19)
 
-| modo | acurácia | custo/tarefa (US$) | latência (s) | sem resposta |
-|---|---|---|---|---|
-| individual (melhor modelo fixo, escolhido na calibração) | 0.743 ± 0.027 | 0.01967 | 4.16 | 2.0% |
-| paralelo (3 modelos, maioria) | 0.723 ± 0.024 | 0.02616 | 4.16 | 0.0% |
-| roteamento automático (equilibrada) | 0.521 ± 0.030 | 0.00049 | 0.73 | 2.0% |
-| roteamento automático + exploração | 0.625 ± 0.044 | 0.00699 | 2.06 | 6.2% |
-| consolidação (3 + consolidador) | 0.783 ± 0.024 | 0.04589 | 8.32 | 0.0% |
+| modo | mundo generalista | mundo de especialistas |
+|---|---|---|
+| melhor modelo fixo (calibração) | 0,743 | 0,647 |
+| paralelo por maioria | 0,723 | 0,655 |
+| roteamento equilibrada (padrão) | 0,521 | 0,583 |
+| roteamento + exploração mínima | 0,625 | 0,639 |
+| roteamento qualidade + UCB (novo) | 0,685 | 0,689 |
+| consolidação | 0,783 | 0,711 |
+
+Investigação do roteador: [BENCHMARK_MODOS.md](../BENCHMARK_MODOS.md#investigação-por-que-o-roteador-ficava-abaixo-do-melhor-modelo-fixo).
+
+## Resultados REAIS
+
+**Nenhum até o momento.** Quando existirem, serão gerados por `scripts/real_benchmark.py` em
+`benchmarks/results/REAL_*.md` e listados aqui, separados dos simulados.
 
 ## Conclusões permitidas e não permitidas
 
-* **Permitido:** "no mundo simulado descrito, a consolidação ganhou 4 pontos de acurácia ao custo de 2,3× e 2× a
+* **Permitido:** "no mundo generalista simulado, a consolidação ganhou 4 pontos de acurácia ao custo de 2,3× e 2× a
   latência; paralelo e consolidação não ficaram sem resposta quando um provedor falhou".
-* **Permitido:** "o roteamento automático, no estado atual, não superou o melhor modelo fixo nesse cenário" — é uma
-  limitação conhecida e em aberto.
+* **Permitido:** "o roteamento automático não supera o melhor modelo fixo quando um modelo é o melhor em tudo; com UCB
+  e modelos especialistas por área, superou no mundo simulado (0,689 vs 0,647) a ~35% do custo".
 * **Não permitido:** afirmar qualquer ganho com GPT, Claude, Gemini, DeepSeek ou Grok reais. Para isso, siga o
   protocolo real em [BENCHMARK_MODOS.md](../BENCHMARK_MODOS.md).

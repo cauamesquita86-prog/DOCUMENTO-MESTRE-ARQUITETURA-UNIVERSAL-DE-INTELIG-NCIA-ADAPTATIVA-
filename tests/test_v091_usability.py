@@ -142,3 +142,109 @@ def test_workflow_approval_stale_check_cannot_decide_twice(m, monkeypatch):
         m.decide_workflow(uid, run["id"], "approve")
     with pytest.raises(Exception, match="já foi decidida"):
         m.decide_workflow(uid, run["id"], "reject")
+
+
+def _rated(model, n, s, cost=0.001):
+    c = _cand(model, n, n, cost)
+    if n:
+        c["stats"].update(ratings=n, rating_sum=s)
+    return c
+
+
+def test_router_ucb_tries_unrated_then_trusts_evidence():
+    # sem UCB, modelo sem notas fica "na média" e o barato bem avaliado vence; com UCB o sem notas é experimentado
+    cs = [_rated("conhecido", 3, 2.0), _rated("novo", 0, 0.0)]
+    assert router.rank(cs, "quality")["ranking"][0]["model"] == "conhecido"
+    r = router.rank(cs, "quality", ucb=0.2)
+    assert r["ranking"][0]["model"] == "novo" and "UCB" in r["ranking"][0]["sources"]["quality"] and "UCB" in r["note"]
+    # com muitas notas, vence quem acerta mais, mesmo com UCB
+    cs = [_rated("bom", 200, 180.0), _rated("ruim", 200, 100.0)]
+    assert router.rank(cs, "quality", ucb=0.2)["ranking"][0]["model"] == "bom"
+
+
+def test_auto_mode_accepts_ucb_option(m, sim):
+    uid = m.store.create_user("u@x.io", "senha-forte-123")
+    o = m.connect(uid, "openai", "o", "sim-key-aaaaaa", sim.base_url("openai"), trusted_base=True)
+    rt = m.route(uid, {"strategy": "quality", "ucb": 0.2})
+    assert "UCB" in rt["note"] and len(rt["ranking"]) == 2
+    from maestro.platform.orchestrator import PlatformError
+    with pytest.raises(PlatformError):
+        m.route(uid, {"strategy": "quality", "ucb": "abc"})
+    assert o
+
+
+def test_validate_real_flow_against_simulator_is_labeled_not_real(m, sim):
+    from maestro.platform.realcheck import run_validation, to_markdown
+    uid = m.store.create_user("v@x.io", "senha-forte-123")
+    o = m.connect(uid, "openai", "o", "sim-drip-key-SEGREDO99", sim.base_url("openai"), trusted_base=True)
+    a = m.connect(uid, "anthropic", "a", "sim-drip-key-SEGREDO88", sim.base_url("anthropic"), trusted_base=True)
+    m.set_price(uid, "openai", "sim-gpt-a", 1.0, 2.0)
+    m.set_budget(uid, 9.0, 50.0, None, True)
+    assert run_validation(m, uid, 0.05)["providers"] == []  # sem --include-local, simulador nunca entra
+    rep = run_validation(m, uid, 0.05, {"anthropic": "sim-claude-a"}, include_local=True)
+    assert rep["real"] is False
+    by = {p["provider"]: {c["check"]: c["ok"] for c in p["checks"]} for p in rep["providers"]}
+    for prov in ("openai", "anthropic"):
+        for k in ("autenticação", "consulta de modelos", "tarefa real", "streaming", "cancelamento", "tratamento de erro"):
+            assert by[prov][k] is True, (prov, k, rep)
+    assert by["openai"]["custo registrado"] is True and by["anthropic"]["custo registrado"] is False  # sem preço = desconhecido
+    assert rep["parallel"]["ok"] and rep["budget_check"]["ok"]
+    assert m.store.budget(uid)["per_run"] == 9.0  # orçamento original restaurado
+    md = to_markdown(rep)
+    assert "SIMULADOR" in md and "SEGREDO" not in md and "v@x.io" not in md and "…" not in md
+    assert o and a
+
+
+def test_real_benchmark_tasks_have_programmatic_answers():
+    import contextlib
+    import io
+    import re as _re
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import real_benchmark as rb
+    cal, ev = rb.gen_tasks(100, 1), rb.gen_tasks(1, 3)
+    assert {t["prompt"] for t in cal}.isdisjoint({t["prompt"] for t in ev})  # calibração ≠ avaliação
+    assert sorted({t["cat"] for t in ev}) == sorted(["programacao", "analise_documentos", "raciocinio",
+                                                      "pesquisa_estruturada", "resolucao_problemas", "planejamento"])
+    for t in ev:
+        if t["cat"] == "programacao":  # o gabarito é a saída real do programa
+            code = _re.search(r"```python\n(.*?)```", t["prompt"], _re.S).group(1)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                exec(code, {})  # noqa: S102 — código gerado pelo próprio teste
+            assert buf.getvalue().strip() == t["answer"]
+    assert rb.correct({"answer": "Carla"}, "blá\nRESPOSTA: **carla**") and not rb.correct({"answer": "7"}, "RESPOSTA: 8")
+
+
+def test_real_benchmark_end_to_end_on_simulator_is_labeled(tmp_path, sim, monkeypatch):
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    d = str(tmp_path / "d")
+    os.makedirs(d)
+    mm = Maestro(d)
+    uid = mm.store.create_user("b@x.io", "senha-forte-123")
+    mm.connect(uid, "openai", "o", "sim-key-aaaaaa", sim.base_url("openai"), trusted_base=True)
+    mm.connect(uid, "gemini", "g", "sim-key-bbbbbb", sim.base_url("gemini"), trusted_base=True)
+    for p, mo in (("openai", "sim-gpt-a"), ("gemini", "sim-gemini-a")):
+        mm.set_price(uid, p, mo, 1, 2)
+    mm.store.close()
+    base = [sys.executable, os.path.join(ROOT, "scripts/real_benchmark.py"), "--email", "b@x.io", "--data", d,
+            "--model", "openai=sim-gpt-a", "--model", "gemini=sim-gemini-a", "--out", str(tmp_path), "--per-cat", "1"]
+    env = {**os.environ, "PWX": "senha-forte-123"}
+    r = subprocess.run(base + ["--max-usd", "1", "--yes"], capture_output=True, text=True, input="senha-forte-123\n",
+                       env=env, timeout=120)
+    assert r.returncode == 1 and "sem conexão real" in r.stdout  # sem --include-local o simulador nunca é usado
+    r = subprocess.run(base + ["--max-usd", "1", "--yes", "--include-local", "--password-env", "PWX"],
+                       capture_output=True, text=True, env=env, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    md = next(tmp_path.glob("SIMULADO_REAL_BENCH_*.md")).read_text(encoding="utf-8")
+    assert "SIMULADOR (não conta como resultado real)" in md and "consolidação" in md and "roteamento" in md
+    assert not list(tmp_path.glob("REAL_*.md"))
+
+
+def test_enterprise_demo_runs_all_acts_labeled_simulated():
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts/demo_empresarial.py")], capture_output=True, text=True,
+                       timeout=120, encoding="utf-8")
+    assert r.returncode == 0, r.stderr
+    assert all(f"ATO {i} " in r.stdout for i in range(1, 11)) and "SIMULADOS" in r.stdout
+    assert "RECUSADA antes de chamar" in r.stdout and "após reabrir: aguardando aprovação" in r.stdout
+    cipher = r.stdout.split("como a chave fica no disco (início): ")[1].split("…")[0]
+    assert "sim-key" not in cipher and cipher.startswith("b'gAAAA")  # token Fernet, não a chave

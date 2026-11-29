@@ -18,8 +18,8 @@ das respostas. O relatório automático (`platform-admin report`) contém só co
 | 6 | Falhas | Conectar com chave `sim-bad-teste-0000` (simulador); cancelar uma execução longa (`sim-drip-...`) | mensagem útil? |
 | 7 | Workflows | Workflows → Carregar exemplo → Salvar → Executar → Aprovar | a pausa e a retomada fazem sentido? |
 | 8 | Reinício | Ctrl+C, iniciar de novo, entrar | conta, conexões e histórico continuam? |
-| 9 | Provedores reais (opcional, custa dinheiro) | [VALIDACAO_REAL.md](VALIDACAO_REAL.md), com **limite de orçamento** antes | quais provedores, se funcionou, latência e custo observados |
-| 10 | Reprodutíveis | `python scripts/smoke_platform.py` · `python scripts/multimodel_scenarios.py` · `python scripts/modes_benchmark.py` | saída final de cada um |
+| 9 | Provedores reais (opcional, custa dinheiro) | [VALIDACAO_REAL.md](VALIDACAO_REAL.md) §8: `platform-admin validate-real --max-usd 0.05`, com **limite de orçamento** antes | quais provedores, se funcionou, latência e custo observados |
+| 10 | Reprodutíveis | `python scripts/smoke_platform.py` · `python scripts/multimodel_scenarios.py` · `python scripts/modes_benchmark.py` · `python scripts/demo_empresarial.py` | saída final de cada um |
 | 11 | Testes | `pip install -e ".[dev,platform]" && pytest -q` | contagem passed/failed/skipped |
 | 12 | Relatório sem segredos | `python -m maestro platform-admin report --out maestro-diagnostico.json` | anexe se quiser (revise antes) |
 

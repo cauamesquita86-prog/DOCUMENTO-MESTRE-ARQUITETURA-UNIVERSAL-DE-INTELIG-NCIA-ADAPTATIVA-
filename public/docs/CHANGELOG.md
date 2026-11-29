@@ -19,6 +19,27 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
 - Script do Windows fechava a janela sem mostrar o erro e não verificava Python 3.10+; terminal agora explica como
   encerrar (Ctrl+C) e confirma "MAESTRO encerrado."; simulador não imprime traceback quando o cliente cancela.
 
+### Roteador (investigação com experimentos; ver docs/BENCHMARK_MODOS.md)
+- Causas medidas de o roteamento ficar abaixo do melhor modelo fixo: qualidade desconhecida tratada como igual (o
+  barato vencia para sempre) e notas escassas amplificadas pela normalização. Novo **aprendizado UCB** (`auto.ucb`;
+  na interface, "aprender com as minhas notas"), padrão desligado: 0,521 → 0,685 no mundo generalista; supera o
+  modelo fixo no mundo de especialistas (0,689 vs 0,647). Benchmark agora com os dois mundos.
+
+### Validação real e demonstração
+- `platform-admin validate-real`: lista de verificação com SUAS chaves já cadastradas (autenticação, modelos, tarefa,
+  latência, custo, streaming, cancelamento, erro, paralelo, orçamento), teto de gasto, relatório sem segredos.
+- `scripts/real_benchmark.py`: benchmark real com gabarito calculado por programa, calibração ≠ avaliação, teto total.
+- `scripts/demo_empresarial.py`: demonstração narrada em 10 atos, sem credenciais, rotulada SIMULADO.
+- Simulador recusa modelo inexistente com 404, como os provedores reais.
+
+### Experiência de uso
+- Celular: alvos de toque do menu ≥ 40 px, caixas de seleção maiores, campos com 16 px (sem zoom automático no iPhone).
+- "Baixar resultado (.md)" em cada execução. Mensagem de orçamento excedido em português ("por execução", "diário").
+
+### Documentação
+- ESTRATEGIA_COMERCIAL, PROGRAMA_AVALIADORES, RELATORIO_AVALIACOES (vazio: nenhuma avaliação recebida),
+  atualização de LICENCA (comparação para o objetivo declarado + recomendação, sem escolher), VALIDACAO_REAL §8–9.
+
 ### Adicionado
 - `scripts/start/maestro.command` (duplo clique no macOS); `.gitattributes` (CRLF no `.bat`).
 - `python -m maestro platform-admin report`: diagnóstico **sem segredos** (sem chaves, e-mails, tarefas ou respostas).

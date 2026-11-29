@@ -215,4 +215,24 @@ def test_v091_first_run_guidance_and_run_anyway(browser, url):
     while "Custo conhecido" not in page.inner_text("#runout") and time.time() < deadline:
         time.sleep(0.2)
     assert "Custo conhecido" in page.inner_text("#runout") and "null" not in page.inner_text("#runout")
+    with page.expect_download() as dl:
+        page.click("text=Baixar resultado (.md)")
+    md = open(dl.value.path(), encoding="utf-8").read()
+    assert md.startswith("# Execução #") and "sim-gpt-a" in md and "sim-key" not in md
+    page.close()
+
+
+def test_v091_mobile_touch_targets_and_no_ios_zoom(browser, url):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    page.goto(url)
+    page.fill("#register input[name=email]", "toque@ex.com")
+    page.fill("#register input[name=password]", "senha-forte-123")
+    page.click("#register button")
+    page.wait_for_selector("#app:not([hidden])")
+    r = page.evaluate("""() => ({
+      scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      navMin: Math.min(...[...document.querySelectorAll('#nav a')].map(a => a.getBoundingClientRect().height)),
+      smallFont: [...document.querySelectorAll('input, select, textarea')].filter(e => e.getBoundingClientRect().width > 0
+                  && parseFloat(getComputedStyle(e).fontSize) < 16).length })""")
+    assert r["scroll"] <= 0 and r["navMin"] >= 36 and r["smallFont"] == 0, r
     page.close()

@@ -8,7 +8,7 @@
    "check": "credencial: conectar e validar autenticação",
    "ok": true,
    "evidence": "conectada — 2 modelos acessíveis",
-   "s": 0.04
+   "s": 0.012
   },
   {
    "group": "provedor:openai",
@@ -29,7 +29,7 @@
    "check": "execução de uma tarefa",
    "ok": true,
    "evidence": "42 na resposta",
-   "s": 0.002
+   "s": 0.001
   },
   {
    "group": "provedor:openai",
@@ -42,14 +42,14 @@
    "group": "provedor:openai",
    "check": "erro de autenticação (401) reconhecido",
    "ok": true,
-   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
-   "s": 0.002
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "s": 0.001
   },
   {
    "group": "provedor:openai",
    "check": "limite de taxa (429) reconhecido",
    "ok": true,
-   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "evidence": "RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
    "s": 0.001
   },
   {
@@ -64,14 +64,14 @@
    "check": "cancelamento durante streaming",
    "ok": true,
    "evidence": "interrompido em 0.60s; parcial=True",
-   "s": 0.603
+   "s": 0.606
   },
   {
    "group": "provedor:openai",
    "check": "estimativa e registro de custo",
    "ok": true,
    "evidence": "tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado)",
-   "s": 0.008
+   "s": 0.005
   },
   {
    "group": "provedor:anthropic",
@@ -112,22 +112,22 @@
    "group": "provedor:anthropic",
    "check": "erro de autenticação (401) reconhecido",
    "ok": true,
-   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
    "s": 0.001
   },
   {
    "group": "provedor:anthropic",
    "check": "limite de taxa (429) reconhecido",
    "ok": true,
-   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
-   "s": 0.001
+   "evidence": "RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "s": 0.002
   },
   {
    "group": "provedor:anthropic",
    "check": "timeout",
    "ok": true,
    "evidence": "ProviderTimeout: sem resposta em 0s",
-   "s": 0.51
+   "s": 0.501
   },
   {
    "group": "provedor:anthropic",
@@ -141,14 +141,14 @@
    "check": "estimativa e registro de custo",
    "ok": true,
    "evidence": "tokens 125/10 × preço cadastrado = US$ 0.00033000 (registrado)",
-   "s": 0.007
+   "s": 0.005
   },
   {
    "group": "provedor:gemini",
    "check": "credencial: conectar e validar autenticação",
    "ok": true,
    "evidence": "conectada — 1 modelo acessível",
-   "s": 0.004
+   "s": 0.003
   },
   {
    "group": "provedor:gemini",
@@ -182,14 +182,14 @@
    "group": "provedor:gemini",
    "check": "erro de autenticação (401) reconhecido",
    "ok": true,
-   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
    "s": 0.001
   },
   {
    "group": "provedor:gemini",
    "check": "limite de taxa (429) reconhecido",
    "ok": true,
-   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "evidence": "RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
    "s": 0.001
   },
   {
@@ -211,14 +211,14 @@
    "check": "estimativa e registro de custo",
    "ok": true,
    "evidence": "tokens 3/10 × preço cadastrado = US$ 0.00008600 (registrado)",
-   "s": 0.006
+   "s": 0.005
   },
   {
    "group": "provedor:deepseek",
    "check": "credencial: conectar e validar autenticação",
    "ok": true,
    "evidence": "conectada — 2 modelos acessíveis",
-   "s": 0.003
+   "s": 0.002
   },
   {
    "group": "provedor:deepseek",
@@ -252,14 +252,14 @@
    "group": "provedor:deepseek",
    "check": "erro de autenticação (401) reconhecido",
    "ok": true,
-   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
    "s": 0.001
   },
   {
    "group": "provedor:deepseek",
    "check": "limite de taxa (429) reconhecido",
    "ok": true,
-   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "evidence": "RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
    "s": 0.001
   },
   {
@@ -302,7 +302,7 @@
    "check": "consulta de modelos",
    "ok": true,
    "evidence": "['sim-gpt-a', 'sim-gpt-b']",
-   "s": 0.003
+   "s": 0.002
   },
   {
    "group": "provedor:xai",
@@ -316,20 +316,20 @@
    "check": "streaming (SSE)",
    "ok": true,
    "evidence": "5 pedaços; tokens 3/9",
-   "s": 0.052
+   "s": 0.054
   },
   {
    "group": "provedor:xai",
    "check": "erro de autenticação (401) reconhecido",
    "ok": true,
-   "evidence": "AuthError sem eco da chave: 127.0.0.1:33789 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
-   "s": 0.003
+   "evidence": "AuthError sem eco da chave: 127.0.0.1:33017 recusou a credencial (HTTP 401). {\"error\": {\"message\": \"invalid api key\"}}",
+   "s": 0.002
   },
   {
    "group": "provedor:xai",
    "check": "limite de taxa (429) reconhecido",
    "ok": true,
-   "evidence": "RateLimited: 127.0.0.1:33789 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
+   "evidence": "RateLimited: 127.0.0.1:33017 limitou as requisições (HTTP 429). {\"error\": {\"message\": \"rate limited\"}}",
    "s": 0.001
   },
   {
@@ -351,7 +351,7 @@
    "check": "estimativa e registro de custo",
    "ok": true,
    "evidence": "tokens 115/9 × preço cadastrado = US$ 0.00030200 (registrado)",
-   "s": 0.008
+   "s": 0.004
   },
   {
    "group": "cenário",
@@ -365,7 +365,7 @@
    "check": "B — execução paralela",
    "ok": true,
    "evidence": "3 respostas lado a lado em 0.01s",
-   "s": 0.01
+   "s": 0.008
   },
   {
    "group": "cenário",
@@ -386,14 +386,14 @@
    "check": "E — roteamento muda conforme a estratégia (qualidade/custo/latência)",
    "ok": true,
    "evidence": "{'quality': 'sim-gemini-a', 'cheapest': 'sim-gemini-a', 'fastest': 'sim-gpt-a', 'balanced': 'sim-gemini-a'}",
-   "s": 0.017
+   "s": 0.013
   },
   {
    "group": "cenário",
    "check": "F — workflow em etapas, persistência e retomada",
    "ok": true,
    "evidence": "pausa persistida após reabrir; aprovado → concluída",
-   "s": 0.013
+   "s": 0.012
   },
   {
    "group": "cenário",

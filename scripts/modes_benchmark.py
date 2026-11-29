@@ -34,6 +34,14 @@ MODELS = [
     ("pequeno-c", "p3", [0.62, 0.70, 0.55, 0.66, 0.58, 0.68], 0.0005, 0.7, 0.02),
     ("instavel-d", "p4", [0.80, 0.84, 0.82, 0.78, 0.80, 0.76], 0.003, 1.2, 0.20),
 ]
+# Mundo 2 — especialistas: cada modelo é o melhor em categorias diferentes (onde roteamento PODERIA ganhar).
+SPECIALISTS = [
+    ("grande-a", "p1", [0.90, 0.70, 0.88, 0.70, 0.72, 0.70], 0.020, 4.0, 0.02),
+    ("medio-b", "p2", [0.70, 0.90, 0.70, 0.88, 0.70, 0.72], 0.004, 1.8, 0.03),
+    ("pequeno-c", "p3", [0.60, 0.62, 0.60, 0.62, 0.86, 0.88], 0.0005, 0.7, 0.02),
+    ("instavel-d", "p4", [0.75, 0.75, 0.75, 0.75, 0.75, 0.75], 0.003, 1.2, 0.20),
+]
+WORLDS = {"generalista": (MODELS, 300), "especialistas": (SPECIALISTS, 3000)}
 HARD_FRAC, HARD_PENALTY = 0.30, 0.35
 
 
@@ -74,7 +82,7 @@ def strategies(best_fixed: str):
             final = bool(cons_ok)  # empate ou nenhum: o consolidador decide sozinho (pode errar)
         return final, sum(r[1] for r in rs) + cc, max(r[2] for r in rs) + cl, not oks and cons_ok is None
 
-    def make_auto(explore):
+    def make_auto(explore, strat="balanced", ucb=0.0):
       def auto(rng, ci, hard, jit, st):
           cands = []
           for name, prov, _a, cost, _l, _f in MODELS:
@@ -86,7 +94,7 @@ def strategies(best_fixed: str):
                   d["ratings"], d["rating_sum"] = s["r"], s["rs"]
               cands.append({"credential_id": 1, "credential": "c", "provider": prov, "model": name, "credential_status": "conectada",
                             "price": {"in_per_1m": cost * 1e6 / 2000, "out_per_1m": 0.0}, "stats": d, "prefs": {}})
-          pick = router.rank(cands, "balanced", prompt_chars=6000, max_tokens=0, explore_min_calls=explore)["ranking"][0]["model"]
+          pick = router.rank(cands, strat, prompt_chars=6000, max_tokens=0, explore_min_calls=explore, ucb=ucb)["ranking"][0]["model"]
           ok, c, lt = call(rng, by[pick], ci, hard, jit)
           s = st[pick][ci]
           s["calls"] += 1
@@ -99,7 +107,9 @@ def strategies(best_fixed: str):
 
     return {"individual (melhor modelo fixo)": individual, "paralelo (3 modelos, maioria)": parallel,
             "roteamento automático (equilibrada)": make_auto(0),
-            "roteamento automático + exploração (3 chamadas)": make_auto(3), "consolidação (3 + consolidador)": consolidate}
+            "roteamento automático + exploração (3 chamadas)": make_auto(3),
+            "roteamento por qualidade + UCB 0,2 (v0.9.1)": make_auto(0, "quality", 0.2),
+            "consolidação (3 + consolidador)": consolidate}
 
 
 def run_seed(seed: int, n: int, best_fixed: str) -> dict:
@@ -141,43 +151,56 @@ def main() -> int:
         if hasattr(st, "reconfigure"):
             st.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tasks", type=int, default=300)
+    ap.add_argument("--tasks", type=int, default=0, help="tarefas por semente (0 = padrão de cada mundo)")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "benchmarks", "results"))
     a = ap.parse_args()
+    global MODELS
     cal, ev = list(range(100, 120)), list(range(0, 20))
-    best = calibrate(cal, a.tasks)
-    runs = [run_seed(s, a.tasks, best) for s in ev]
-    names = list(runs[0])
-    agg = {}
-    for k in names:
-        col = lambda f, k=k: [r[k][f] for r in runs]  # noqa: E731
-        agg[k] = {f: (statistics.mean(col(f)), statistics.stdev(col(f))) for f in ("acc", "cost", "lat", "fail")}
-        agg[k]["per_cat"] = [statistics.mean(r[k]["per_cat"][i] for r in runs) for i in range(len(CATS))]
     L = ["# Benchmark dos modos de uso — SIMULADO", "",
          "> **Mundo sintético.** Nenhum provedor real foi chamado. Os números mostram o comportamento do método sob as",
          "> hipóteses declaradas em `scripts/modes_benchmark.py` — não são evidência de ganho com IAs reais.", "",
-         f"Reproduzir: `python scripts/modes_benchmark.py --tasks {a.tasks}` · calibração: sementes 100–119 "
-         f"(escolheu o melhor modelo fixo: **{best}**) · avaliação: sementes 0–19 · {a.tasks} tarefas por semente, "
-         f"6 categorias · {int(HARD_FRAC * 100)}% de tarefas difíceis para todos (erros correlacionados).", "",
-         "| modo | acurácia | custo/tarefa (US$) | latência/tarefa (s) | sem resposta |", "|---|---|---|---|---|"]
-    for k in names:
-        g = agg[k]
-        L.append(f"| {k} | {g['acc'][0]:.3f} ± {g['acc'][1]:.3f} | {g['cost'][0]:.5f} | {g['lat'][0]:.2f} | {g['fail'][0]:.3%} |")
-    L += ["", "Acurácia por categoria (média na avaliação):", "", "| modo | " + " | ".join(CATS) + " |", "|---|" + "---|" * len(CATS)]
-    for k in names:
-        L.append(f"| {k} | " + " | ".join(f"{v:.2f}" for v in agg[k]["per_cat"]) + " |")
-    L += ["", "Leitura honesta:",
-          "* Consolidação e paralelo custam ~3–4× mais por tarefa e somam latência; ganho de acurácia existe só quando os",
-          "  erros dos modelos não são todos os mesmos — com erros correlacionados o ganho encolhe.",
-          "* **Defeito encontrado:** sem exploração, o roteamento automático fica preso no primeiro modelo barato que",
-          "  respondeu (os demais nunca são observados). A opção `explore` (padrão desligada; custa chamadas extras)",
-          "  força observar cada modelo algumas vezes antes de confiar no ranking.",
-          "* O roteamento depende de observar chamadas e notas: começa sem informação e melhora com o uso.",
-          "* Falhas de provedor: paralelo/consolidação continuam respondendo quando um provedor cai; o modo individual não.",
-          "* Para resultados reais, repita o protocolo com suas chaves (docs/BENCHMARK_MODOS.md) e publique-os separados."]
+         f"Reproduzir: `python scripts/modes_benchmark.py` · calibração: sementes 100–119 · avaliação: sementes 0–19 · "
+         f"6 categorias · {int(HARD_FRAC * 100)}% de tarefas difíceis para todos (erros correlacionados) · o usuário avalia 30% das respostas.", ""]
+    out_json = {"simulated": True, "worlds": {}}
+    for wname, (models, default_n) in WORLDS.items():
+        MODELS = models
+        n = a.tasks or default_n
+        best = calibrate(cal, n)
+        runs = [run_seed(s, n, best) for s in ev]
+        names = list(runs[0])
+        agg = {}
+        for k in names:
+            col = lambda f, k=k, runs=runs: [r[k][f] for r in runs]  # noqa: E731
+            agg[k] = {f: (statistics.mean(col(f)), statistics.stdev(col(f))) for f in ("acc", "cost", "lat", "fail")}
+            agg[k]["per_cat"] = [statistics.mean(r[k]["per_cat"][i] for r in runs) for i in range(len(CATS))]
+        out_json["worlds"][wname] = {"tasks": n, "best_fixed_from_calibration": best, "aggregate": agg}
+        L += [f"## Mundo “{wname}” — {n} tarefas por semente; melhor modelo fixo (calibração): **{best}**", "",
+              "| modo | acurácia | custo/tarefa (US$) | latência/tarefa (s) | sem resposta |", "|---|---|---|---|---|"]
+        for k in names:
+            g = agg[k]
+            L.append(f"| {k} | {g['acc'][0]:.3f} ± {g['acc'][1]:.3f} | {g['cost'][0]:.5f} | {g['lat'][0]:.2f} | {g['fail'][0]:.3%} |")
+        L += ["", "| modo | " + " | ".join(CATS) + " |", "|---|" + "---|" * len(CATS)]
+        for k in names:
+            L.append(f"| {k} | " + " | ".join(f"{v:.2f}" for v in agg[k]["per_cat"]) + " |")
+        L.append("")
+    L += ["## Leitura honesta", "",
+          "* **Mundo generalista** (um modelo é o melhor em tudo): nenhum roteamento supera o melhor modelo fixo — no",
+          "  máximo empata, pagando a exploração. Ali o valor do MAESTRO é a consolidação (mais acurácia, 2,3× o custo)",
+          "  e a resistência a falhas, não o roteamento.",
+          "* **Por que o roteador ficava abaixo:** (1) na “equilibrada”, qualidade desconhecida contava igual para todos e",
+          "  o custo desempatava, então o modelo barato vencia para sempre e os outros nunca eram observados; (2) com",
+          "  exploração mínima, notas escassas (30% das respostas) e a normalização min-max transformavam diferenças",
+          "  ínfimas em 0 contra 1, e as escolhas ficavam quase aleatórias.",
+          "* **Mundo de especialistas** (o melhor modelo muda por categoria): o UCB passa o melhor modelo fixo, mas só",
+          "  com horizonte longo e notas por categoria — aqui cada categoria é aprendida separadamente.",
+          "* **Limitação do produto:** a plataforma acumula estatísticas **por modelo**, não por tipo de tarefa (exceto",
+          "  por especialidades atribuídas pelo usuário). Logo, o ganho do mundo de especialistas ainda **não** está",
+          "  disponível na plataforma. Classificação: PENDENTE.",
+          "* Paralelo por maioria simples não supera o melhor modelo: votar com modelos piores dilui o melhor.",
+          "* Para resultados reais, use `scripts/real_benchmark.py` (docs/BENCHMARK_MODOS.md) e publique-os separados."]
     os.makedirs(a.out, exist_ok=True)
     open(os.path.join(a.out, "MODES.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
-    json.dump({"simulated": True, "best_fixed_from_calibration": best, "tasks": a.tasks, "aggregate": agg},
+    json.dump(out_json,
               open(os.path.join(a.out, "modes.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print("\n".join(L))
     return 0
