@@ -36,14 +36,24 @@ Não há banco gerenciado nem servidor público: decisão consciente (custo zero
 | Integração | Estado | Evidência |
 |---|---|---|
 | Claude Code ↔ GitHub (branch, commit, testes, PR, merge, disparar workflows) | **comprovada** | PRs #12, #13 e o PR desta mudança; disparos registrados em §5 |
-| Actions ↔ issue (comentário automático do resultado) | ver §5 | |
+| Actions ↔ issue (comentário automático do resultado) | **comprovada** | issue #15, §5 |
 | Actions ↔ provedores reais | **preparada, não comprovada** | falta secret de chave de API |
 | ChatGPT ↔ repositório | **não comprovada daqui** | depende do conector GitHub na conta ChatGPT do proprietário; alternativa: colar links/texto |
 | ChatGPT ↔ API OpenAI dentro do MAESTRO | exige chave de API paga à parte (assinatura do ChatGPT não serve) | — |
 
 ## 5. Evidências de execução na nuvem
 
-(preenchido após a integração deste PR — ver o PR seguinte)
+2026-11-29, commit `e637e9c` (main após PR #14), disparos feitos pelo Claude Code, resultado comentado automaticamente
+na issue [#15](https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/issues/15):
+
+| Workflow | Entrada | Resultado | Execução |
+|---|---|---|---|
+| Nuvem — testes e demonstração | `rapido` | APROVADO — 71 passed, 5 skipped | https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/runs/46224002495 |
+| Nuvem — testes e demonstração | `demonstracao` | APROVADO — 10 atos (SIMULADO) | https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/runs/46224007120 |
+| Nuvem — provedores reais | `verificar-chaves` | APROVADO — 5 provedores "sem chave" (nenhum secret cadastrado) | https://github.com/cauamesquita86-prog/DOCUMENTO-MESTRE-ARQUITETURA-UNIVERSAL-DE-INTELIG-NCIA-ADAPTATIVA-/actions/runs/46224005114 |
+
+Comprovado: disparo remoto, execução na nuvem, relatório no Summary, comentário automático na issue.
+**Não** comprovado: chamada real a provedor (sem secrets) e Codespaces (exige a conta do proprietário).
 
 ## 6. Testes (última medição local, Linux)
 
