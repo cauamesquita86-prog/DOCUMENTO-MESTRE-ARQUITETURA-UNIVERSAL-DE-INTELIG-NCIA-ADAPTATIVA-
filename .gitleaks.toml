@@ -8,5 +8,8 @@ paths = ['''public/data/build\.json''']
 # (maestro/platform/simulator.py); "senha-forte-123" é senha de conta de teste descartável; "Segredo123Xyz" é o
 # valor fictício do teste de redação de chave ecoada (tests/test_platform_v07.py).
 # Exceção estreita: casa somente estes literais (o segredo detectado), não arquivos inteiros.
-regexes = ['''^sim-(key|bad|429|slow|drip)-[A-Za-z0-9-]{4,40}$''', '''^senha-forte-123$''', '''^Segredo123Xyz\.?$''']
+# "sk-test-0123456789abcdefghij": chave fictícia de tests/test_openai_wire_contract.py no commit d019fa5 (já
+# substituída pela chave "NAO-REAL" dos demais testes; fica aqui porque a varredura cobre o histórico inteiro).
+regexes = ['''^sim-(key|bad|429|slow|drip)-[A-Za-z0-9-]{4,40}$''', '''^senha-forte-123$''', '''^Segredo123Xyz\.?$''',
+           '''^sk-test-0123456789abcdefghij$''']
 

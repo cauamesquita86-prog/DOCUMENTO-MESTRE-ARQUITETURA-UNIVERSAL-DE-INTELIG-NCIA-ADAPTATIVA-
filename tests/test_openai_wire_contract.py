@@ -74,7 +74,7 @@ def test_simulator_rejects_both_limit_fields_like_the_api(sim):
 
 
 def test_default_model_has_price_and_is_not_refused():
-    cfg = core.Config(api_key="sk-test-0123456789abcdefghij")
+    cfg = core.Config(api_key="sk-test-NAO-REAL-0123456789abcdef")
     assert cfg.model == "gpt-6.1-terra"
     assert not core.check_config(cfg)
     assert core.PRICES[cfg.model] == (1.00, 5.00)
