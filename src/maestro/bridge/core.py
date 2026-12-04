@@ -1,0 +1,361 @@
+"""AI_EXTERNAL_BRIDGE — ponte verificável entre o MAESTRO e a API oficial da OpenAI.
+
+Reaproveita o cliente de ``maestro.platform.providers`` (nenhum segundo cliente HTTP). Cada execução gera um
+desafio aleatório único; a resposta só é aceita se resolver ESSE desafio. Quatro estados, em ordem:
+
+1. CONFIGURADO         — há chave, o endpoint é o oficial (https://api.openai.com/v1) e os limites são válidos;
+2. CONECTADO           — GET /models respondeu 200 pelo endpoint oficial (gratuito; só com --network);
+3. RESPOSTA AUTÊNTICA  — /chat/completions respondeu pelo endpoint oficial com id de resposta e x-request-id;
+4. ROUNDTRIP VALIDADO  — o texto devolvido resolve o desafio único desta execução.
+
+Execuções contra o simulador local recebem ``simulated=True`` e o rótulo SIMULADO: nunca valem como comunicação
+real, e os estados 2–4 nunca são atribuídos a elas como reais.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import time
+import urllib.parse
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from ..platform.providers import (
+    PROVIDERS,
+    AuthError,
+    Provider,
+    ProviderError,
+    ProviderTimeout,
+    RateLimited,
+)
+from ..redact import redact
+
+OFFICIAL_BASE = "https://api.openai.com/v1"
+OFFICIAL_HOST = "api.openai.com"
+DEFAULT_MODEL = "gpt-4o-mini"
+
+# Limites rígidos: nenhum argumento os ultrapassa.
+HARD_MAX_TOKENS = 64
+HARD_MAX_TIMEOUT = 30.0
+HARD_MAX_RETRIES = 2
+HARD_MAX_USD = 1.00
+COOLDOWN_S = 60.0
+
+# USD por 1 milhão de tokens (entrada, saída). Estimativa CONSERVADORA para o teto de custo; confira a página de
+# preços oficial antes de um teste real e use --price-in/--price-out se tiver mudado. Modelo fora da tabela exige preço.
+PRICES = {
+    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "gpt-4.1-nano": (0.10, 0.40),
+}
+
+STATES = ("CONFIGURADO", "CONECTADO", "RESPOSTA AUTÊNTICA", "ROUNDTRIP VALIDADO")
+_RESPONSE_ID = re.compile(r"chatcmpl-[A-Za-z0-9]{8,}")
+
+
+class BridgeError(Exception):
+    """Recusa ou falha da ponte; a mensagem já vem redigida."""
+
+
+@dataclass
+class Config:
+    api_key: str | None
+    model: str = DEFAULT_MODEL
+    base_url: str = OFFICIAL_BASE
+    max_tokens: int = 32
+    timeout: float = 20.0
+    retries: int = 0
+    max_usd: float | None = None
+    price_in: float | None = None
+    price_out: float | None = None
+    simulated: bool = False
+
+    @classmethod
+    def from_env(cls, **over) -> Config:
+        key = os.environ.get("MAESTRO_BRIDGE_OPENAI_KEY") or os.environ.get("OPENAI_API_KEY") or None
+        cfg = cls(api_key=key, model=os.environ.get("MAESTRO_BRIDGE_MODEL", DEFAULT_MODEL))
+        for k, v in over.items():
+            if v is not None:
+                setattr(cfg, k, v)
+        return cfg
+
+
+def home() -> Path:
+    return Path(os.environ.get("MAESTRO_BRIDGE_HOME") or Path.home() / ".maestro" / "bridge")
+
+
+def check_config(cfg: Config) -> list[str]:
+    """Problemas que impedem o estado CONFIGURADO (lista vazia = configurado)."""
+    errs = []
+    if not cfg.api_key:
+        errs.append("chave ausente: defina MAESTRO_BRIDGE_OPENAI_KEY (ou OPENAI_API_KEY) no ambiente; nunca no chat")
+    u = urllib.parse.urlsplit(cfg.base_url)
+    if not cfg.simulated:
+        if u.scheme != "https":
+            errs.append("TLS obrigatório: o endpoint precisa ser https")
+        if cfg.base_url.rstrip("/") != OFFICIAL_BASE:
+            errs.append(f"endpoint não oficial ({u.netloc or cfg.base_url}); só {OFFICIAL_BASE} conta como real")
+    elif u.hostname not in ("127.0.0.1", "localhost"):
+        errs.append("modo simulado só aceita o simulador local (127.0.0.1)")
+    if not 1 <= cfg.max_tokens <= HARD_MAX_TOKENS:
+        errs.append(f"max_tokens deve estar entre 1 e {HARD_MAX_TOKENS}")
+    if not 1 <= cfg.timeout <= HARD_MAX_TIMEOUT:
+        errs.append(f"timeout deve estar entre 1 e {HARD_MAX_TIMEOUT:.0f} s")
+    if not 0 <= cfg.retries <= HARD_MAX_RETRIES:
+        errs.append(f"retries deve estar entre 0 e {HARD_MAX_RETRIES}")
+    return errs
+
+
+def price(cfg: Config) -> tuple[float, float]:
+    if cfg.price_in is not None and cfg.price_out is not None:
+        return cfg.price_in, cfg.price_out
+    if cfg.model in PRICES:
+        return PRICES[cfg.model]
+    raise BridgeError(f"modelo {cfg.model!r} sem preço conhecido: informe --price-in e --price-out (USD por 1M tokens)")
+
+
+@dataclass
+class Challenge:
+    nonce: str
+    a: int
+    b: int
+
+    @classmethod
+    def new(cls) -> Challenge:
+        return cls(secrets.token_hex(8), 100 + secrets.randbelow(900), 100 + secrets.randbelow(900))
+
+    @property
+    def expected(self) -> str:
+        return f"BRIDGE-{self.nonce}-{self.a + self.b}"
+
+    def prompt(self) -> str:
+        return (f"BRIDGE-CHALLENGE nonce={self.nonce} a={self.a} b={self.b}\n"
+                f"Responda SOMENTE com o texto BRIDGE-{self.nonce}-S, trocando S pela soma de a e b. Nada mais.")
+
+    def check(self, text: str) -> bool:
+        return re.search(rf"(?<![0-9A-Za-z-]){re.escape(self.expected)}(?![0-9A-Za-z])", text or "") is not None
+
+
+SYSTEM = "Você é um verificador de conectividade. Siga a instrução literalmente."
+
+
+def cost_ceiling(cfg: Config, ch: Challenge) -> float:
+    """Pior caso em USD para TODAS as tentativas (entrada estimada com folga + saída no teto de max_tokens)."""
+    pin, pout = price(cfg)
+    tokens_in = (len(SYSTEM) + len(ch.prompt())) // 2 + 32  # ~2 caracteres/token: superestima de propósito
+    per_call = (tokens_in * pin + cfg.max_tokens * pout) / 1_000_000
+    return per_call * (1 + cfg.retries)
+
+
+@dataclass
+class RunResult:
+    kind: str
+    simulated: bool
+    model: str
+    endpoint_host: str
+    states: dict = field(default_factory=dict)
+    challenge_nonce: str | None = None
+    response_id: str | None = None
+    request_id: str | None = None
+    served_model: str | None = None
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    cost_ceiling_usd: float | None = None
+    cost_estimate_usd: float | None = None
+    attempts: int = 0
+    latency_s: float | None = None
+    reply_excerpt: str | None = None
+    error: str | None = None
+    started_at: str = ""
+    label: str = ""
+
+    def reached(self) -> str:
+        best = "NENHUM"
+        for s in STATES:
+            if self.states.get(s):
+                best = s
+        return best
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _host(cfg: Config) -> str:
+    return urllib.parse.urlsplit(cfg.base_url).netloc
+
+
+def _provider(cfg: Config) -> Provider:
+    return Provider(PROVIDERS["openai"], cfg.api_key or "", base_url=cfg.base_url)
+
+
+def _safe(msg: str, cfg: Config) -> str:
+    return redact(msg, (cfg.api_key,) if cfg.api_key else ())[:300]
+
+
+def _label(simulated: bool) -> str:
+    return "SIMULADO — não é comunicação real" if simulated else "REAL — endpoint oficial"
+
+
+def status(cfg: Config) -> RunResult:
+    """Sem rede. Diz apenas se está CONFIGURADO."""
+    r = RunResult("status", cfg.simulated, cfg.model, _host(cfg), started_at=_now(), label=_label(cfg.simulated))
+    errs = check_config(cfg)
+    r.states["CONFIGURADO"] = not errs
+    r.error = "; ".join(errs) or None
+    return r
+
+
+def connect_test(cfg: Config, network: bool = False) -> RunResult:
+    """Sem --network: só configuração. Com --network: GET /models (gratuito, nenhum token gerado)."""
+    r = status(cfg)
+    r.kind = "connect-test"
+    if not r.states["CONFIGURADO"] or not network:
+        return r
+    t0 = time.monotonic()
+    r.attempts = 1
+    try:
+        models = _provider(cfg).list_models(timeout=cfg.timeout)
+        r.states["CONECTADO"] = True
+        r.reply_excerpt = f"{len(models)} modelos listados"
+    except ProviderError as exc:
+        r.error = f"{type(exc).__name__}: {_safe(str(exc), cfg)}"
+    r.latency_s = round(time.monotonic() - t0, 3)
+    return r
+
+
+_TRANSIENT = (RateLimited, ProviderTimeout)
+
+
+def _transient(exc: ProviderError) -> bool:
+    return isinstance(exc, _TRANSIENT) or 500 <= (getattr(exc, "status", None) or 0) < 600
+
+
+class _Lock:
+    """Impede duas execuções simultâneas e repetições acidentais em sequência (cooldown)."""
+
+    def __init__(self, cooldown: float):
+        self.dir = home()
+        self.path = self.dir / "roundtrip.lock"
+        self.last = self.dir / "last_paid_roundtrip"
+        self.cooldown = cooldown
+        self.fd = None
+
+    def __enter__(self):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            raise BridgeError(f"outra execução em andamento (trava em {self.path}); se não houver, apague o arquivo") from None
+        if self.cooldown > 0 and self.last.exists():
+            try:
+                ago = time.time() - float(self.last.read_text().strip() or 0)
+            except ValueError:
+                ago = self.cooldown
+            if ago < self.cooldown:
+                self.__exit__()
+                raise BridgeError(f"proteção contra duplicidade: último roundtrip pago há {ago:.0f} s "
+                                  f"(mínimo {self.cooldown:.0f} s)")
+        return self
+
+    def mark_paid(self):
+        self.last.write_text(str(time.time()))
+
+    def __exit__(self, *a):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+            self.path.unlink(missing_ok=True)
+
+
+def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) -> RunResult:
+    """Uma chamada /chat/completions com desafio único. Real só com --confirm-paid e --max-usd."""
+    r = status(cfg)
+    r.kind = "roundtrip-test"
+    if not r.states["CONFIGURADO"]:
+        return r
+    ch = Challenge.new()
+    r.challenge_nonce = ch.nonce
+    if not cfg.simulated:
+        if cfg.max_usd is None:
+            raise BridgeError("limite monetário obrigatório: informe --max-usd")
+        if not 0 < cfg.max_usd <= HARD_MAX_USD:
+            raise BridgeError(f"--max-usd deve estar entre 0 e {HARD_MAX_USD:.2f}")
+        ceiling = cost_ceiling(cfg, ch)
+        r.cost_ceiling_usd = round(ceiling, 6)
+        if ceiling > cfg.max_usd:
+            raise BridgeError(f"custo máximo estimado US$ {ceiling:.6f} excede --max-usd {cfg.max_usd}")
+        if not confirm_paid:
+            raise BridgeError("chamada paga não confirmada: repita com --confirm-paid (nada foi enviado)")
+    with _Lock(0 if cfg.simulated else COOLDOWN_S) as lock:
+        prov = _provider(cfg)
+        reply = None
+        for attempt in range(1 + cfg.retries):
+            r.attempts = attempt + 1
+            try:
+                reply = prov.chat(cfg.model, SYSTEM, ch.prompt(), max_tokens=cfg.max_tokens, timeout=cfg.timeout,
+                                  temperature=0)
+                break
+            except AuthError as exc:
+                r.error = f"AuthError: {_safe(str(exc), cfg)}"
+                break
+            except ProviderError as exc:
+                r.error = f"{type(exc).__name__}: {_safe(str(exc), cfg)}"
+                if not _transient(exc) or attempt == cfg.retries:
+                    break
+                sleep(min(8.0, 1.5 * 2 ** attempt))
+        if not cfg.simulated and r.attempts:
+            lock.mark_paid()  # mesmo com erro: a requisição pode ter sido cobrada
+    if reply is None:
+        return r
+    r.error = None
+    r.response_id, r.request_id, r.served_model = reply.response_id, reply.request_id, reply.model
+    r.tokens_in, r.tokens_out, r.latency_s = reply.tokens_in, reply.tokens_out, round(reply.latency, 3)
+    r.reply_excerpt = _safe(reply.text, cfg)[:120]
+    r.states["CONECTADO"] = True
+    authentic = (bool(reply.response_id and _RESPONSE_ID.fullmatch(reply.response_id)) and bool(reply.request_id)
+                 and isinstance(reply.model, str) and reply.model.startswith(cfg.model))
+    if not cfg.simulated:
+        authentic = authentic and _host(cfg) == OFFICIAL_HOST
+    r.states["RESPOSTA AUTÊNTICA"] = authentic
+    r.states["ROUNDTRIP VALIDADO"] = authentic and ch.check(reply.text)
+    if authentic and not r.states["ROUNDTRIP VALIDADO"]:
+        r.error = "a resposta não resolve o desafio desta execução"
+    elif not authentic:
+        r.error = "resposta sem identificadores esperados (response_id/x-request-id/modelo)"
+    if r.tokens_in is not None and r.tokens_out is not None:
+        try:
+            pin, pout = price(cfg)
+            r.cost_estimate_usd = round((r.tokens_in * pin + r.tokens_out * pout) / 1_000_000, 8)
+        except BridgeError:
+            pass
+    return r
+
+
+def save(r: RunResult) -> Path:
+    d = home() / "runs"
+    d.mkdir(parents=True, exist_ok=True)
+    name = f"{r.started_at.replace(':', '')}-{r.kind}-{'sim' if r.simulated else 'real'}-{secrets.token_hex(3)}.json"
+    p = d / name
+    p.write_text(json.dumps(asdict(r) | {"reached": r.reached()}, ensure_ascii=False, indent=2))
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
+    return p
+
+
+def load_runs(limit: int = 20) -> list[dict]:
+    d = home() / "runs"
+    if not d.is_dir():
+        return []
+    out = []
+    for p in sorted(d.glob("*.json"))[-limit:]:
+        try:
+            out.append(json.loads(p.read_text()) | {"file": p.name})
+        except (OSError, ValueError):
+            continue
+    return out
