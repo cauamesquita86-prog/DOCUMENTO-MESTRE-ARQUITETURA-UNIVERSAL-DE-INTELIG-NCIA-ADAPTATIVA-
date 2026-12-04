@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
 import statistics
 import time
@@ -181,7 +182,7 @@ def run_battery(cfg: core.Config, stability: int = 3, confirm_paid: bool = False
         e2 = Step("E", "etapa 2: o valor produzido volta como contexto")
         m = re.search(r"BRIDGE-[0-9a-f]{16}-(\d{1,6})", t1 or "")
         if m:
-            ch2 = core.Challenge(core.Challenge.new().nonce, int(m.group(1)), 100 + int.from_bytes(os.urandom(2)) % 900)
+            ch2 = core.Challenge(core.Challenge.new().nonce, int(m.group(1)), 100 + secrets.randbelow(900))
             _ask(b, cfg, prov, e2, ch2, sleep)
         else:
             e2.ok, e2.detail = False, "etapa 1 não devolveu valor utilizável"
