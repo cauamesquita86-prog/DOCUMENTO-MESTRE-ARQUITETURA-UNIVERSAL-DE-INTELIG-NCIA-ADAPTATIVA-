@@ -125,13 +125,23 @@ class Reply:
     request_id: str | None = None   # cabeçalho x-request-id da resposta HTTP, quando presente
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Não segue redirecionamentos: o urllib repassaria o cabeçalho de credencial a outro host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # vira HTTPError 3xx, tratado abaixo como falha do provedor
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _open(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str):
     """Abre a requisição e traduz erros HTTP/rede; devolve a resposta aberta (quem chama fecha)."""
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"content-type": "application/json", "user-agent": "maestro-platform", **headers})
     try:
-        return urllib.request.urlopen(req, timeout=timeout)
+        return _OPENER.open(req, timeout=timeout)
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
