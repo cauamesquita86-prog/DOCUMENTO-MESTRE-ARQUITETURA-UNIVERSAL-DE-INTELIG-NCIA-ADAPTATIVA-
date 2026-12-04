@@ -29,7 +29,7 @@ MUTATIONS = [
  ("src/maestro/bridge/core.py", "    if not cfg.simulated and MODEL_STATUS.get(cfg.model) == \"shut down\":", "    if False:", "recusa de modelo desligado"),
  ("src/maestro/bridge/core.py", "    \"gpt-4.1-mini\": (0.40, 1.60),", "    \"gpt-4.1-mini\": (0.15, 0.60),", "preço por modelo"),
  ("src/maestro/netsafe.py", "        return None  # vira HTTPError", "        return super().redirect_request(req, fp, code, msg, headers, newurl)  #", "recusa de redirecionamento"),
- ("src/maestro/platform/providers.py", "_clean_id(r.get(\"id\")), rid)", "None, rid)", "preservação do response_id"),
+ ("src/maestro/platform/providers.py", "ch.get(\"finish_reason\"), _clean_id(r.get(\"id\")), rid)", "ch.get(\"finish_reason\"), None, rid)", "preservação do response_id"),
 ]
 dead = 0
 for f, a, b, name in MUTATIONS:

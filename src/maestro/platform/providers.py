@@ -125,7 +125,7 @@ class Reply:
     latency: float
     raw_finish: str | None = None
     response_id: str | None = None  # id da resposta no provedor (ex.: "chatcmpl-..."), quando o provedor o envia
-    request_id: str | None = None   # cabeçalho x-request-id da resposta HTTP, quando presente
+    request_id: str | None = None   # cabeçalho x-request-id (ou request-id, Anthropic) da resposta HTTP, quando presente
 
 
 
@@ -169,7 +169,7 @@ def _request_meta(method: str, url: str, headers: dict[str, str], body: dict | N
     """Como ``_request``, mas devolve também o cabeçalho ``x-request-id`` (rastreabilidade no provedor)."""
     resp = _open(method, url, headers, body, timeout, secret)
     try:
-        rid = _clean_id(resp.headers.get("x-request-id")) if getattr(resp, "headers", None) is not None else None
+        rid = _clean_id(resp.headers.get("x-request-id") or resp.headers.get("request-id")) if getattr(resp, "headers", None) is not None else None
         raw = resp.read(MAX_RESPONSE_BYTES + 1)
     except TimeoutError:
         raise ProviderTimeout(f"sem resposta em {timeout:.0f}s") from None
@@ -359,12 +359,12 @@ class Provider:
                     "messages": [{"role": "user", "content": prompt}]}
             if temperature is not None:
                 body["temperature"] = temperature
-            r = _request("POST", f"{self.base}/v1/messages", self._h(), body, timeout, self.key)
+            r, rid = _request_meta("POST", f"{self.base}/v1/messages", self._h(), body, timeout, self.key)
             try:
                 text = "".join(b.get("text", "") for b in r["content"] if b.get("type") == "text")
                 u = r.get("usage") or {}
                 return Reply(text, u.get("input_tokens"), u.get("output_tokens"), r.get("model", model),
-                             time.monotonic() - t0, r.get("stop_reason"))
+                             time.monotonic() - t0, r.get("stop_reason"), _clean_id(r.get("id")), rid)
             except (KeyError, TypeError, AttributeError):
                 raise ProviderError("formato inesperado em messages") from None
         body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -379,8 +379,8 @@ class Provider:
             u = r.get("usageMetadata") or {}
             if not text and not cand:
                 raise ProviderError("resposta vazia (possível bloqueio de segurança do provedor)")
-            return Reply(text, u.get("promptTokenCount"), u.get("candidatesTokenCount"), model,
-                         time.monotonic() - t0, cand.get("finishReason"))
+            return Reply(text, u.get("promptTokenCount"), u.get("candidatesTokenCount"), r.get("modelVersion") or model,
+                         time.monotonic() - t0, cand.get("finishReason"), _clean_id(r.get("responseId")))
         except (KeyError, TypeError, AttributeError, IndexError):
             raise ProviderError("formato inesperado em generateContent") from None
 

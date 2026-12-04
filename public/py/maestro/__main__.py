@@ -209,6 +209,9 @@ def main(argv=None) -> int:
     ab = sub.add_parser("ai-bridge", help="ponte verificável com a API oficial da OpenAI (sem chamada paga por padrão)")
     from .bridge.cli import add_arguments as bridge_args
     bridge_args(ab)
+    ma = sub.add_parser("multi-ai", help="MULTI_AI_BRIDGE: conecta, testa e compara várias IAs pelas APIs oficiais")
+    from .bridge.multi_cli import add_arguments as multi_args
+    multi_args(ma)
     b = sub.add_parser("bench", help="benchmark (argumentos de maestro-bench)", add_help=False)
     b.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
@@ -216,6 +219,9 @@ def main(argv=None) -> int:
         if not 1 <= a.tasks <= 10000:
             ap.error("--tasks deve estar entre 1 e 10000")
         return demo(a.tasks, a.seed)
+    if a.cmd == "multi-ai":
+        from .bridge.multi_cli import run as multi_run
+        return multi_run(a)
     if a.cmd == "ai-bridge":
         from .bridge.cli import run as bridge_run
         return bridge_run(a)

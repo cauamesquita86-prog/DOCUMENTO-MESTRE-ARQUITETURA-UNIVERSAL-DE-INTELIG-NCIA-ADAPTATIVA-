@@ -151,13 +151,17 @@ class _H(BaseHTTPRequestHandler):
             return self._stream(fam, body)
         if fam == "anthropic":
             text = _answer(body["model"], body.get("system", ""), body["messages"][-1]["content"])
-            self._reply(200, {"content": [{"type": "text", "text": text}], "model": body["model"], "stop_reason": "end_turn",
-                              "usage": {"input_tokens": len(json.dumps(body)) // 4, "output_tokens": len(text) // 4}})
+            sid = uuid.uuid4().hex
+            self._reply(200, {"id": f"msg_sim{sid[:20]}", "type": "message", "content": [{"type": "text", "text": text}],
+                              "model": body["model"], "stop_reason": "end_turn",
+                              "usage": {"input_tokens": len(json.dumps(body)) // 4, "output_tokens": len(text) // 4}},
+                        {"request-id": f"req_sim{sid[20:]}"})
         elif fam == "gemini":
             model = self.path.split("/models/")[1].split(":")[0]
             prompt = body["contents"][-1]["parts"][0]["text"]
             text = _answer(model, "", prompt)
             self._reply(200, {"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}],
+                              "modelVersion": model, "responseId": f"sim{uuid.uuid4().hex[:20]}",
                               "usageMetadata": {"promptTokenCount": len(prompt) // 4, "candidatesTokenCount": len(text) // 4}})
         else:
             msgs = body["messages"]
