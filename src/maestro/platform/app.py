@@ -33,6 +33,8 @@ EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 STATIC = {"/": ("platform.html", "text/html; charset=utf-8"),
           "/static/platform.js": ("platform.js", "text/javascript; charset=utf-8"),
           "/static/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
+          "/demo": ("demo.html", "text/html; charset=utf-8"),
+          "/static/demo.js": ("demo.js", "text/javascript; charset=utf-8"),
           "/static/app.css": ("app.css", "text/css; charset=utf-8")}
 COOKIE = "maestro_auth"
 
@@ -113,6 +115,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _user(self) -> int | None:
         return self.server.platform.store.session_user(self._token())
 
+    def _trial_blocked(self, p, uid: int, method: str, path: str) -> bool:
+        """Conta de demonstração: só rotas permitidas, dentro do tempo e do teto de operações."""
+        g = p.trials.gate(uid, method, path)
+        if g is None:
+            return False
+        self._json(*g)
+        return True
+
     def _limited(self, bucket: str) -> bool:
         if not self.server.limiter.allow(_client_hash(self.client_address[0]), bucket):
             self._json(429, {"ok": False, "error": "muitas requisições; aguarde um minuto"})
@@ -186,7 +196,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         uid = self._user()
         if uid is None:
             return self._json(401, {"ok": False, "error": "faça login"})
+        if self._trial_blocked(p, uid, "GET", path):
+            return
         try:
+            if path == "/api/trial/demo":
+                return self._json(200, {"ok": True, "demo": p.trials.demo(uid)})
+            if path == "/api/trials":
+                return self._json(200, {"ok": True, "trials": p.trials.list(uid)})
             if path == "/api/me":
                 return self._json(200, {"ok": True, "user": p.store.user(uid)})
             if path == "/api/credentials":
@@ -264,7 +280,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if not path.startswith("/api/"):
             return self._json(404, {"ok": False, "error": "não encontrado"})
-        bucket = "auth" if path.startswith("/api/auth/") else ("run" if path == "/api/run" else "api")
+        bucket = "auth" if path.startswith("/api/auth/") or path == "/api/trial/redeem" else ("run" if path == "/api/run" else "api")
         body = self._body()
         if body is None or self._limited(bucket):
             return
@@ -294,9 +310,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if tok:
                     p.store.end_session(tok)
                 return self._json(200, {"ok": True}, [self._cookie("", 0)])
+            if path == "/api/trial/redeem":  # convite de demonstração → conta descartável (sem login)
+                uid, secs = p.trials.redeem(body.get("token"))
+                return self._json(200, {"ok": True, "demo": p.trials.demo(uid)},
+                                  [self._cookie(p.store.new_session(uid), int(secs) + 3600)])
             uid = self._user()
             if uid is None:
                 return self._json(401, {"ok": False, "error": "faça login"})
+            if self._trial_blocked(p, uid, "POST", path):
+                return
+            if path == "/api/trials":
+                return self._json(200, {"ok": True, **p.trials.create(uid, body.get("organization"), body.get("minutes"),
+                                                                      body.get("max_ops"), body.get("package"))})
+            m = re.fullmatch(r"/api/trials/(\d{1,12})/revoke", path)
+            if m:
+                return self._json(200, {"ok": True, "trial": p.trials.revoke(uid, m.group(1))})
             if path == "/api/credentials":
                 base, label, sim = None, body.get("label"), bool(body.get("use_simulator"))
                 if sim:

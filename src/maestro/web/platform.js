@@ -64,7 +64,7 @@ for (const id of ["login", "register"]) {
 }
 $("#logout").addEventListener("click", async () => { await api("/api/auth/logout", {}); show(null); });
 
-async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure(), loadMave(), loadMaveDash(), loadAutonomy()]); kpis(); }
+async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure(), loadMave(), loadMaveDash(), loadAutonomy(), loadTrials()]); kpis(); }
 
 async function loadOps() {
   const d = await api("/api/ops"); if (!d.ok) return;
@@ -617,3 +617,25 @@ $("#actask").addEventListener("submit", async (ev) => { ev.preventDefault(); con
   if (d.ok) acTask(d.task.id); loadAutonomy(); });
 $("#acresume").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
   const d = await api("/api/autonomy/resume", { password: f.password }); msg(ev.target.querySelector(".msg"), d, "Operação retomada."); ev.target.password.value = ""; loadAutonomy(); });
+
+
+// -- Demonstrações gratuitas -----------------------------------------------------------------------------------------
+const TR_EXAMPLE = { title: "Título da demonstração", summary: "O que a organização vai experimentar.",
+  items: [{ kind: "problema", status: "declaração", text: "Problema relatado", source: "quem relatou e quando" },
+    { kind: "funcionalidade", status: "simulado", text: "O que a demonstração mostra" },
+    { kind: "benefício", status: "estimado", text: "Benefício esperado (a medir)" }],
+  offer: { text: "O que a versão completa inclui", expansions: ["integração", "relatórios"], contact: "" } };
+async function loadTrials() {
+  const f = $("#trform"); if (!f.package.value) f.package.value = JSON.stringify(TR_EXAMPLE, null, 2);
+  const d = await api("/api/trials"); if (!d.ok) return;
+  $("#trlist").replaceChildren(table(d.trials, [["id", "#"], ["organization", "organização"], ["title", "título"], ["status", "estado"],
+    ["minutes", "minutos"], [(t) => `${t.ops_used}/${t.max_ops}`, "operações"],
+    [(t) => t.ends ? new Date(t.ends * 1000).toLocaleString() : "", "termina"],
+    [(t) => ["convite", "ativa"].includes(t.status) ? btn("Revogar", async () => { await api(`/api/trials/${t.id}/revoke`, {}); loadTrials(); }) : "", "ações"]]));
+}
+$("#trform").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target); let pkg;
+  try { pkg = JSON.parse(f.package); } catch { msg(ev.target.querySelector(".msg"), { ok: false, error: "JSON inválido" }); return; }
+  const d = await api("/api/trials", { organization: f.organization, minutes: Number(f.minutes), max_ops: Number(f.max_ops), package: pkg });
+  msg(ev.target.querySelector(".msg"), d, "Demonstração criada.");
+  $("#trinvite").textContent = d.ok ? `Link de convite (uso único, mostrado só agora): ${location.origin}/demo#${d.invite}` : "";
+  loadTrials(); });

@@ -75,6 +75,8 @@ class Maestro(Platform):
         # execuções de workflow que estavam em andamento quando o processo parou: marcadas para retomada explícita
         self.store.x("UPDATE wf_runs SET status='interrompida' WHERE status='executando'")
         from .macs import Macs
+        from .trials import Trials
+        self.trials = Trials(self)  # demonstrações gratuitas com tempo limitado
         self.macs = Macs(self)  # controle de autonomia: perfis, permissões, aprovações, kill switch, tarefas
 
     def _macs_guard(self, user_id: int) -> None:
@@ -751,6 +753,7 @@ class Maestro(Platform):
                 "workflows": self.workflows(user_id), "usage": self.usage(user_id),
                 "autonomy": {"profile": self.macs.profile(user_id), "tasks": self.macs.tasks(user_id),
                              "approvals": self.macs.approvals(user_id), "history": self.macs.history(user_id, 500)},
+                "trials": self.trials.list(user_id),
                 "exported": time.time()}
 
     def delete_account(self, user_id: int, password: str) -> None:

@@ -78,9 +78,23 @@ CREATE TABLE IF NOT EXISTS macs_tasks (id INTEGER PRIMARY KEY, user_id INTEGER N
     plan_approval TEXT, report TEXT);
 CREATE TABLE IF NOT EXISTS macs_audit (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL,
     created REAL NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, organization TEXT NOT NULL,
+    minutes INTEGER NOT NULL, max_ops INTEGER NOT NULL, package TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, invite_expires REAL NOT NULL, redeemed REAL, ends REAL,
+    ops_used INTEGER NOT NULL DEFAULT 0, demo_user INTEGER);
+CREATE INDEX IF NOT EXISTS trials_owner ON trials(owner_id);
+CREATE INDEX IF NOT EXISTS trials_demo ON trials(demo_user);
 """
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 MIGRATIONS = {
+    # v6 -> v7: demonstrações gratuitas com tempo limitado (trials)
+    7: [t.strip() for t in """CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, organization TEXT NOT NULL,
+    minutes INTEGER NOT NULL, max_ops INTEGER NOT NULL, package TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, invite_expires REAL NOT NULL, redeemed REAL, ends REAL,
+    ops_used INTEGER NOT NULL DEFAULT 0, demo_user INTEGER);
+CREATE INDEX IF NOT EXISTS trials_owner ON trials(owner_id);
+CREATE INDEX IF NOT EXISTS trials_demo ON trials(demo_user);
+""".split(";") if t.strip()],
     # v5 -> v6: MACS (controle de autonomia): perfis, kill switch, aprovações, propostas, tarefas, auditoria encadeada
     6: [t.strip() for t in """CREATE TABLE IF NOT EXISTS macs_profiles (user_id INTEGER PRIMARY KEY, profile TEXT NOT NULL, updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS macs_state (user_id INTEGER PRIMARY KEY, halted INTEGER NOT NULL DEFAULT 0, reason TEXT, since REAL);
@@ -235,6 +249,14 @@ class Store:
                       "mave_secrets", "mave_runs", "mave_knowledge", "macs_profiles", "macs_state", "macs_approvals",
                       "macs_proposals", "macs_tasks", "macs_audit"):
                 self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
+            for r in self._db.execute("SELECT demo_user FROM trials WHERE owner_id=? AND demo_user IS NOT NULL",
+                                      (user_id,)).fetchall():
+                self._db.execute("DELETE FROM sessions WHERE user_id=?", (r[0],))
+                self._db.execute("DELETE FROM projects WHERE user_id=?", (r[0],))
+                self._db.execute("DELETE FROM memories WHERE user_id=?", (r[0],))
+                self._db.execute("DELETE FROM users WHERE id=?", (r[0],))
+            self._db.execute("DELETE FROM trials WHERE owner_id=?", (user_id,))
+            self._db.execute("UPDATE trials SET demo_user=NULL WHERE demo_user=?", (user_id,))
             self._db.execute("DELETE FROM users WHERE id=?", (user_id,))
 
     def session_user(self, tok: str | None) -> int | None:

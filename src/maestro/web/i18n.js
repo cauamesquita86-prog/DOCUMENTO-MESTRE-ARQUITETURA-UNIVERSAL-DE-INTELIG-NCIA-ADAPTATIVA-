@@ -16,6 +16,11 @@
   const LANGS = { "pt-BR": "Português (Brasil)", en: "English" };
 
   const EN = {
+    // -- Demonstrações gratuitas -------------------------------------------------------------------------------
+    "Demonstrações": "Demos", "Demonstrações gratuitas": "Free demos", "Organização": "Organization",
+    "Duração (minutos)": "Duration (minutes)", "Teto de operações": "Operation cap", "Pacote da demonstração (JSON)": "Demo package (JSON)",
+    "Criar demonstração": "Create demo",
+    "Prepare uma demonstração para uma organização e envie o convite. O relógio começa quando o convite é usado. A conta de demonstração é isolada, não usa chaves nem faz chamadas pagas e é apagada ao fim. Benefícios só podem ser estimados, simulados ou medidos (com fonte).": "Prepare a demo for an organization and send the invitation. The clock starts when the invitation is used. The demo account is isolated, uses no keys, makes no paid calls and is deleted at the end. Benefits can only be estimated, simulated or measured (with a source).",
     // -- Centro de Autonomia (MACS) -------------------------------------------------------------------------------
     "Aprovações pendentes": "Pending approvals", "Autonomia": "Autonomy", "Centro de Autonomia": "Autonomy Center",
     "Comando": "Command", "Diga o que o MAESTRO pode ou não pode fazer": "Tell MAESTRO what it may or may not do",

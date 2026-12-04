@@ -15,7 +15,7 @@
     <nav aria-label="Seções" id="nav" hidden>
       <a href="#painel">Painel</a><a href="#conexoes">Conexões</a><a href="#modelos">Modelos</a>
       <a href="#orquestrador">Orquestrador</a><a href="#equipes">Equipes</a><a href="#planos">Planos</a><a href="#workflows">Workflows</a><a href="#memoria">Memória</a><a href="#consumo">Consumo</a>
-      <a href="#historico">Histórico</a><a href="#validacao">Validação</a><a href="#autonomia">Autonomia</a><a href="#operacao">Operação</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
+      <a href="#historico">Histórico</a><a href="#validacao">Validação</a><a href="#autonomia">Autonomia</a><a href="#demonstracoes">Demonstrações</a><a href="#operacao">Operação</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
     </nav>
     <span id="who" class="muted"></span>
     <button id="logout" type="button" class="ghost" hidden>Sair</button>
@@ -261,6 +261,19 @@
         <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
         <button type="submit">Retomar</button><p class="msg" aria-live="polite"></p></form>
       <h3>Histórico de autonomia</h3><p id="acintegrity" class="muted"></p><div id="achistory" class="scroll"></div>
+    </section>
+    <section id="demonstracoes"><h2>Demonstrações gratuitas</h2>
+      <p class="muted">Prepare uma demonstração para uma organização e envie o convite. O relógio começa quando o convite é usado. A conta de demonstração é isolada, não usa chaves nem faz chamadas pagas e é apagada ao fim. Benefícios só podem ser estimados, simulados ou medidos (com fonte).</p>
+      <form id="trform">
+        <label>Organização <input name="organization" maxlength="200" required></label>
+        <label>Duração (minutos) <input name="minutes" type="number" min="5" max="120" value="30" required></label>
+        <label>Teto de operações <input name="max_ops" type="number" min="1" max="500" value="60" required></label>
+        <label>Pacote da demonstração (JSON) <textarea name="package" rows="8" required></textarea></label>
+        <button>Criar demonstração</button>
+        <p class="msg" role="status"></p>
+      </form>
+      <p id="trinvite" class="msg" role="status"></p>
+      <div id="trlist"></div>
     </section>
 
     <section id="operacao"><h2>Operação</h2>
