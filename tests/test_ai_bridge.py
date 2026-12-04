@@ -311,3 +311,88 @@ def test_live_roundtrip_official_openai(monkeypatch):
     r = core.roundtrip_test(cfg, confirm_paid=True)
     core.save(r)
     assert not r.simulated and r.endpoint_host == core.OFFICIAL_HOST and r.reached() == "ROUNDTRIP VALIDADO", r.error
+
+
+# ---------- regressões da auditoria do PR #26 ----------
+
+@pytest.mark.regression
+@pytest.mark.security
+@pytest.mark.parametrize("bad", ["sk-a\nb", "sk a", "x" * 501])
+def test_malformed_key_is_not_configured(no_network, monkeypatch, capsys, bad):
+    """Antes: chave malformada passava CONFIGURADO e o roundtrip quebrava com traceback."""
+    assert not core.status(core.Config(api_key=bad)).states["CONFIGURADO"]
+    monkeypatch.setenv("MAESTRO_BRIDGE_OPENAI_KEY", bad)
+    assert main(["ai-bridge", "roundtrip-test", "--max-usd", "0.01", "--confirm-paid", "--no-save"]) == 1
+    assert "malformada" in capsys.readouterr().out
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("served,ok", [("gpt-4o-mini", True), ("gpt-4o-mini-2024-07-18", True),
+                                       ("gpt-4o-mini-extra-x", True), ("gpt-4o-minimax", False), ("gpt-4o", False)])
+def test_served_model_must_match_family(monkeypatch, served, ok):
+    """Antes: startswith puro aceitava 'gpt-4o-minimax' para 'gpt-4o-mini'."""
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"], model=served)
+    assert core.roundtrip_test(cfg, confirm_paid=True).states["RESPOSTA AUTÊNTICA"] is ok
+
+
+@pytest.mark.regression
+@pytest.mark.security
+def test_cooldown_holds_even_if_call_aborts(monkeypatch):
+    """Antes: uma exceção não prevista no meio da chamada pulava o registro do cooldown (possível cobrança repetida)."""
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+
+    def abort(*a, **k):
+        raise RuntimeError("abortado no meio da chamada")
+    fake.chat = abort
+    with pytest.raises(RuntimeError, match="abortado"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    assert not (core.home() / "roundtrip.lock").exists()
+    with pytest.raises(core.BridgeError, match="duplicidade"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+
+
+@pytest.mark.regression
+@pytest.mark.security
+@pytest.mark.parametrize("code", [301, 302, 307, 308])
+def test_provider_never_follows_redirect_with_credential(code):
+    """Antes: urllib seguia o redirecionamento e repassava 'Authorization: Bearer <chave>' ao outro host."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen = []
+
+    class Other(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen.append(self.headers.get("authorization"))
+            self.send_response(200); self.end_headers(); self.wfile.write(b'{"data": []}')
+        do_POST = do_GET
+
+    other = HTTPServer(("127.0.0.1", 0), Other)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+
+    class Redir(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(code); self.send_header("location", f"http://localhost:{other.server_address[1]}/v1/models")
+            self.send_header("content-length", "0"); self.end_headers()
+        do_POST = do_GET
+
+    red = HTTPServer(("127.0.0.1", 0), Redir)
+    threading.Thread(target=red.serve_forever, daemon=True).start()
+    try:
+        p = providers.Provider(providers.PROVIDERS["openai"], KEY, base_url=f"http://127.0.0.1:{red.server_address[1]}/v1")
+        with pytest.raises(providers.ProviderError, match=f"HTTP {code}") as ei:
+            p.list_models(timeout=5)
+        assert KEY not in str(ei.value)
+        with pytest.raises(providers.ProviderError, match=f"HTTP {code}"):
+            p.chat("gpt-4o-mini", "s", "p", max_tokens=4, timeout=5)
+        assert seen == []
+    finally:
+        for s in (red, other):
+            s.shutdown(); s.server_close()

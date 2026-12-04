@@ -92,6 +92,8 @@ def check_config(cfg: Config) -> list[str]:
     errs = []
     if not cfg.api_key:
         errs.append("chave ausente: defina MAESTRO_BRIDGE_OPENAI_KEY (ou OPENAI_API_KEY) no ambiente; nunca no chat")
+    elif len(cfg.api_key) > 500 or any(c.isspace() or ord(c) < 32 for c in cfg.api_key):
+        errs.append("chave malformada (espaço, quebra de linha ou tamanho > 500); corrija a variável de ambiente")
     u = urllib.parse.urlsplit(cfg.base_url)
     if not cfg.simulated:
         if u.scheme != "https":
@@ -291,6 +293,8 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
         if not confirm_paid:
             raise BridgeError("chamada paga não confirmada: repita com --confirm-paid (nada foi enviado)")
     with _Lock(0 if cfg.simulated else COOLDOWN_S) as lock:
+        if not cfg.simulated:
+            lock.mark_paid()  # ANTES de enviar: qualquer saída (erro, exceção, interrupção) conta para o cooldown
         prov = _provider(cfg)
         reply = None
         for attempt in range(1 + cfg.retries):
@@ -307,8 +311,6 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
                 if not _transient(exc) or attempt == cfg.retries:
                     break
                 sleep(min(8.0, 1.5 * 2 ** attempt))
-        if not cfg.simulated and r.attempts:
-            lock.mark_paid()  # mesmo com erro: a requisição pode ter sido cobrada
     if reply is None:
         return r
     r.error = None
@@ -317,7 +319,7 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
     r.reply_excerpt = _safe(reply.text, cfg)[:120]
     r.states["CONECTADO"] = True
     authentic = (bool(reply.response_id and _RESPONSE_ID.fullmatch(reply.response_id)) and bool(reply.request_id)
-                 and isinstance(reply.model, str) and reply.model.startswith(cfg.model))
+                 and isinstance(reply.model, str) and (reply.model == cfg.model or reply.model.startswith(cfg.model + "-")))
     if not cfg.simulated:
         authentic = authentic and _host(cfg) == OFFICIAL_HOST
     r.states["RESPOSTA AUTÊNTICA"] = authentic
