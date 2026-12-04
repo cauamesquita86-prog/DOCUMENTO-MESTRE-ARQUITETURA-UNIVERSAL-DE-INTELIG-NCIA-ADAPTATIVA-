@@ -1,5 +1,5 @@
 ---
-description: Valida a configuração do AI_EXTERNAL_BRIDGE; sem --network não acessa a rede.
+description: Valida o AI_EXTERNAL_BRIDGE; --network testa conexão (gratuito); --battery roda a bateria A–E (use --simulate; real exige teto e --confirm-paid).
 ---
 Execute exatamente `python -m maestro ai-bridge connect-test $ARGUMENTS` a partir da raiz do repositório (com `PYTHONPATH=src` se o pacote não estiver instalado) e relate a saída sem reinterpretar os estados.
 

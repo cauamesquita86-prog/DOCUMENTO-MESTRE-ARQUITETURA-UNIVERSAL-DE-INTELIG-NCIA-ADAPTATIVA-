@@ -45,10 +45,52 @@ python -m maestro ai-bridge roundtrip-test --simulate    # simulador local, SIMU
 python -m maestro ai-bridge roundtrip-test --max-usd 0.01 --price-in <USD/1M> --price-out <USD/1M> --confirm-paid
 #   ↑ REAL e PAGO — exige autorização; os preços vêm da página oficial, conferidos por você
 python -m maestro ai-bridge report                       # resume evidências (sem rede)
+python -m maestro ai-bridge reconnect                    # restabelece a conexão (GET /models, gratuito, até 5 tentativas)
+python -m maestro ai-bridge diagnostics [--network]      # diagnóstico completo; nunca mostra a chave
+python -m maestro ai-bridge connect-test --battery --simulate        # bateria A–E contra o simulador (SIMULADO)
+python -m maestro ai-bridge connect-test --battery --max-usd 0.01 --price-in <USD/1M> --price-out <USD/1M> --confirm-paid
+#   ↑ bateria A–E REAL e PAGA (7 chamadas com --stability 3) — exige autorização
 ```
 
 Todos os comandos aceitam `--json`. Os atalhos em `.claude/commands/ai-bridge-*.md` apenas chamam esses comandos e
 não repetem a lógica.
+
+## Bateria A–E (um único comando)
+
+`connect-test --battery` executa, em sequência e sem intervenção, a bateria abaixo. Ela grava a evidência em
+`~/.maestro/bridge/batteries/` e termina com **OPERACIONAL** só se os cinco testes passarem.
+
+| Teste | O que prova | Chamadas |
+|---|---|---|
+| A — Conectividade | `GET /models` 3 vezes: alcance, latência, interrupções. Se falhar, B–E ficam "não executado". | 0 tokens |
+| B — Comunicação | uma pergunta com desafio novo; resposta autêntica e íntegra | 1 |
+| C — Execução | a mesma resposta precisa trazer a soma correta (a IA processou, não ecoou) | (a mesma) |
+| D — Estabilidade | `--stability` interações seguidas; na metade a sessão é descartada e reaberta (reconexão) | 1–10 |
+| E — Integração | a resposta da IA externa vira entrada do desafio seguinte (transferência de contexto) | 2 |
+
+Uma etapa só passa com resposta autêntica (mesmos critérios de RESPOSTA AUTÊNTICA) que resolve o desafio daquela
+etapa. Enviar sem receber resposta válida nunca conta. A confiabilidade é a fração de etapas B–E aprovadas.
+
+No modo real o custo máximo da bateria inteira (todas as chamadas, com tentativas e folga) é calculado antes de
+qualquer envio. Ele precisa caber em `--max-usd`, e `--confirm-paid` é obrigatório. Uma única trava e um cooldown de
+60 s cobrem a bateria toda. A autocorreção se limita a repetir falhas transitórias (429, timeout, 5xx) e reabrir a
+sessão; nenhuma configuração é alterada.
+
+## Celular: por que a ponte usa a API e não o aplicativo
+
+Situação do aplicativo ChatGPT no Android segundo a documentação pública da OpenAI. Não foi possível inspecionar o aparelho daqui: nenhum celular está conectado a esta sessão.
+
+| Mecanismo | Situação |
+|---|---|
+| API oficial (`api.openai.com`) | **disponível** — é o canal da ponte |
+| SDK | desnecessário; o cliente HTTP existente fala a API |
+| API local / intents de conversa do app | **inexistentes** |
+| Deep links | só abrem o app; não enviam pergunta nem devolvem resposta |
+| ADB / serviço de acessibilidade | tecnicamente possível com depuração USB autorizada, mas automatizar a tela é frágil e contrário aos termos de uso do serviço. **Não implementado.** |
+
+A sessão do Claude roda na nuvem e não tem acesso ao celular. A alternativa viável e automatizável é a mesma IA
+pela API oficial: depois de configurar a chave uma vez, um único comando faz tudo. O histórico do app no celular e a
+API são contas separadas.
 
 ## Segurança financeira
 
