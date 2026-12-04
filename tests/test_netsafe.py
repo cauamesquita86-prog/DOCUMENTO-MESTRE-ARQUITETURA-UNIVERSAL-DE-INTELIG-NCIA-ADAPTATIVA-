@@ -1,6 +1,7 @@
 """Credenciais não seguem redirecionamentos (adapters, Azure) e rotas declaradas do MAVE não saem do host local."""
 import http.server
 import json
+import os
 import sys
 import threading
 
@@ -68,7 +69,7 @@ def redirector():
 ])
 def test_chat_backends_do_not_forward_key_on_redirect(make, redirector, monkeypatch):
     monkeypatch.setenv("NETSAFE_KEY", SECRET)
-    with pytest.raises(Exception):
+    with pytest.raises(adapters.BackendError):
         make(redirector).complete("s", "p", 8, 5)
     assert _Recorder.seen == []  # o destino do 3xx nunca recebeu a requisição (nem a chave)
 
@@ -76,7 +77,7 @@ def test_chat_backends_do_not_forward_key_on_redirect(make, redirector, monkeypa
 def test_azure_call_does_not_forward_token_on_redirect(redirector):
     pytest.importorskip("cryptography")
     from maestro.platform import azure
-    with pytest.raises(Exception):
+    with pytest.raises(azure.AzureError):
         azure._call("GET", redirector + "/x", token=SECRET, timeout=5)
     assert _Recorder.seen == []
 
@@ -86,7 +87,8 @@ def test_mave_declared_routes_cannot_escape_local_host(tmp_path, monkeypatch):
     import socket
 
     from maestro.platform import mave
-    from tests.test_mave2 import repo, res, run
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_mave2 import repo, res, run
     from maestro.platform.services import Maestro
     monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
     monkeypatch.setenv("MAESTRO_MAVE_LOCAL_ROOTS", str(tmp_path))

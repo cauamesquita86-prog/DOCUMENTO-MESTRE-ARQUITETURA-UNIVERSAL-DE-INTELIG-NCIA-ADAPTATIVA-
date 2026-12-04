@@ -38,12 +38,21 @@ Os 15 achados do detect-secrets ficam em `public/data/build.json` e são SHA-256
 7. Frontend: o site não lê nenhuma variável de ambiente e não tem etapa de build na Vercel. Um teste garante que `public/` não contém padrões de credencial.
 8. Adaptadores de LLM: a chave é lida da variável de ambiente só no momento da chamada e não aparece em `describe()`. Há teste.
 
+## Correções do ciclo de elevação técnica (2026-12-04)
+
+| ID | Gravidade | Componente | Defeito comprovado | Correção | Teste |
+|---|---|---|---|---|---|
+| E1 | Alta (P1) | `adapters.py` (OpenAI/Anthropic) e `platform/azure.py` | O `urllib` seguia redirecionamentos 302 e reenviava `Authorization`/`x-api-key` ao host de destino. Demonstrado em teste: o destino recebia a requisição. | Novo módulo `maestro/netsafe.py` (`OPENER` sem redirecionamento), usado por adaptadores, Azure e pelo cliente da plataforma (`providers.py`, que já tinha a proteção e agora a reaproveita). | `tests/test_netsafe.py` (falha sem a correção) |
+| E2 | Alta (P1) | MAVE, serviço declarado em `maestro-validate.json` | Uma rota como `@outro.host/x` fazia `origem + rota` apontar para outro host (SSRF a partir do repositório validado, que não é confiável). Redirecionamentos do serviço local também eram seguidos. | Só caminhos absolutos (`/…`, não `//…`) e o host final precisa ser o da origem local; 3xx não é seguido. Rotas recusadas aparecem na evidência. | `tests/test_netsafe.py::test_mave_declared_routes_cannot_escape_local_host` |
+| E3 | Média (P2) | `python -m maestro doctor` | As verificações de memória e isolamento usavam `assert`, que o Python remove com `-O`: o diagnóstico diria OK sem verificar. | `if` explícito com `RuntimeError`. | `tests/test_cli_observability.py::test_doctor_detects_broken_integrity_even_with_python_O` |
+| E4 | Baixa (P3) | estatísticas do benchmark, avaliação, tarefas, memória da plataforma | 13 `zip()` sem `strict`: listas de tamanhos diferentes seriam truncadas em silêncio (comparações pareadas incompletas). | `zip(..., strict=True)`: um desalinhamento vira erro, não um resultado enviesado. A suíte inteira passa, então nenhum uso dependia do truncamento. | suíte completa |
+
 ## Vulnerabilidades e riscos remanescentes
 
 | Item | Gravidade | Exploração | Situação |
 |---|---|---|---|
-| Timeout por thread não interrompe o especialista | Média | Um especialista malicioso ou travado consome CPU | Documentado; isolamento por subprocesso está PLANEJADO |
-| Especialistas rodam no mesmo processo | Média | Código de especialista não confiável tem acesso total | Documentado: registre apenas especialistas confiáveis |
+| Timeout por thread não interrompe um especialista **no mesmo processo** | Média | Um especialista malicioso ou travado consome CPU | Mitigável: `IsolatedSpecialist` (processo filho, timeout efetivo, limites de recursos no POSIX) está implementado e testado em `tests/test_isolation.py`; o uso é opcional, por especialista |
+| Especialistas comuns rodam no mesmo processo | Média | Código de especialista não confiável tem acesso total | Registre só especialistas confiáveis, ou rode-os com `IsolatedSpecialist` |
 | Dependência do CDN jsDelivr para o Pyodide | Baixa | Comprometimento do CDN afetaria o Laboratório. Os `.py` do Maestro são verificados por SHA-256, o runtime não | Alternativa documentada: hospedar o Pyodide junto ao site |
 | Redação por padrões não cobre formatos desconhecidos | Baixa | Uma chave com formato novo pode passar | Mitigação: redação literal dos valores das variáveis conhecidas |
 
