@@ -1,7 +1,7 @@
 {
  "version": "0.9.0",
- "source_commit": "d5ff6a66578effb2cf63efc2cde89b14bebffb97",
- "source_date": "2026-12-04T17:09:17+00:00",
+ "source_commit": "a306ad2d58c2257c2f0b6689a10804b73a2afb95",
+ "source_date": "2026-12-04T18:21:15+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",

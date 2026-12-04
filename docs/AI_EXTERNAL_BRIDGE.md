@@ -80,10 +80,29 @@ Se um processo morrer com a trava, ela é recuperada sozinha depois de 15 minuto
 cerca de 95 s, então uma trava mais recente bloqueia, e quem quiser liberá-la antes apaga o arquivo
 `roundtrip.lock` à mão.
 
-Preços: **um teste real exige `--price-in` e `--price-out`**, em USD por 1M tokens, conferidos na página oficial de
-preços. O código traz uma tabela de referência (`gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4.1-nano`) que **não foi
-verificada** contra a página oficial. Ela só aparece na mensagem de recusa como ordem de grandeza e nunca vale como
-garantia do teto de custo.
+### Preços oficiais (consultados em 2026-12-04)
+
+Fontes: `https://developers.openai.com/api/docs/pricing.md` (tabela Standard, USD por 1M tokens, contexto curto) e
+as páginas `https://developers.openai.com/api/docs/models/<modelo>.md`.
+
+| Modelo | Entrada | Entrada em cache | Saída | Situação oficial | Na ponte |
+|---|---|---|---|---|---|
+| `gpt-4o-mini` (padrão) | US$ 0,15 | US$ 0,075 | US$ 0,60 | Deprecated (ainda aceita `v1/chat/completions`) | aceito |
+| `gpt-4.1-mini` | US$ 0,40 | US$ 0,10 | US$ 1,60 | Deprecated | aceito |
+| `gpt-4.1-nano` | — | — | — | **Shut down** | recusado em modo real |
+
+Como os preços são usados:
+
+- **Um teste real continua exigindo `--price-in` e `--price-out`**, conferidos por quem autoriza no dia da execução.
+  Preços mudam, e a data acima não vale como garantia futura.
+- A tabela é um **piso**: um preço informado abaixo do oficial do modelo escolhido é recusado antes do envio, porque
+  subestimaria o teto. Isso também impede usar o preço de um modelo mais barato para um mais caro.
+- Um modelo fora da tabela não tem piso; o teto depende só dos preços informados.
+- O teto soma todas as tentativas (`1 + retries`), com entrada superestimada e saída em `max_tokens`. Com o padrão
+  (`max_tokens` 32, sem novas tentativas), o teto de um roundtrip em `gpt-4o-mini` é cerca de US$ 0,00004; com
+  `--retries 2`, cerca de US$ 0,00012.
+- O modelo padrão está marcado como Deprecated. Trocar o padrão por um modelo atual exige conferir se ele aceita
+  `max_tokens` e `temperature` em `/chat/completions`, e isso ficou fora deste PR.
 
 ## Segurança da comunicação
 
@@ -128,8 +147,8 @@ Os testes estão em `tests/test_ai_bridge.py`:
    `MAESTRO_BRIDGE_LIVE_PRICE_IN` e `MAESTRO_BRIDGE_LIVE_PRICE_OUT`. A CI não define nenhuma delas.
 
 Para conferir que os testes acusam a remoção de cada controle crítico, rode
-`python scripts/bridge_mutation_check.py`. São 15 defeitos introduzidos um de cada vez, entre eles a confirmação de
-pagamento, o teto, os preços, TLS, o host oficial, o desafio, o cooldown, a redação da chave e a recusa de
+`python scripts/bridge_mutation_check.py`. São 18 defeitos introduzidos um de cada vez, entre eles a confirmação de
+pagamento, o teto, os preços, TLS, o host oficial, o desafio, o cooldown, o piso de preço oficial, a recusa de modelo desligado, a redação da chave e a recusa de
 redirecionamento. Todos precisam ser detectados.
 
 ## Pendente para a validação real

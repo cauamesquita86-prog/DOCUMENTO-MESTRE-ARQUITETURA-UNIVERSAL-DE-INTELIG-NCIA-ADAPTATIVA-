@@ -49,13 +49,21 @@ COOLDOWN_S = 60.0
 STALE_LOCK_S = 900.0  # trava mais velha que isto é de processo morto (uma execução dura no máximo ~95 s)
 EVIDENCE_SCHEMA = 1
 
-# USD por 1 milhão de tokens (entrada, saída): REFERÊNCIA NÃO VERIFICADA contra a página oficial de preços.
-# Serve só para exibir uma ordem de grandeza; um teste REAL exige --price-in e --price-out informados por quem
-# conferiu a página oficial, porque um preço errado aqui tornaria o teto de custo uma falsa garantia.
+# Preços OFICIAIS em USD por 1 milhão de tokens (entrada, saída), tarifa Standard, contexto curto.
+# Fonte: https://developers.openai.com/api/docs/pricing.md e páginas de cada modelo
+# (https://developers.openai.com/api/docs/models/<modelo>.md), consultadas em PRICES_CHECKED_AT.
+# Preços mudam: um teste REAL continua exigindo --price-in/--price-out conferidos por quem autoriza, e a tabela
+# serve de PISO: preço informado abaixo do oficial é recusado, porque subestimaria o teto de custo.
+PRICES_CHECKED_AT = "2026-12-04"
 PRICES = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4.1-mini": (0.40, 1.60),
-    "gpt-4.1-nano": (0.10, 0.40),
+}
+# Situação na documentação oficial na mesma data. "shut down" = desligado: recusado em modo real.
+MODEL_STATUS = {
+    "gpt-4o-mini": "deprecated",
+    "gpt-4.1-mini": "deprecated",
+    "gpt-4.1-nano": "shut down",
 }
 
 STATES = ("CONFIGURADO", "CONECTADO", "RESPOSTA AUTÊNTICA", "ROUNDTRIP VALIDADO")
@@ -108,6 +116,8 @@ def check_config(cfg: Config) -> list[str]:
             errs.append(f"endpoint não oficial ({u.netloc or cfg.base_url}); só {OFFICIAL_BASE} conta como real")
     elif u.hostname not in ("127.0.0.1", "localhost"):
         errs.append("modo simulado só aceita o simulador local (127.0.0.1)")
+    if not cfg.simulated and MODEL_STATUS.get(cfg.model) == "shut down":
+        errs.append(f"modelo {cfg.model!r} está desligado (shut down) na documentação oficial; escolha outro")
     if not 1 <= cfg.max_tokens <= HARD_MAX_TOKENS:
         errs.append(f"max_tokens deve estar entre 1 e {HARD_MAX_TOKENS}")
     if not 1 <= cfg.timeout <= HARD_MAX_TIMEOUT:
@@ -307,9 +317,13 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
         if cfg.price_in is None or cfg.price_out is None:
             ref = PRICES.get(cfg.model)
             raise BridgeError("teste real exige --price-in e --price-out (USD por 1M tokens) conferidos na página oficial"
-                              + (f"; referência interna NÃO verificada para {cfg.model}: {ref[0]}/{ref[1]}" if ref else ""))
+                              + (f"; tabela oficial de {PRICES_CHECKED_AT} para {cfg.model}: {ref[0]}/{ref[1]}" if ref else ""))
         if not all(math.isfinite(v) and 0 < v <= 1000 for v in (cfg.price_in, cfg.price_out)):
             raise BridgeError("preço inválido: --price-in e --price-out devem estar entre 0 e 1000")
+        ref = PRICES.get(cfg.model)
+        if ref and (cfg.price_in < ref[0] or cfg.price_out < ref[1]):
+            raise BridgeError(f"preço informado abaixo do oficial de {PRICES_CHECKED_AT} para {cfg.model} "
+                              f"({ref[0]}/{ref[1]} USD por 1M): o teto de custo seria subestimado")
         ceiling = cost_ceiling(cfg, ch)
         r.cost_ceiling_usd = round(ceiling, 6)
         if ceiling > cfg.max_usd:

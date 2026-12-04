@@ -534,3 +534,41 @@ def test_evidence_name_collision_refuses_instead_of_overwriting(monkeypatch):
     with pytest.raises(FileExistsError):
         core.save(r)
     assert p.read_text() == before
+
+
+# --- Preços oficiais (consultados em core.PRICES_CHECKED_AT) -------------------------------------------------
+
+
+def test_official_price_table_maps_each_model_to_its_own_prices():
+    # Valores conferidos em https://developers.openai.com/api/docs/pricing.md em 2026-12-04 (Standard, entrada/saída).
+    assert core.PRICES_CHECKED_AT == "2026-12-04"
+    assert core.PRICES == {"gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60)}
+    assert core.PRICES[core.DEFAULT_MODEL] == (0.15, 0.60)
+    for m, (pin, pout) in core.PRICES.items():
+        assert 0 < pin < pout, m  # saída sempre mais cara que entrada nestes modelos: pega troca de colunas
+
+
+def test_shut_down_model_is_refused_in_real_mode_and_has_no_price():
+    assert core.MODEL_STATUS["gpt-4.1-nano"] == "shut down"
+    assert "gpt-4.1-nano" not in core.PRICES
+    errs = core.check_config(core.Config(api_key=KEY, model="gpt-4.1-nano"))
+    assert any("shut down" in e for e in errs)
+    assert not core.check_config(core.Config(api_key=KEY, model="gpt-4o-mini"))
+
+
+@pytest.mark.parametrize("pin,pout", [(0.10, 0.60), (0.15, 0.40), (0.40, 1.60 - 1e-9)])
+def test_price_below_official_floor_is_refused_before_sending(pin, pout, monkeypatch, tmp_path):
+    monkeypatch.setenv("MAESTRO_BRIDGE_HOME", str(tmp_path))
+    model = "gpt-4.1-mini" if pin == 0.40 else "gpt-4o-mini"
+    cfg = core.Config(api_key=KEY, model=model, max_usd=0.01, price_in=pin, price_out=pout)
+    with pytest.raises(core.BridgeError, match="abaixo do oficial"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    assert not (tmp_path / "roundtrip.lock").exists()
+
+
+def test_other_models_price_is_not_accepted_as_floor_for_a_cheaper_model(monkeypatch, tmp_path):
+    # gpt-4.1-mini custa mais; usar os preços de gpt-4o-mini nele é associação errada e deve ser recusado.
+    monkeypatch.setenv("MAESTRO_BRIDGE_HOME", str(tmp_path))
+    cfg = core.Config(api_key=KEY, model="gpt-4.1-mini", max_usd=0.01, price_in=0.15, price_out=0.60)
+    with pytest.raises(core.BridgeError, match="abaixo do oficial"):
+        core.roundtrip_test(cfg, confirm_paid=True)

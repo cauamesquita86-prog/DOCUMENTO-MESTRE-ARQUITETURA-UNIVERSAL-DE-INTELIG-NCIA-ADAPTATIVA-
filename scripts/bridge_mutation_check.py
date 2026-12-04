@@ -25,6 +25,9 @@ MUTATIONS = [
  ("src/maestro/bridge/core.py", "    return _printable(redact(msg, (cfg.api_key,) if cfg.api_key else ())[:300])", "    return _printable(msg[:300])", "redação da chave"),
  ("src/maestro/bridge/core.py", "c if c.isprintable() else \" \"", "c", "remoção de controle"),
  ("src/maestro/bridge/core.py", "    with open(p, \"x\", encoding=\"utf-8\")", "    with open(p, \"w\", encoding=\"utf-8\")", "evidência exclusiva"),
+ ("src/maestro/bridge/core.py", "        if ref and (cfg.price_in < ref[0] or cfg.price_out < ref[1]):", "        if False:", "piso de preço oficial"),
+ ("src/maestro/bridge/core.py", "    if not cfg.simulated and MODEL_STATUS.get(cfg.model) == \"shut down\":", "    if False:", "recusa de modelo desligado"),
+ ("src/maestro/bridge/core.py", "    \"gpt-4.1-mini\": (0.40, 1.60),", "    \"gpt-4.1-mini\": (0.15, 0.60),", "preço por modelo"),
  ("src/maestro/platform/providers.py", "        return None  # vira HTTPError", "        return super().redirect_request(req, fp, code, msg, headers, newurl)  #", "recusa de redirecionamento"),
  ("src/maestro/platform/providers.py", "_clean_id(r.get(\"id\")), rid)", "None, rid)", "preservação do response_id"),
 ]
