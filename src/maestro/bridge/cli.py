@@ -1,6 +1,6 @@
 """``python -m maestro ai-bridge status|connect-test|roundtrip-test|report``.
 
-Nenhum subcomando faz chamada paga por padrão. ``roundtrip-test`` real exige ``--max-usd`` E ``--confirm-paid``;
+Nenhum subcomando faz chamada paga por padrão. ``roundtrip-test`` real exige ``--max-usd``, ``--price-in``/``--price-out`` E ``--confirm-paid``;
 ``--simulate`` usa o simulador local (127.0.0.1) e rotula tudo como SIMULADO.
 """
 
@@ -34,8 +34,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     rt.add_argument("--confirm-paid", action="store_true", help="confirma que a chamada real pode ser cobrada")
     rt.add_argument("--max-tokens", type=int, help=f"tokens de saída (1–{core.HARD_MAX_TOKENS})")
     rt.add_argument("--retries", type=int, help=f"novas tentativas só em erro transitório (0–{core.HARD_MAX_RETRIES})")
-    rt.add_argument("--price-in", type=float, help="USD por 1M tokens de entrada (modelo fora da tabela)")
-    rt.add_argument("--price-out", type=float, help="USD por 1M tokens de saída (modelo fora da tabela)")
+    rt.add_argument("--price-in", type=float, help="USD por 1M tokens de entrada, conferido na página oficial (OBRIGATÓRIO em teste real)")
+    rt.add_argument("--price-out", type=float, help="USD por 1M tokens de saída, conferido na página oficial (OBRIGATÓRIO em teste real)")
     rp = sub.add_parser("report", help="resume as evidências gravadas (sem rede)")
     rp.add_argument("--limit", type=int, default=20)
     rp.add_argument("--json", action="store_true")

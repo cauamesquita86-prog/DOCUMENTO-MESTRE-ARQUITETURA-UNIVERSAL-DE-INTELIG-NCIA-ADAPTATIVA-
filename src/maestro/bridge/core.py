@@ -15,6 +15,7 @@ real, e os estados 2–4 nunca são atribuídos a elas como reais.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -25,12 +26,14 @@ from pathlib import Path
 
 from ..platform.providers import (
     PROVIDERS,
+    _clean_id,
     AuthError,
     Provider,
     ProviderError,
     ProviderTimeout,
     RateLimited,
 )
+from .. import __version__
 from ..redact import redact
 
 OFFICIAL_BASE = "https://api.openai.com/v1"
@@ -43,9 +46,12 @@ HARD_MAX_TIMEOUT = 30.0
 HARD_MAX_RETRIES = 2
 HARD_MAX_USD = 1.00
 COOLDOWN_S = 60.0
+STALE_LOCK_S = 900.0  # trava mais velha que isto é de processo morto (uma execução dura no máximo ~95 s)
+EVIDENCE_SCHEMA = 1
 
-# USD por 1 milhão de tokens (entrada, saída). Estimativa CONSERVADORA para o teto de custo; confira a página de
-# preços oficial antes de um teste real e use --price-in/--price-out se tiver mudado. Modelo fora da tabela exige preço.
+# USD por 1 milhão de tokens (entrada, saída): REFERÊNCIA NÃO VERIFICADA contra a página oficial de preços.
+# Serve só para exibir uma ordem de grandeza; um teste REAL exige --price-in e --price-out informados por quem
+# conferiu a página oficial, porque um preço errado aqui tornaria o teto de custo uma falsa garantia.
 PRICES = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4.1-mini": (0.40, 1.60),
@@ -194,8 +200,13 @@ def _provider(cfg: Config) -> Provider:
     return Provider(PROVIDERS["openai"], cfg.api_key or "", base_url=cfg.base_url)
 
 
+def _printable(s: str) -> str:
+    """Remove caracteres de controle (ESC, BEL, CR...): texto externo não comanda o terminal nem a evidência."""
+    return "".join(c if c.isprintable() else " " for c in s)
+
+
 def _safe(msg: str, cfg: Config) -> str:
-    return redact(msg, (cfg.api_key,) if cfg.api_key else ())[:300]
+    return _printable(redact(msg, (cfg.api_key,) if cfg.api_key else ())[:300])
 
 
 def _label(simulated: bool) -> str:
@@ -251,6 +262,13 @@ class _Lock:
         try:
             self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:
+            try:
+                stale = time.time() - self.path.stat().st_mtime > STALE_LOCK_S
+            except OSError:
+                stale = False
+            if stale:  # processo morto deixou a trava: recupera uma vez, com O_EXCL de novo (sem corrida)
+                self.path.unlink(missing_ok=True)
+                return self.__enter__()
             raise BridgeError(f"outra execução em andamento (trava em {self.path}); se não houver, apague o arquivo") from None
         if self.cooldown > 0 and self.last.exists():
             try:
@@ -286,6 +304,12 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
             raise BridgeError("limite monetário obrigatório: informe --max-usd")
         if not 0 < cfg.max_usd <= HARD_MAX_USD:
             raise BridgeError(f"--max-usd deve estar entre 0 e {HARD_MAX_USD:.2f}")
+        if cfg.price_in is None or cfg.price_out is None:
+            ref = PRICES.get(cfg.model)
+            raise BridgeError("teste real exige --price-in e --price-out (USD por 1M tokens) conferidos na página oficial"
+                              + (f"; referência interna NÃO verificada para {cfg.model}: {ref[0]}/{ref[1]}" if ref else ""))
+        if not all(math.isfinite(v) and 0 < v <= 1000 for v in (cfg.price_in, cfg.price_out)):
+            raise BridgeError("preço inválido: --price-in e --price-out devem estar entre 0 e 1000")
         ceiling = cost_ceiling(cfg, ch)
         r.cost_ceiling_usd = round(ceiling, 6)
         if ceiling > cfg.max_usd:
@@ -314,12 +338,14 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
     if reply is None:
         return r
     r.error = None
-    r.response_id, r.request_id, r.served_model = reply.response_id, reply.request_id, reply.model
+    r.response_id, r.request_id = reply.response_id, reply.request_id
+    served = _clean_id(reply.model)
+    r.served_model = served if served is not None else _printable(str(reply.model))[:80]
     r.tokens_in, r.tokens_out, r.latency_s = reply.tokens_in, reply.tokens_out, round(reply.latency, 3)
     r.reply_excerpt = _safe(reply.text, cfg)[:120]
     r.states["CONECTADO"] = True
     authentic = (bool(reply.response_id and _RESPONSE_ID.fullmatch(reply.response_id)) and bool(reply.request_id)
-                 and isinstance(reply.model, str) and (reply.model == cfg.model or reply.model.startswith(cfg.model + "-")))
+                 and served is not None and (served == cfg.model or served.startswith(cfg.model + "-")))
     if not cfg.simulated:
         authentic = authentic and _host(cfg) == OFFICIAL_HOST
     r.states["RESPOSTA AUTÊNTICA"] = authentic
@@ -340,9 +366,11 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
 def save(r: RunResult) -> Path:
     d = home() / "runs"
     d.mkdir(parents=True, exist_ok=True)
-    name = f"{r.started_at.replace(':', '')}-{r.kind}-{'sim' if r.simulated else 'real'}-{secrets.token_hex(3)}.json"
+    name = f"{r.started_at.replace(':', '')}-{r.kind}-{'sim' if r.simulated else 'real'}-{secrets.token_hex(8)}.json"
     p = d / name
-    p.write_text(json.dumps(asdict(r) | {"reached": r.reached()}, ensure_ascii=False, indent=2))
+    doc = {"schema": EVIDENCE_SCHEMA, "maestro_version": __version__} | asdict(r) | {"reached": r.reached()}
+    with open(p, "x", encoding="utf-8") as fh:  # "x": nunca sobrescreve uma evidência existente
+        fh.write(json.dumps(doc, ensure_ascii=False, indent=2))
     try:
         os.chmod(p, 0o600)
     except OSError:

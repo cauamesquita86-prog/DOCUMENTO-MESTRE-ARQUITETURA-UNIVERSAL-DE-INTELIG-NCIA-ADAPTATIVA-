@@ -111,6 +111,10 @@ def test_real_roundtrip_refusals_send_nothing(no_network):
     cfg.max_usd = 5
     with pytest.raises(core.BridgeError, match="entre 0 e"):
         core.roundtrip_test(cfg, confirm_paid=True)
+    cfg.max_usd = 0.01
+    with pytest.raises(core.BridgeError, match="--price-in"):  # preço da tabela interna não vale como garantia
+        core.roundtrip_test(cfg, confirm_paid=True)
+    cfg.price_in, cfg.price_out = 0.15, 0.60
     cfg.max_usd = 1e-9
     with pytest.raises(core.BridgeError, match="excede"):
         core.roundtrip_test(cfg, confirm_paid=True)
@@ -151,7 +155,7 @@ def _run_fake(monkeypatch, outcomes, **cfgkw):
         seen["ch"] = real_new()
         return seen["ch"]
     monkeypatch.setattr(core.Challenge, "new", staticmethod(new))
-    cfg = core.Config(api_key=KEY, max_usd=0.01, **cfgkw)
+    cfg = core.Config(api_key=KEY, max_usd=0.01, price_in=0.15, price_out=0.60, **cfgkw)
     return fake, cfg, seen
 
 
@@ -293,6 +297,8 @@ def test_cli_real_refusals(monkeypatch, capsys, no_network):
     assert main(["ai-bridge", "roundtrip-test"]) == 2
     assert "limite monetário" in capsys.readouterr().out
     assert main(["ai-bridge", "roundtrip-test", "--max-usd", "0.01"]) == 2
+    assert "--price-in" in capsys.readouterr().out
+    assert main(["ai-bridge", "roundtrip-test", "--max-usd", "0.01", "--price-in", "0.15", "--price-out", "0.6"]) == 2
     assert "--confirm-paid" in capsys.readouterr().out
     assert main(["ai-bridge", "connect-test", "--json"]) == 0
     out = capsys.readouterr().out
@@ -302,11 +308,15 @@ def test_cli_real_refusals(monkeypatch, capsys, no_network):
 # ---------- 3. real (PENDENTE: pulado por padrão) ----------
 
 @pytest.mark.skipif(os.environ.get("MAESTRO_BRIDGE_LIVE") != "1" or not os.environ.get("MAESTRO_BRIDGE_LIVE_KEY")
-                    or not os.environ.get("MAESTRO_BRIDGE_LIVE_MAX_USD"),
-                    reason="teste REAL e PAGO: exige MAESTRO_BRIDGE_LIVE=1, MAESTRO_BRIDGE_LIVE_KEY e MAESTRO_BRIDGE_LIVE_MAX_USD")
+                    or not os.environ.get("MAESTRO_BRIDGE_LIVE_MAX_USD") or not os.environ.get("MAESTRO_BRIDGE_LIVE_PRICE_IN")
+                    or not os.environ.get("MAESTRO_BRIDGE_LIVE_PRICE_OUT"),
+                    reason="teste REAL e PAGO: exige MAESTRO_BRIDGE_LIVE=1, MAESTRO_BRIDGE_LIVE_KEY, MAESTRO_BRIDGE_LIVE_MAX_USD "
+                           "e MAESTRO_BRIDGE_LIVE_PRICE_IN/OUT conferidos na página oficial")
 def test_live_roundtrip_official_openai(monkeypatch):
     monkeypatch.setenv("MAESTRO_BRIDGE_OPENAI_KEY", os.environ["MAESTRO_BRIDGE_LIVE_KEY"])
-    cfg = core.Config.from_env(max_usd=float(os.environ["MAESTRO_BRIDGE_LIVE_MAX_USD"]))
+    cfg = core.Config.from_env(max_usd=float(os.environ["MAESTRO_BRIDGE_LIVE_MAX_USD"]),
+                               price_in=float(os.environ["MAESTRO_BRIDGE_LIVE_PRICE_IN"]),
+                               price_out=float(os.environ["MAESTRO_BRIDGE_LIVE_PRICE_OUT"]))
     assert core.connect_test(cfg, network=True).states.get("CONECTADO")
     r = core.roundtrip_test(cfg, confirm_paid=True)
     core.save(r)
@@ -398,3 +408,129 @@ def test_provider_never_follows_redirect_with_credential(code):
     finally:
         for s in (red, other):
             s.shutdown(); s.server_close()
+
+
+# ---------- regressões da auditoria forense do PR #26 ----------
+
+@pytest.mark.regression
+@pytest.mark.security
+def test_external_text_cannot_inject_terminal_sequences(monkeypatch):
+    """Antes: ESC/OSC vindos da resposta externa chegavam ao terminal e à evidência."""
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"], text=seen["ch"].expected + "\x1b[2J\x1b]0;X\x07\r",
+                                                model="gpt-4o-mini-2024\x1b[31m")
+    cfg.price_in = cfg.price_out = 1.0
+    r = core.roundtrip_test(cfg, confirm_paid=True)
+    for v in (r.reply_excerpt, r.served_model or ""):
+        assert not any(ord(c) < 32 or ord(c) == 127 for c in v)
+    assert not r.states["RESPOSTA AUTÊNTICA"]  # modelo com caractere de controle não é aceito
+
+
+@pytest.mark.regression
+@pytest.mark.security
+def test_provider_error_detail_is_sanitized(monkeypatch):
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, _ = _run_fake(monkeypatch, [providers.ProviderError("HTTP 400 \x1b]8;;evil\x07 " + KEY)])
+    cfg.price_in = cfg.price_out = 1.0
+    r = core.roundtrip_test(cfg, confirm_paid=True)
+    assert KEY not in r.error and "\x1b" not in r.error and "\x07" not in r.error
+
+
+@pytest.mark.regression
+@pytest.mark.security
+def test_real_run_requires_explicitly_confirmed_prices(no_network):
+    """Antes: a tabela interna (não verificada) era usada como garantia do teto de custo."""
+    cfg = core.Config(api_key=KEY, max_usd=0.01)
+    with pytest.raises(core.BridgeError, match="--price-in"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    cfg.price_in, cfg.price_out = -1.0, 1.0
+    with pytest.raises(core.BridgeError, match="preço"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+
+
+@pytest.mark.regression
+def test_stale_lock_is_reclaimed_but_fresh_lock_blocks(monkeypatch):
+    """Antes: uma trava deixada por processo morto bloqueava para sempre."""
+    import time as _t
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"])
+    cfg.price_in = cfg.price_out = 1.0
+    core.home().mkdir(parents=True, exist_ok=True)
+    lk = core.home() / "roundtrip.lock"
+    lk.write_text("")
+    with pytest.raises(core.BridgeError, match="em andamento"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    old = _t.time() - core.STALE_LOCK_S - 5
+    os.utime(lk, (old, old))
+    assert core.roundtrip_test(cfg, confirm_paid=True).reached() == "ROUNDTRIP VALIDADO"
+    assert not lk.exists()
+
+
+@pytest.mark.regression
+def test_evidence_is_never_overwritten_and_identifies_code(monkeypatch):
+    r = core.status(core.Config(api_key=KEY))
+    paths = {core.save(r) for _ in range(30)}
+    assert len(paths) == 30
+    data = json.loads(next(iter(paths)).read_text())
+    assert data["schema"] == 1 and data["maestro_version"] and "reached" in data
+
+
+@pytest.mark.regression
+@pytest.mark.security
+@pytest.mark.parametrize("location", [None, "/v1/other", "http://127.0.0.1:{port}/v1/x"])
+def test_redirect_same_host_or_without_location_is_refused(location):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    hits = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.rfile.read(int(self.headers.get("content-length", 0) or 0))
+            if self.path.startswith("/v1/models"):
+                self.send_response(302)
+                if location:
+                    self.send_header("location", location.format(port=self.server.server_address[1]))
+                self.send_header("content-length", "0"); self.end_headers()
+            else:
+                hits.append(self.headers.get("authorization"))
+                self.send_response(200); self.end_headers(); self.wfile.write(b'{"data": []}')
+        do_POST = do_GET
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        p = providers.Provider(providers.PROVIDERS["openai"], KEY, base_url=f"http://127.0.0.1:{srv.server_address[1]}/v1")
+        with pytest.raises(providers.ProviderError, match="HTTP 302"):
+            p.list_models(timeout=5)
+        assert hits == []
+    finally:
+        srv.shutdown(); srv.server_close()
+
+
+@pytest.mark.regression
+@pytest.mark.security
+def test_authenticity_rechecks_official_host(monkeypatch):
+    """Defesa em profundidade: mesmo que a configuração deixasse passar outro host, não há RESPOSTA AUTÊNTICA real."""
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    monkeypatch.setattr(core, "check_config", lambda cfg: [])
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"])
+    cfg.base_url = "https://api.openai.com.evil.io/v1"
+    r = core.roundtrip_test(cfg, confirm_paid=True)
+    assert not r.states["RESPOSTA AUTÊNTICA"] and not r.states["ROUNDTRIP VALIDADO"]
+
+
+@pytest.mark.regression
+def test_evidence_name_collision_refuses_instead_of_overwriting(monkeypatch):
+    monkeypatch.setattr(core.secrets, "token_hex", lambda n: "0" * (2 * n))
+    r = core.status(core.Config(api_key=KEY))
+    p = core.save(r)
+    before = p.read_text()
+    with pytest.raises(FileExistsError):
+        core.save(r)
+    assert p.read_text() == before
