@@ -212,6 +212,9 @@ def main(argv=None) -> int:
     ma = sub.add_parser("multi-ai", help="MULTI_AI_BRIDGE: conecta, testa e compara várias IAs pelas APIs oficiais")
     from .bridge.multi_cli import add_arguments as multi_args
     multi_args(ma)
+    dv = sub.add_parser("discovery", help="motor de descoberta: arquivos locais .json/.csv (sem rede, sem custo)")
+    from .discovery.cli import add_arguments as disc_args
+    disc_args(dv)
     b = sub.add_parser("bench", help="benchmark (argumentos de maestro-bench)", add_help=False)
     b.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
@@ -219,6 +222,9 @@ def main(argv=None) -> int:
         if not 1 <= a.tasks <= 10000:
             ap.error("--tasks deve estar entre 1 e 10000")
         return demo(a.tasks, a.seed)
+    if a.cmd == "discovery":
+        from .discovery.cli import run as disc_run
+        return disc_run(a)
     if a.cmd == "multi-ai":
         from .bridge.multi_cli import run as multi_run
         return multi_run(a)

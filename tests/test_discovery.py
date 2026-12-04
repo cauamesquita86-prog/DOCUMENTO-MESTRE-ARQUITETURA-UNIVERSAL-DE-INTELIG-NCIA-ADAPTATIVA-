@@ -1,0 +1,134 @@
+"""Motor de descoberta: pipeline, rastreabilidade, separação fixture/local, idempotência e CLI (sem rede)."""
+from __future__ import annotations
+
+import json
+import socket
+from datetime import datetime, timezone
+
+import pytest
+
+from maestro.__main__ import main
+from maestro.discovery import (CSVFileSource, DiscoveryError, FixtureSource, JSONFileSource, Store, classify, org_key,
+                               run, source_from_path)
+
+NOW = datetime(2026, 12, 4, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    def deny(*a, **k):
+        raise AssertionError("o motor de descoberta não pode acessar a rede")
+    monkeypatch.setattr(socket, "create_connection", deny)
+    monkeypatch.setattr(socket.socket, "connect", deny)
+
+
+def test_org_key_normalizes_accents_case_and_company_suffix():
+    assert org_key("Padaria São João LTDA.") == org_key("padaria sao joao") == "padaria sao joao"
+    assert org_key("ACME S.A.") == org_key("Acme")
+
+
+def test_classify_is_deterministic_and_multilingual():
+    assert classify("Multa por LGPD e planilha manual") == ["processos", "conformidade"]
+    assert classify("legacy system outage") == ["tecnologia"]
+    assert classify("tudo bem por aqui") == []
+
+
+def test_pipeline_dedupes_across_sources_and_keeps_every_evidence(tmp_path):
+    j = tmp_path / "a.json"
+    j.write_text(json.dumps([{"organization": "Acme Ltda", "problem": "Retrabalho em planilha manual",
+                              "sector": "varejo", "observed_at": "2026-10-01"}]), encoding="utf-8")
+    c = tmp_path / "b.csv"
+    c.write_text("organization,problem,region\nACME,Atraso por planilha,SP\n", encoding="utf-8")
+    rep = run([JSONFileSource(j), CSVFileSource(c)], now=NOW)
+    assert rep.collected == 2 and rep.duplicates_merged == 1 and len(rep.findings) == 1
+    f = rep.findings[0]
+    assert {e.source for e in f.evidence} == {"json:a.json", "csv:b.csv"}
+    assert all(len(e.raw_hash) == 16 for e in f.evidence)
+    assert f.sector == "varejo" and f.region == "SP"  # a segunda fonte completa o que faltava
+    assert f.origin == "local" and not rep.simulated_only
+
+
+def test_incomplete_records_are_flagged_not_invented_and_unusable_ones_counted(tmp_path):
+    rep = run([FixtureSource([{"organization": "X", "problem": "custo alto"}, {"organization": "", "problem": "a"},
+                              {"problem": "sem empresa"}, {"organization": "Y", "problem": "x",
+                                                            "observed_at": "ontem"}])], now=NOW)
+    assert rep.discarded == 2
+    x = next(f for f in rep.findings if f.organization == "X")
+    assert "sem sector" in x.quality and x.sector is None
+    y = next(f for f in rep.findings if f.organization == "Y")
+    assert "data inválida" in y.quality and y.observed_at is None
+
+
+def test_stale_information_is_marked_and_ranked_lower():
+    rep = run([FixtureSource([
+        {"organization": "Antiga", "problem": "multa fiscal", "observed_at": "2020-01-01"},
+        {"organization": "Nova", "problem": "multa fiscal", "observed_at": "2026-11-01"}])], now=NOW)
+    old, new = (next(f for f in rep.findings if f.organization == n) for n in ("Antiga", "Nova"))
+    assert old.stale and not new.stale and old.relevance < new.relevance
+
+
+def test_fixture_data_is_always_labelled_simulated():
+    rep = run([FixtureSource([{"organization": "Demo", "problem": "fila no atendimento"}])], now=NOW)
+    assert rep.simulated_only
+    assert rep.findings[0].origin == "fixture" and "SIMULADO" in rep.findings[0].label
+
+
+def test_broken_source_does_not_hide_others_and_error_is_reported(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{nope", encoding="utf-8")
+    rep = run([JSONFileSource(bad), FixtureSource([{"organization": "Z", "problem": "custo"}])], now=NOW)
+    assert len(rep.findings) == 1 and rep.errors and "JSON inválido" in rep.errors[0]
+
+
+def test_unknown_origin_and_format_are_refused(tmp_path):
+    class Net:
+        name, origin = "http:x", "network"
+
+        def fetch(self):
+            raise AssertionError("não pode ser chamada")
+    rep = run([Net()], now=NOW)
+    assert rep.errors == ["http:x: origem não permitida"]
+    with pytest.raises(DiscoveryError):
+        source_from_path(tmp_path / "x.xlsx")
+
+
+def test_control_characters_are_stripped():
+    rep = run([FixtureSource([{"organization": "A\x1b[31mB", "problem": "custo\x00 alto"}])], now=NOW)
+    assert "\x1b" not in rep.findings[0].organization and "\x00" not in rep.findings[0].problem
+
+
+def test_store_is_idempotent_and_fixture_hidden_by_default(tmp_path):
+    db = tmp_path / "d.sqlite3"
+    rep = run([FixtureSource([{"organization": "F", "problem": "custo"}])], now=NOW)
+    st = Store(db)
+    st.save(rep)
+    st.save(rep)
+    assert st.runs() == 2
+    assert st.findings() == []  # só fixture: não aparece como descoberta real
+    rows = st.findings(include_fixture=True)
+    assert len(rows) == 1 and len(rows[0]["evidence"]) == 1 and rows[0]["origin"] == "fixture"
+    st.close()
+
+
+def test_local_confirmation_is_never_downgraded_to_fixture(tmp_path):
+    st = Store(tmp_path / "d.sqlite3")
+    st.save(run([FixtureSource([{"organization": "G", "problem": "custo"}]), ], now=NOW))
+    j = tmp_path / "g.json"
+    j.write_text(json.dumps([{"organization": "G", "problem": "custo"}]), encoding="utf-8")
+    st.save(run([JSONFileSource(j)], now=NOW))
+    st.save(run([FixtureSource([{"organization": "G", "problem": "custo"}])], now=NOW))
+    rows = st.findings()
+    assert len(rows) == 1 and rows[0]["origin"] == "local"
+    st.close()
+
+
+def test_cli_run_and_report(tmp_path, capsys):
+    j = tmp_path / "e.json"
+    j.write_text(json.dumps([{"organization": "Beta", "problem": "Sistema legado fora do ar"}]), encoding="utf-8")
+    db = str(tmp_path / "c.sqlite3")
+    assert main(["discovery", "run", str(j), "--db", db, "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["findings"][0]["categories"] == ["tecnologia"] and out["simulated_only"] is False
+    assert main(["discovery", "report", "--db", db]) == 0
+    assert "Beta" in capsys.readouterr().out
+    assert main(["discovery", "run", str(tmp_path / "x.txt"), "--db", db]) == 2

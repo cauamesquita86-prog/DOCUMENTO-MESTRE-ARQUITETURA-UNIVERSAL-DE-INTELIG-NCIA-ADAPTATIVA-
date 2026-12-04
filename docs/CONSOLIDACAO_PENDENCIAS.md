@@ -1,97 +1,81 @@
-# Consolidação de pendências — PR #26 (`claude/ai-external-bridge`)
+# Consolidação de pendências — registro permanente (PR #26, `claude/ai-external-bridge`)
 
-Data: 2026-12-04. HEAD verificado: `2ca61d5` (o "9715f75" citado no pedido é anterior; há 5 commits depois dele).
+Última revisão: 2026-12-04. Estados permitidos: **RESOLVIDA**, **PARCIAL**, **BLOQUEADA**, **NÃO INICIADA**.
+Nenhum item sai desta tabela sem evidência; itens encerrados permanecem com o estado e a evidência.
 
-Limitação: os prompts anteriores a esta sessão só estão disponíveis na forma do resumo da conversa e dos commits;
-nada aqui afirma exame de material que não esteja no repositório ou no histórico de commits.
+Limitação de rastreabilidade: os prompts anteriores a esta sessão só estão disponíveis como resumo da conversa e
+como commits/documentos do repositório; nada aqui afirma exame de material além disso.
 
-## 1. Projetos
+## 1. Matriz
 
-| Projeto | Commits | Classificação |
-|---|---|---|
-| MAESTRO núcleo + plataforma (PRs anteriores) | até `fd76889` | B |
-| AI_EXTERNAL_BRIDGE (OpenAI) | `0c604e8`…`9715f75`, `9b9b126`, `fe5edc1` | B — falta só a chamada real autorizada |
-| MACS (controle de autonomia) | `b25e035` | B — validado localmente; sem uso em produção |
-| MULTI_AI_BRIDGE | `62d395e` | D para as IAs reais (sem chaves); B para o código com simulador |
-| Demonstração gratuita (trials) | `2ca61d5` | B — CI desse commit ainda em execução |
-| Motor de descoberta / USIASE / inteligência organizacional | — | C — só planejado; aguarda decisão do proprietário |
-| Integração direta com o celular | — | inviável aqui (sem aparelho/adb; apps sem API local); substituída pelas APIs oficiais |
+| ID | Componente | Prior. | Estado anterior | Ação realizada | Evidência | Estado final | Dependência | Responsável |
+|---|---|---|---|---|---|---|---|---|
+| P-01 | Ponte OpenAI — chamada real | P1 | sem chamada real | ponte preparada (modelo, parâmetros, piso de preço, teto) | `tests/test_ai_bridge.py`, mutação 21/21 | BLOQUEADA | autorização explícita de gasto (não concedida) | Usuário |
+| P-02 | Ponte OpenAI — preços oficiais | P0 | tabela de 2026-12-04 | reconferida na fonte; `gpt-6.1-terra` acrescentado (1,00/5,00) | `test_official_price_table_maps_each_model_to_its_own_prices` | RESOLVIDA | — | Agente |
+| P-03 | CI macOS arm64, Python 3.13 | P2 | nunca executado | causa investigada: anotação do GitHub "not acquired by Runner … capacity constraints" | §3 | BLOQUEADA | capacidade de runners do GitHub | Serviço externo |
+| P-04 | CI macOS arm64, Python 3.10 / scripts / instalação | P2 | cancelado | — | `2ca61d5`: jobs 145375661465, 145375660963, 145375705907 `success` | RESOLVIDA | — | — |
+| P-05 | CI macOS Intel | P2 | — | — | `9715f75` e `2ca61d5`: 3.10 e 3.13 `success` | RESOLVIDA | — | — |
+| P-06 | Multi-IA — IAs reais | P1 | sem chaves | adaptadores e simulador já cobrem as 5 IAs; parâmetro de limite corrigido por fornecedor | `tests/test_multi_ai_bridge.py`, `tests/test_openai_wire_contract.py` | BLOQUEADA | chaves (formulário seguro) + autorização de gasto | Usuário |
+| P-07 | Motor de descoberta | P1 | só plano | implementado: fontes locais/fixture, normalização, classificação, dedup, relevância, evidência, desatualização, SQLite idempotente, CLI | `tests/test_discovery.py` (12), `docs/MOTOR_DESCOBERTA.md` | PARCIAL | fonte pública em rede exige escolha de fonte/licença e liberação de host | Usuário |
+| P-08 | Licença | P4 | nenhuma | — | — | BLOQUEADA | decisão | Usuário |
+| P-09 | Deploy | P4 | proibido | — | — | BLOQUEADA | decisão | Usuário |
+| P-10 | Ponte OpenAI — modelo padrão descontinuado | P1 | `gpt-4o-mini` "Deprecated" | padrão → `gpt-6.1-terra` (página oficial: Model ID `gpt-6.1-terra`, Chat Completions suportado) | `test_default_model_has_price_and_is_not_refused` | PARCIAL | uma chamada real confirma que o modelo responde com o limite de 32 | Usuário (autorização) |
+| P-11 | CI — execução dupla (push + pull_request) | P3 | dobra demanda arm64 | analisado; **não aplicado** (ver §4) | — | BLOQUEADA | decisão sobre troca cobertura × fila | Usuário |
+| P-12 | Ponte OpenAI — `max_tokens` obsoleto | P1 | enviava `max_tokens` | OpenAI recebe `max_completion_tokens`; DeepSeek/xAI/Azure mantêm `max_tokens`; simulador recusa os dois juntos | `tests/test_openai_wire_contract.py` (9), 3 mutações novas mortas | RESOLVIDA (simulado) | confirmação real em P-01 | Agente |
+| P-13 | Ponte OpenAI — modelo de raciocínio | P1 | não tratado | `reasoning_effort: "none"` e sem `temperature` em `gpt-6.1-terra` | `test_reasoning_model_turns_reasoning_off_and_omits_temperature` | PARCIAL | aceitação real de `reasoning_effort` em `/chat/completions` não comprovada | Usuário (autorização) |
+| P-14 | Trials — resgate parcialmente concluído | P0 | falha após marcar convite consumia o convite e podia deixar conta órfã | compensação: apaga a conta criada e devolve o convite ao estado `convite` | `tests/test_trials_redeem_atomic.py` (3; falham sem a correção) | RESOLVIDA | — | Agente |
+| P-15 | Trials — queda do processo no meio do resgate | P3 | — | identificado: a compensação cobre exceções, não morte do processo (SQLite em autocommit) | — | NÃO INICIADA | transação explícita na camada de store | Agente (próxima rodada) |
+| P-16 | MACS — reauditoria | P2 | 34 testes + mutação | não reauditado nesta rodada além da mutação global | `scripts/mutation_check.py` | PARCIAL | auditoria dedicada | Agente |
+| P-17 | Azure — modelos de raciocínio | P3 | `max_tokens` enviado | documentado; não alterado (sem conta para validar) | `docs/AZURE_INTEGRATION.md` | BLOQUEADA | credencial Azure | Usuário |
+| P-18 | Qualidade global | P2 | — | reexecutado | §2 | RESOLVIDA | — | Agente |
 
-Nenhum projeto recebe A: nenhum tem validação real em produção.
+Totais: 18 itens — 7 RESOLVIDA (incl. P-12 em simulação), 4 PARCIAL, 6 BLOQUEADA, 1 NÃO INICIADA.
 
-## 2. Matriz de pendências
+## 2. Verificações (local, Linux, Python 3.13, HEAD desta revisão)
 
-| ID | Prior. | Projeto | Estado comprovado | Falta | Critério de encerramento | Dono |
-|---|---|---|---|---|---|---|
-| P-01 | P1 | Bridge | Simulador A–E aprovado; mutação 18/18 | 1 chamada real | evidência com `chatcmpl-…` de api.openai.com | **Proprietário: autorização** |
-| P-02 | P2 | Bridge | Preços reconferidos hoje na fonte oficial (gpt-4o-mini 0,15/0,60; gpt-4.1-mini 0,40/1,60 USD por 1M, Standard) | — | tabela = fonte | **Resolvida** |
-| P-03 | P2 | CI | ver §7: em 2ca61d5 macOS arm64 passou em Testes 3.10, Scripts de partida e Instalação limpa; Testes 3.13 nunca obteve runner | execução de Testes (macos-latest, 3.13) | job `success` | Infraestrutura GitHub (capacidade arm64) |
-| P-04 | P2 | CI | 2ca61d5: todos os workflows concluídos; nenhuma falha de código | — | — | **Resolvida** |
-| P-10 | P2 | Bridge | gpt-4o-mini e gpt-4.1-mini "Deprecated"; substituto gpt-5-mini também "Deprecated"; a documentação recomenda GPT-6.1 Terra | migração após conferir parâmetros da API e uma chamada real | evidência real com o novo modelo | **Proprietário** (ver §8) |
-| P-11 | P3 | CI | `CI` roda duas vezes por commit (push em `claude/**` + pull_request), dobrando a demanda de runners arm64 | decidir se o push em `claude/**` sai | decisão registrada | **Proprietário** |
-| P-05 | P1 | Multi-AI | Só OpenAI tem segredo; Anthropic/Gemini/xAI/DeepSeek sem chave | chaves + autorização de gasto | evidência real por IA | **Proprietário** |
-| P-06 | P1 | Descoberta | Plano de 6 passos apresentado | aprovação + fonte de dados | decisão registrada | **Proprietário** |
-| P-07 | P3 | Licença | Nenhuma escolhida (regra: não escolher) | escolha | arquivo LICENSE | **Proprietário** |
-| P-08 | P3 | Deploy | Proibido por regra | — | — | **Proprietário** |
-| P-09 | P2 | Qualidade | Ver §3 | — | — | **Resolvida (reconfirmada)** |
+Ver o relatório do commit. Comandos: `ruff check .`, `python scripts/build_site.py --check`, `python -m pytest -q`,
+`python scripts/bridge_mutation_check.py`, `python scripts/mutation_check.py`. Dependências de execução: nenhuma
+(`dependencies = []`). Cobertura de linhas: não medida (ferramenta não incluída no projeto).
 
-Totais: 11 pendências; 3 resolvidas; 1 aguardando infraestrutura; 7 dependentes de decisão do proprietário.
+## 3. CI macOS em 2ca61d5 (resultado individual)
 
-## 3. Verificações reexecutadas nesta operação (2026-12-04, local, Linux, Python 3.13)
-
-- `pytest`: 1110 aprovados, 9 pulados, 0 falhas.
-- `ruff check .`: sem achados.
-- `scripts/build_site.py --check`: `public/` sincronizado.
-- `scripts/bridge_mutation_check.py`: 18/18 mutações mortas.
-- `scripts/mutation_check.py`: 34/34 mutações mortas.
-- Dependências de execução: nenhuma (`dependencies = []`, só biblioteca padrão) — superfície de cadeia de suprimentos nula.
-- Cobertura de linhas: não medida nesta operação (ferramenta não incluída no projeto); não declarada.
-
-## 4. Reconciliação
-
-- "Último commit 9715f75" foi substituído pelo HEAD real `2ca61d5`.
-- Autorização de chamada paga: nenhuma concedida de forma explícita até agora; a menção a "uma chamada, teto US$ 0,01"
-  **não** é tratada como autorização. Silêncio não é aprovação.
-- Prompts de "implementação" do motor de descoberta pediam auditoria + plano antes; o plano foi entregue e a execução
-  depende de aprovação — não há contradição, só bloqueio.
-
-## 5. Decisões que dependem do proprietário
-
-1. Autorizar a chamada real única (P-01): `python -m maestro ai-bridge roundtrip-test --max-usd 0.01 --price-in 0.15 --price-out 0.60 --confirm-paid` (gpt-4o-mini; custo estimado ≈ US$ 0,00004; teto rígido US$ 0,01).
-2. Fornecer chaves para outras IAs pelo formulário seguro do ambiente (nunca pelo chat) e autorizar gasto (P-05).
-3. Aprovar os passos 1–6 do motor de descoberta e indicar a fonte de dados (P-06).
-4. Licença e deploy (P-07, P-08).
-
-## 6. Riscos residuais
-
-- macOS arm64 (`macos-latest`) sem execução concluída: compatibilidade não comprovada.
-- Nenhuma IA real validada ponta a ponta: "RESPOSTA AUTÊNTICA" e "ROUNDTRIP VALIDADO" seguem não atingidos.
-- Modelos gpt-4o-mini e gpt-4.1-mini estão "Deprecated" na documentação oficial (sem data de desligamento publicada).
-
-## 7. CI macOS em 2ca61d5 (resultado individual)
-
-Workflows `CI` (push, run 47428621767), `CI` (pull_request, run 47428633708), `macOS Intel` (run 47428633698).
-
-| Job | push | pull_request |
+| Job | push (run 47428621767) | pull_request (run 47428633708) |
 |---|---|---|
 | Testes (macos-latest, Python 3.10) | aprovado | cancelado (sem runner) |
 | Testes (macos-latest, Python 3.13) | cancelado (sem runner) | cancelado (sem runner) |
 | Scripts de partida (macos-latest) | aprovado | cancelado (sem runner) |
 | Instalação limpa (macos-latest) | cancelado (sem runner) | aprovado |
-| Testes (macos-15-intel, Python 3.10) | — | aprovado |
-| Testes (macos-15-intel, Python 3.13) | — | aprovado |
+| Testes (macos-15-intel, 3.10 / 3.13) | — | aprovado / aprovado (run 47428633698) |
 
-Motivo dos cancelamentos, nas anotações do GitHub: "The job was not acquired by Runner of type hosted even after
-multiple attempts" / "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times".
-Nenhum job falhou por código. Compatibilidade arm64 comprovada para Python 3.10, scripts e instalação; **Python 3.13 em
-arm64 segue sem comprovação**.
+Nenhum job falhou por código. Python 3.13 em arm64 segue **sem comprovação**.
 
-## 8. Plano de migração de modelo (não executado)
+## 4. Execução dupla da CI (P-11) — análise, não aplicada
 
-Fonte oficial consultada em 2026-12-04: gpt-5-mini US$ 0,25 / 2,00 por 1M (Standard), "Deprecated", suporta
-`/v1/chat/completions`, é modelo de raciocínio; a página não informa `max_tokens`/`temperature`. gpt-4.1-nano: "Shut down"
-(já recusado pelo código). Passos propostos, sem interromper o padrão atual:
-1. Conferir na referência da API os parâmetros aceitos pelo modelo escolhido (o código envia `max_tokens`).
-2. Acrescentar o modelo a `PRICES`/`MODEL_STATUS` com teste de associação modelo/preço.
-3. Validar no simulador; depois uma chamada real autorizada.
-4. Só então trocar o padrão `gpt-4o-mini`. Enquanto isso, o bloqueio financeiro e o piso de preço continuam valendo.
+`ci.yml` roda em `push` (`main`, `claude/**`) e em `pull_request`; para um commit com PR, a matriz macOS arm64 roda
+duas vezes. Opções:
+
+1. Rodar macOS arm64 só em `pull_request` e em `push` para `main`. Corta metade da fila; **branches `claude/**` sem PR
+   perdem arm64** (mantêm Linux, Windows; macOS Intel só roda em PR).
+2. Consultar a API do GitHub dentro do workflow para pular o push quando houver PR aberto. Mantém cobertura; acrescenta
+   uma chamada de API e um passo a manter.
+3. Manter como está (situação atual).
+
+Como a instrução é preservar a CI em branches sem PR, nada foi alterado.
+
+## 5. Modernização da ponte OpenAI (fontes consultadas em 2026-12-04)
+
+- Referência `POST /v1/chat/completions`: "`max_tokens` … now deprecated in favor of `max_completion_tokens`, and is
+  not compatible with o-series models"; `max_completion_tokens` inclui tokens de raciocínio.
+- Página `gpt-6.1-terra`: Model ID `gpt-6.1-terra`; Chat Completions suportado; `reasoning.effort` aceita `none`…`max`;
+  US$ 1,00 entrada / 5,00 saída por 1M (Standard, contexto ≤272K). A página não traz linha de "Status".
+- `gpt-4o-mini`, `gpt-4.1-mini`, `gpt-5-mini`: "Deprecated". `gpt-4.1-nano`: "Shut down".
+- Teto de um roundtrip no padrão novo: ≈ US$ 0,0003 (antes ≈ US$ 0,00004 em `gpt-4o-mini`).
+- Nenhuma chamada paga foi feita. O comando real continua exigindo `--max-usd`, `--price-in/--price-out` ≥ piso oficial
+  e `--confirm-paid`.
+
+## 6. Decisões que dependem do usuário
+
+1. Autorizar (ou não) uma chamada real única — necessária para P-01, P-10, P-13.
+2. Escolher entre as opções de P-11.
+3. Chaves e gasto das outras IAs (P-06); credencial Azure (P-17).
+4. Fonte pública para o motor de descoberta (P-07); licença (P-08); deploy (P-09).
