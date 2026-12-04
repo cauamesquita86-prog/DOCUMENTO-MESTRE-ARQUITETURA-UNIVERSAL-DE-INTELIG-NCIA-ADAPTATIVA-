@@ -42,7 +42,8 @@ python -m maestro ai-bridge status                       # sem rede
 python -m maestro ai-bridge connect-test                 # sem rede (só configuração)
 python -m maestro ai-bridge connect-test --network       # GET /models — gratuito, nenhum token
 python -m maestro ai-bridge roundtrip-test --simulate    # simulador local, SIMULADO
-python -m maestro ai-bridge roundtrip-test --max-usd 0.01 --confirm-paid   # REAL e PAGO — exige autorização
+python -m maestro ai-bridge roundtrip-test --max-usd 0.01 --price-in <USD/1M> --price-out <USD/1M> --confirm-paid
+#   ↑ REAL e PAGO — exige autorização; os preços vêm da página oficial, conferidos por você
 python -m maestro ai-bridge report                       # resume evidências (sem rede)
 ```
 
@@ -57,6 +58,9 @@ saída no teto de `max_tokens` e todas as tentativas somadas. Se esse custo pass
 
 Há também uma confirmação explícita: sem `--confirm-paid`, nada sai.
 
+A ordem das recusas é esta, e todas acontecem antes de qualquer envio: configuração → `--max-usd` → preços →
+custo máximo acima do teto → `--confirm-paid`.
+
 Limites rígidos:
 
 - `max_tokens` ≤ 64;
@@ -69,13 +73,33 @@ Proteção contra duplicidade:
 - uma trava (`O_EXCL`) impede duas execuções simultâneas;
 - um intervalo mínimo de 60 s separa dois roundtrips pagos.
 
-A trava conta mesmo quando a chamada falha, porque a requisição pode ter sido cobrada.
+O intervalo é registrado **antes** do envio: qualquer saída, seja erro, exceção ou interrupção, conta para ele,
+porque a requisição pode ter sido cobrada.
 
-Preços: o código traz uma tabela conservadora com `gpt-4o-mini`, `gpt-4.1-mini` e `gpt-4.1-nano`, em USD por 1M
-tokens. Confira a página oficial de preços antes de um teste real. Para um modelo fora da tabela é obrigatório
-informar `--price-in` e `--price-out`.
+Se um processo morrer com a trava, ela é recuperada sozinha depois de 15 minutos. Uma execução dura no máximo
+cerca de 95 s, então uma trava mais recente bloqueia, e quem quiser liberá-la antes apaga o arquivo
+`roundtrip.lock` à mão.
 
-Redação: a chave nunca aparece em saídas, erros ou evidências, e cada evidência é gravada com permissão `0600`.
+Preços: **um teste real exige `--price-in` e `--price-out`**, em USD por 1M tokens, conferidos na página oficial de
+preços. O código traz uma tabela de referência (`gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4.1-nano`) que **não foi
+verificada** contra a página oficial. Ela só aparece na mensagem de recusa como ordem de grandeza e nunca vale como
+garantia do teto de custo.
+
+## Segurança da comunicação
+
+- O cliente HTTP compartilhado (`providers._open`) **não segue redirecionamentos**. O `urllib` repassaria o cabeçalho
+  `Authorization` ao destino do redirecionamento, e isso foi demonstrado em teste. Por isso todo 3xx, para outro
+  host, para o mesmo host ou sem `Location`, vira erro "HTTP 3xx". A regra vale para todos os provedores.
+- O certificado é verificado pela configuração padrão do Python (`ssl.create_default_context`). O código não tem
+  opção para desativar essa verificação.
+- A resposta é limitada a 4 MB, e o `response_id` e o `x-request-id` só são aceitos se forem curtos e imprimíveis.
+- Texto que vem de fora (a resposta, o nome do modelo, o detalhe de um erro) tem os caracteres de controle
+  removidos antes de chegar ao terminal ou à evidência. Isso impede sequências de escape no terminal.
+- A chave nunca aparece em saídas, erros ou evidências.
+
+**Limite do método:** o desafio prova que o texto foi produzido **nesta** execução por quem respondeu no canal TLS
+verificado de `api.openai.com`. Ele não substitui a confiança no certificado. Um ambiente com uma autoridade
+certificadora maliciosa instalada fica fora do modelo de ameaça.
 
 ## Credencial e evidências
 
@@ -85,7 +109,11 @@ Redação: a chave nunca aparece em saídas, erros ou evidências, e cada evidê
   `MAESTRO_BRIDGE_HOME`). Elas incluem:
   - nonce, `response_id` e `request_id`;
   - modelo servido e tokens;
-  - custo estimado, latência e o trecho da resposta, redigido.
+  - custo estimado, latência e o trecho da resposta, redigido;
+  - `schema` e `maestro_version`, para saber com que versão do código a evidência foi produzida.
+
+  Cada arquivo tem um nome único e é criado em modo exclusivo, então uma evidência nunca é sobrescrita. Em sistemas
+  POSIX o arquivo recebe permissão `0600`; no Windows vale a permissão padrão da pasta do usuário.
 
 ## Testes
 
@@ -96,13 +124,21 @@ Os testes estão em `tests/test_ai_bridge.py`:
 2. **Integração SIMULADA:** usa o simulador em 127.0.0.1, inclusive uma variante que erra a soma, para provar que o
    desafio reprova. Esta camada **não** prova comunicação real.
 3. **Real (PENDENTE):** `test_live_roundtrip_official_openai` é pulado, a não ser que existam
-   `MAESTRO_BRIDGE_LIVE=1`, `MAESTRO_BRIDGE_LIVE_KEY` e `MAESTRO_BRIDGE_LIVE_MAX_USD`. A CI não define essas variáveis.
+   todas estas variáveis: `MAESTRO_BRIDGE_LIVE=1`, `MAESTRO_BRIDGE_LIVE_KEY`, `MAESTRO_BRIDGE_LIVE_MAX_USD`,
+   `MAESTRO_BRIDGE_LIVE_PRICE_IN` e `MAESTRO_BRIDGE_LIVE_PRICE_OUT`. A CI não define nenhuma delas.
+
+Para conferir que os testes acusam a remoção de cada controle crítico, rode
+`python scripts/bridge_mutation_check.py`. São 15 defeitos introduzidos um de cada vez, entre eles a confirmação de
+pagamento, o teto, os preços, TLS, o host oficial, o desafio, o cooldown, a redação da chave e a recusa de
+redirecionamento. Todos precisam ser detectados.
 
 ## Pendente para a validação real
 
 A validação real depende de quatro passos do responsável:
 
-1. Autorizar explicitamente uma chamada paga e definir o teto (sugestão: US$ 0,01).
+1. Autorizar explicitamente uma chamada paga, definir o teto (sugestão: US$ 0,01) e conferir os preços do modelo
+   na página oficial.
 2. Fornecer a chave pelo armazenamento seguro de credenciais do ambiente, nunca pelo chat.
-3. Rodar `connect-test --network` e depois `roundtrip-test --max-usd 0.01 --confirm-paid`.
+3. Rodar `connect-test --network` e depois
+   `roundtrip-test --max-usd 0.01 --price-in <conferido> --price-out <conferido> --confirm-paid`.
 4. Conferir no painel da OpenAI (Usage/Logs) se o `request_id` gravado na evidência coincide.
