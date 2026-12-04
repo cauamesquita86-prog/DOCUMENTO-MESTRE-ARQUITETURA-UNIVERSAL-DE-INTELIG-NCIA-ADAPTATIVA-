@@ -662,7 +662,9 @@ class Engine:
         return ev, (True if ok else None), why
 
     def _declared_service(self, c: Check):
-        import urllib.request
+        import urllib.parse
+
+        from ..netsafe import OPENER
         d = Path(self.ws)
         decl = _declared(d)
         t0 = time.time()
@@ -675,7 +677,7 @@ class Engine:
                 return None, None, "health deve ser http://127.0.0.1:<porta>/… (só serviço local)"
             for _ in range(int(decl.get("wait_s", 60))):
                 try:
-                    urllib.request.urlopen(base, timeout=2).read(1000)
+                    OPENER.open(base, timeout=2).read(1000)  # 3xx para fora não é seguido
                     ok = True
                     break
                 except Exception:
@@ -683,8 +685,14 @@ class Engine:
             lines.append(f"health {base}: {'ok' if ok else 'sem resposta'}")
             origin = re.match(r"^http://[^/]+", base)[0]
             for r in (decl.get("routes") or [])[:50]:
+                # A rota vem do repositório validado (não confiável): "@outro.host/" faria origin+r apontar para
+                # outro host. Só caminho absoluto, e o host final precisa ser o mesmo da origem local.
+                if (not isinstance(r, str) or not r.startswith("/") or r.startswith("//")
+                        or urllib.parse.urlsplit(origin + r).netloc != urllib.parse.urlsplit(origin).netloc):
+                    lines.append(f"rota recusada (só caminho local, ex.: /api): {str(r)[:80]!r}")
+                    continue
                 try:
-                    with urllib.request.urlopen(origin + r, timeout=10) as resp:
+                    with OPENER.open(origin + r, timeout=10) as resp:
                         lines.append(f"GET {r} → {resp.status}")
                 except Exception as exc:
                     code = getattr(exc, "code", None)

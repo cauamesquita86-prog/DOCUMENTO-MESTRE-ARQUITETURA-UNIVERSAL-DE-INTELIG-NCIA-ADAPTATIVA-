@@ -38,7 +38,7 @@ def retrieve(items: list[dict[str, Any]], query: str, k: int = 5, max_chars: int
         for t in ts & q:
             df[t] = df.get(t, 0) + 1
     n, now, scored = len(items), time.time(), []
-    for it, ts in zip(items, docs):
+    for it, ts in zip(items, docs, strict=True):
         common = ts & q
         if not common:
             continue

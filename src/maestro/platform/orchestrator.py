@@ -274,7 +274,7 @@ class Platform:
                       confirm_unknown: bool) -> dict[str, Any]:
         b = self.store.budget(user_id)
         ests = [self._estimate(user_id, p, m, prompt_chars, max_tokens) for p, m in plan]
-        unknown = [f"{p}/{m}" for (p, m), e in zip(plan, ests) if e is None]
+        unknown = [f"{p}/{m}" for (p, m), e in zip(plan, ests, strict=True) if e is None]
         known = sum(e for e in ests if e is not None)
         if unknown and b["confirm_unknown_cost"] and not confirm_unknown:
             raise NeedsConfirmation("há modelos sem preço cadastrado: o custo não pode ser estimado",

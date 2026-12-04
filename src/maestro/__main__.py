@@ -58,7 +58,8 @@ def doctor() -> int:
                 from .memory import Episode
                 m.record(Episode("t", "c", "s", 0, True, 1.0, 1.0, 0.1, None, {}))
                 i = m.check_integrity()
-                assert i["sqlite"] and i["chain"], i
+                if not (i["sqlite"] and i["chain"]):  # if explícito: assert some sob python -O
+                    raise RuntimeError(f"integridade falhou: {i}")
         return "gravação, WAL e cadeia de hash funcionando"
     check("memória persistente", mem)
 
@@ -67,7 +68,9 @@ def doctor() -> int:
         from .types import Task
         t0 = time.perf_counter()
         with IsolatedSpecialist("maestro.faults:exact", timeout=10) as w:
-            assert w.solve(Task("t", "math.arith", "2 + 2", 4)).value == 4
+            v = w.solve(Task("t", "math.arith", "2 + 2", 4)).value
+            if v != 4:
+                raise RuntimeError(f"processo isolado respondeu {v!r}, esperado 4")
         return f"processo isolado (spawn) iniciado e encerrado em {time.perf_counter() - t0:.2f}s"
     check("isolamento por processo", iso)
 

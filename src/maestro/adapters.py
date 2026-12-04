@@ -28,6 +28,8 @@ import re
 import time
 import urllib.error
 import urllib.request
+
+from .netsafe import OPENER
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
@@ -65,7 +67,7 @@ def _post_json(url: str, headers: dict[str, str], body: dict[str, Any], timeout:
     data = json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method="POST", headers={"content-type": "application/json", **headers})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with OPENER.open(req, timeout=timeout) as resp:  # 3xx não é seguido: a chave não vaza
             raw = resp.read(2_000_000)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:

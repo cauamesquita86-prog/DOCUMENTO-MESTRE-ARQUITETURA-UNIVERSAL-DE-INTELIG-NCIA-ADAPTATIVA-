@@ -318,7 +318,7 @@ def run_challenge(seeds: Sequence[int], scenarios: Sequence[str] | None = None,
         raw, rows = {}, {}
         for sc in scenarios:
             d = [ra["overall"]["utility"] - rb["overall"]["utility"]
-                 for ra, rb in zip(out["results"][sc][a]["per_seed"], out["results"][sc][b]["per_seed"])]
+                 for ra, rb in zip(out["results"][sc][a]["per_seed"], out["results"][sc][b]["per_seed"], strict=True)]
             m, ci = mean_ci95(d)
             raw[sc] = paired_permutation_test(d)
             rows[sc] = {"mean_diff_utility": m, "ci95": ci, "p_value": raw[sc]}
@@ -346,7 +346,7 @@ def run_ablation(seeds: Sequence[int], scenarios: Sequence[str] = ("stationary",
             params = dict(ADAPTIVE_PARAMS, discount=g)
             fac = lambda seed, p=params: AdaptiveRouter(seed=seed, **p)
             runs = [run_once(SCENARIOS[sc], "adaptive", s, fac) for s in seeds]
-            out[sc][str(g)] = {m: dict(zip(("mean", "ci95"), mean_ci95([r["overall"][m] for r in runs])))
+            out[sc][str(g)] = {m: dict(zip(("mean", "ci95"), mean_ci95([r["overall"][m] for r in runs]), strict=True))
                                for m in ("accuracy", "cost_per_task", "utility")}
     return out
 
@@ -368,10 +368,10 @@ def run_warm_start(seeds: Sequence[int], history: int = 600, horizon: int = 100)
                     mem.replay_into(r)
                 outs = Coordinator(default_roster(seed), r).run_many(tasks[history:])
                 bucket.append(summarize(outs, COST_WEIGHT, LATENCY_WEIGHT)["utility"])
-    d = [w - c for w, c in zip(warm, cold)]
+    d = [w - c for w, c in zip(warm, cold, strict=True)]
     m, ci = mean_ci95(d)
-    return {"history": history, "horizon": horizon, "cold_utility": dict(zip(("mean", "ci95"), mean_ci95(cold))),
-            "warm_utility": dict(zip(("mean", "ci95"), mean_ci95(warm))), "mean_diff": m, "ci95": ci,
+    return {"history": history, "horizon": horizon, "cold_utility": dict(zip(("mean", "ci95"), mean_ci95(cold), strict=True)),
+            "warm_utility": dict(zip(("mean", "ci95"), mean_ci95(warm), strict=True)), "mean_diff": m, "ci95": ci,
             "p_value": paired_permutation_test(d), "scenario": sc.name}
 
 

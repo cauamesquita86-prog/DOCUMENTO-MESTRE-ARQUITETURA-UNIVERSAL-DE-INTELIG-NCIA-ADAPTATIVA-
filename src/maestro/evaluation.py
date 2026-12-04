@@ -133,7 +133,7 @@ def paired_permutation_test(diffs: Sequence[float], exact_limit: int = 16, n_res
         count = total = 0
         for signs in itertools.product((1, -1), repeat=n):
             total += 1
-            if abs(sum(s * x for s, x in zip(signs, d))) >= obs - 1e-12:
+            if abs(sum(s * x for s, x in zip(signs, d, strict=True))) >= obs - 1e-12:
                 count += 1
         return count / total
     rng = random.Random(seed)

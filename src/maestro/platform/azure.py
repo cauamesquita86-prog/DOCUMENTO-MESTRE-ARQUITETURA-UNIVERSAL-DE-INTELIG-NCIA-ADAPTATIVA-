@@ -20,6 +20,8 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from ..netsafe import OPENER
 from typing import Any
 
 from ..redact import redact
@@ -47,7 +49,7 @@ def _call(method: str, url: str, form: dict | None = None, token: str | None = N
         h["authorization"] = f"Bearer {token}"
     secrets_ = tuple(x for x in (token, *(form or {}).values()) if isinstance(x, str) and len(x) > 12)
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=h), timeout=timeout) as r:
+        with OPENER.open(urllib.request.Request(url, data=data, method=method, headers=h), timeout=timeout) as r:
             return json.loads(r.read(4_000_000) or b"{}")
     except urllib.error.HTTPError as exc:
         try:
