@@ -379,6 +379,8 @@ def test_provider_never_follows_redirect_with_credential(code):
             pass
 
         def do_GET(self):
+            # lê o corpo antes de responder: no Windows, responder com corpo não lido reinicia a conexão
+            self.rfile.read(int(self.headers.get("content-length", 0) or 0))
             self.send_response(code); self.send_header("location", f"http://localhost:{other.server_address[1]}/v1/models")
             self.send_header("content-length", "0"); self.end_headers()
         do_POST = do_GET
