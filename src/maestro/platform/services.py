@@ -1102,7 +1102,8 @@ class Maestro(Platform):
             raise PlatformError(str(exc)) from None
         for st in clean["steps"]:
             if st["type"] == "model" and st["target"] != "auto":
-                self._validate_targets(user_id, [st["target"]])
+                ok = self._validate_targets(user_id, [st["target"]])[0]
+                st["target"]["provider"] = ok["provider"]  # a etapa fica presa ao provedor da conexão escolhida
         now = time.time()
         if wf_id in (None, ""):
             if len(self.workflows(user_id)) >= MAX_WORKFLOWS:

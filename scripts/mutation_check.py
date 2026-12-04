@@ -76,6 +76,9 @@ MUTANTS = [
      "tests/test_mave2.py", "proposta decidida mais de uma vez"),
     ("platform/services.py", "        with _MAVE_DECIDE_LOCK:", "        with threading.RLock():",
      "tests/test_mave2.py", "decisões simultâneas sobre a mesma proposta aceitas as duas"),
+    # identidade permanente: referência presa ao provedor e ids que nunca se repetem
+    ("platform/orchestrator.py", "            if pinned is not None and pinned != own[cid][\"provider\"]:", "            if False:",
+     "tests/test_permanent_ids.py", "referência salva para um provedor executada em outro"),
 ]
 
 

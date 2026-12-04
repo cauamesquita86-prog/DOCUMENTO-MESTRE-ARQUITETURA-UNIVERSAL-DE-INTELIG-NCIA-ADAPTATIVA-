@@ -53,6 +53,10 @@ flowchart LR
 `runs(user_id, mode, prompt, status, result, cost_est, cost_known, tokens)` · `calls(run_id, user_id, step, provider, model, status, error, latency, tokens, cost_est)` ·
 `teams(user_id, name, spec)` · `audit(user_id, action, detail)`. Every data query filters by `user_id`.
 
+**Permanent identity (schema v6):** every table with `id INTEGER PRIMARY KEY` uses `AUTOINCREMENT` — a deleted id is
+never reused. Saved references (team steps and consolidator, workflow step targets) store `credential_id` **and**
+`provider`; a run refuses the reference if the connection now belongs to another provider.
+
 ## 4. HTTP contracts
 
 | Method and route | Function |

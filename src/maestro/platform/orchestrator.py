@@ -405,6 +405,10 @@ class Platform:
                 raise PlatformError("credential_id inválido") from None
             if cid not in own:
                 raise PlatformError("conexão não encontrada")  # mesma mensagem para inexistente e de outro usuário
+            pinned = t.get("provider")  # referência salva (equipe/workflow) presa ao provedor de quando foi salva
+            if pinned is not None and pinned != own[cid]["provider"]:
+                raise PlatformError(f"a conexão {cid} agora é de outro provedor ({own[cid]['provider']}); esta referência "
+                                    f"foi salva para {pinned}. Edite a equipe ou o workflow e escolha a conexão de novo")
             model = t.get("model")
             if not isinstance(model, str) or not 0 < len(model) <= 200:
                 raise PlatformError("modelo inválido")
@@ -586,8 +590,9 @@ class Platform:
             raise PlatformError("fluxo deve ser sequential ou parallel")
         cons = spec.get("consolidator")
         cons = self._validate_targets(user_id, [cons])[0] if cons else None
-        clean = {"flow": flow, "steps": [{k: s[k] for k in ("credential_id", "model", "role", "instructions")} for s in steps],
-                 "consolidator": {k: cons[k] for k in ("credential_id", "model", "role", "instructions")} if cons else None}
+        keys = ("credential_id", "provider", "model", "role", "instructions")  # provider: a referência fica presa a ele
+        clean = {"flow": flow, "steps": [{k: s[k] for k in keys} for s in steps],
+                 "consolidator": {k: cons[k] for k in keys} if cons else None}
         if team_id is None:
             if len(self.store.q("SELECT id FROM teams WHERE user_id=?", (user_id,))) >= MAX_TEAMS:
                 raise PlatformError(f"limite de {MAX_TEAMS} equipes")
