@@ -335,13 +335,23 @@ class Provider:
                 url = f"{self.base}/models?pageSize=200&pageToken={urllib.parse.quote(tok)}"
         return sorted(out, key=lambda m: m.id)
 
+    def _limit(self, max_tokens: int, reasoning_effort: str | None) -> dict[str, Any]:
+        """Campo de limite de saída. A OpenAI declara ``max_tokens`` obsoleto em favor de ``max_completion_tokens``
+        (incompatível com modelos de raciocínio); DeepSeek, xAI e Azure seguem com ``max_tokens``."""
+        if self.spec.id != "openai":
+            return {"max_tokens": max_tokens}
+        out: dict[str, Any] = {"max_completion_tokens": max_tokens}
+        if reasoning_effort is not None:
+            out["reasoning_effort"] = reasoning_effort
+        return out
+
     def chat(self, model: str, system: str, prompt: str, max_tokens: int = 1024, timeout: float = 60.0,
-             temperature: float | None = None) -> Reply:
+             temperature: float | None = None, reasoning_effort: str | None = None) -> Reply:
         if not isinstance(model, str) or not _MODEL_RE.fullmatch(model) or ".." in model:
             raise ProviderError("identificador de modelo inválido")
         t0, f = time.monotonic(), self.spec.family
         if f in ("openai", "azure_openai", "azure_foundry"):
-            body: dict[str, Any] = {"model": model, "max_tokens": max_tokens,
+            body: dict[str, Any] = {"model": model, **self._limit(max_tokens, reasoning_effort),
                                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
             if temperature is not None:
                 body["temperature"] = temperature
@@ -385,7 +395,7 @@ class Provider:
             raise ProviderError("formato inesperado em generateContent") from None
 
     def chat_stream(self, model: str, system: str, prompt: str, on_delta, max_tokens: int = 1024, timeout: float = 60.0,
-                    cancel=None, temperature: float | None = None) -> Reply:
+                    cancel=None, temperature: float | None = None, reasoning_effort: str | None = None) -> Reply:
         """Como ``chat``, mas chama ``on_delta(texto_parcial_novo)`` à medida que o provedor envia (SSE).
         Em cancelamento levanta ``Cancelled`` com o texto já recebido em ``exc.partial``."""
         if not isinstance(model, str) or not _MODEL_RE.fullmatch(model) or ".." in model:
@@ -400,7 +410,7 @@ class Provider:
                 on_delta(txt)
         try:
             if f in ("openai", "azure_openai", "azure_foundry"):
-                body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "stream": True,
+                body: dict[str, Any] = {"model": model, **self._limit(max_tokens, reasoning_effort), "stream": True,
                                         "stream_options": {"include_usage": True},
                                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
                 if temperature is not None:

@@ -26,6 +26,9 @@ MUTATIONS = [
  ("src/maestro/bridge/core.py", "c if c.isprintable() else \" \"", "c", "remoção de controle"),
  ("src/maestro/bridge/core.py", "    with open(p, \"x\", encoding=\"utf-8\")", "    with open(p, \"w\", encoding=\"utf-8\")", "evidência exclusiva"),
  ("src/maestro/bridge/core.py", "        if ref and (cfg.price_in < ref[0] or cfg.price_out < ref[1]):", "        if False:", "piso de preço oficial"),
+ ("src/maestro/platform/providers.py", "        out: dict[str, Any] = {\"max_completion_tokens\": max_tokens}", "        out: dict[str, Any] = {\"max_tokens\": max_tokens}", "campo max_completion_tokens"),
+ ("src/maestro/platform/providers.py", "        if self.spec.id != \"openai\":", "        if False:", "max_tokens mantido em DeepSeek/xAI"),
+ ("src/maestro/bridge/core.py", "        return {\"reasoning_effort\": \"none\"}", "        return {\"temperature\": 0}", "raciocínio desligado no modelo padrão"),
  ("src/maestro/bridge/core.py", "    if not cfg.simulated and MODEL_STATUS.get(cfg.model) == \"shut down\":", "    if False:", "recusa de modelo desligado"),
  ("src/maestro/bridge/core.py", "    \"gpt-4.1-mini\": (0.40, 1.60),", "    \"gpt-4.1-mini\": (0.15, 0.60),", "preço por modelo"),
  ("src/maestro/netsafe.py", "        return None  # vira HTTPError", "        return super().redirect_request(req, fp, code, msg, headers, newurl)  #", "recusa de redirecionamento"),
@@ -38,7 +41,8 @@ for f, a, b, name in MUTATIONS:
     assert orig.count(a) == 1, (name, a)
     p.write_text(orig.replace(a, b))
     try:
-        rc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",  str(ROOT / "tests/test_ai_bridge.py")], cwd=ROOT,
+        rc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",  str(ROOT / "tests/test_ai_bridge.py"),
+                             str(ROOT / "tests/test_openai_wire_contract.py")], cwd=ROOT,
                             capture_output=True).returncode
     finally:
         p.write_text(orig)

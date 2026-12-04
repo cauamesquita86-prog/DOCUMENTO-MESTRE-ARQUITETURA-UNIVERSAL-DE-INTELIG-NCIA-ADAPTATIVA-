@@ -129,7 +129,8 @@ as páginas `https://developers.openai.com/api/docs/models/<modelo>.md`.
 
 | Modelo | Entrada | Entrada em cache | Saída | Situação oficial | Na ponte |
 |---|---|---|---|---|---|
-| `gpt-4o-mini` (padrão) | US$ 0,15 | US$ 0,075 | US$ 0,60 | Deprecated (ainda aceita `v1/chat/completions`) | aceito |
+| `gpt-6.1-terra` (padrão) | US$ 1,00 | US$ 0,05 | US$ 5,00 | Latest; aceita `v1/chat/completions`; modelo de raciocínio | aceito |
+| `gpt-4o-mini` | US$ 0,15 | US$ 0,075 | US$ 0,60 | Deprecated (ainda aceita `v1/chat/completions`) | aceito |
 | `gpt-4.1-mini` | US$ 0,40 | US$ 0,10 | US$ 1,60 | Deprecated | aceito |
 | `gpt-4.1-nano` | — | — | — | **Shut down** | recusado em modo real |
 
@@ -140,11 +141,25 @@ Como os preços são usados:
 - A tabela é um **piso**: um preço informado abaixo do oficial do modelo escolhido é recusado antes do envio, porque
   subestimaria o teto. Isso também impede usar o preço de um modelo mais barato para um mais caro.
 - Um modelo fora da tabela não tem piso; o teto depende só dos preços informados.
-- O teto soma todas as tentativas (`1 + retries`), com entrada superestimada e saída em `max_tokens`. Com o padrão
-  (`max_tokens` 32, sem novas tentativas), o teto de um roundtrip em `gpt-4o-mini` é cerca de US$ 0,00004; com
-  `--retries 2`, cerca de US$ 0,00012.
-- O modelo padrão está marcado como Deprecated. Trocar o padrão por um modelo atual exige conferir se ele aceita
-  `max_tokens` e `temperature` em `/chat/completions`, e isso ficou fora deste PR.
+- O teto soma todas as tentativas (`1 + retries`), com entrada superestimada e saída no limite de saída. Com o padrão
+  (`gpt-6.1-terra`, limite 32, sem novas tentativas), o teto de um roundtrip é cerca de US$ 0,0003; com
+  `--retries 2`, cerca de US$ 0,0009. Em `gpt-4o-mini`, cerca de US$ 0,00004.
+
+### Parâmetros enviados (modernização de 2026-12-04)
+
+Fonte: referência oficial de `POST /v1/chat/completions` e página do modelo `gpt-6.1-terra`.
+
+- Para a OpenAI, o limite de saída vai em **`max_completion_tokens`**: a referência declara `max_tokens` obsoleto
+  e incompatível com modelos de raciocínio. DeepSeek, xAI e Azure continuam recebendo `max_tokens`.
+- Em `gpt-6.1-terra` (modelo de raciocínio) a ponte envia `reasoning_effort: "none"`, valor que a página do modelo
+  lista como aceito, para que os tokens de raciocínio — que contam dentro de `max_completion_tokens` — não consumam
+  o limite de 32 e deixem a resposta vazia. Não envia `temperature` nesse modelo, porque a documentação não diz se
+  ele a aceita; nos demais segue `temperature: 0`.
+- O contrato é verificado em `tests/test_openai_wire_contract.py` contra o simulador, que registra cada corpo
+  recebido e recusa `max_tokens` junto com `max_completion_tokens`, como a API.
+- **Ainda não comprovado contra a API real**: aceitar `reasoning_effort` em `/chat/completions` para esse modelo e
+  devolver texto visível com o limite de 32. A primeira chamada real autorizada é o que comprova; até lá, o estado
+  "ROUNDTRIP VALIDADO" fica não atingido. Se a resposta vier vazia, o desafio falha e nada é dado como validado.
 
 ## Segurança da comunicação
 

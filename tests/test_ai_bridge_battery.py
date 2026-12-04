@@ -113,6 +113,6 @@ def test_cli_battery_and_evidence(sim, capsys, tmp_path):
 
 def test_cli_real_battery_refuses_without_confirmation(monkeypatch, no_network, capsys):
     monkeypatch.setenv("MAESTRO_BRIDGE_OPENAI_KEY", KEY)
-    assert main(["ai-bridge", "connect-test", "--battery", "--max-usd", "0.05", "--price-in", "0.15",
-                 "--price-out", "0.6"]) == 2
+    assert main(["ai-bridge", "connect-test", "--battery", "--max-usd", "0.05", "--price-in", "1",
+                 "--price-out", "5"]) == 2
     assert "nada foi enviado" in capsys.readouterr().out

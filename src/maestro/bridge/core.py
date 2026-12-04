@@ -38,7 +38,7 @@ from ..redact import redact
 
 OFFICIAL_BASE = "https://api.openai.com/v1"
 OFFICIAL_HOST = "api.openai.com"
-DEFAULT_MODEL = "gpt-4o-mini"
+DEFAULT_MODEL = "gpt-6.1-terra"
 
 # Limites rígidos: nenhum argumento os ultrapassa.
 HARD_MAX_TOKENS = 64
@@ -56,15 +56,30 @@ EVIDENCE_SCHEMA = 1
 # serve de PISO: preço informado abaixo do oficial é recusado, porque subestimaria o teto de custo.
 PRICES_CHECKED_AT = "2026-12-04"
 PRICES = {
+    "gpt-6.1-terra": (1.00, 5.00),  # contexto curto (≤272K de entrada); a ponte envia poucas centenas de tokens
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4.1-mini": (0.40, 1.60),
 }
 # Situação na documentação oficial na mesma data. "shut down" = desligado: recusado em modo real.
 MODEL_STATUS = {
+    "gpt-6.1-terra": "latest",
     "gpt-4o-mini": "deprecated",
     "gpt-4.1-mini": "deprecated",
     "gpt-4.1-nano": "shut down",
 }
+
+# Modelos de raciocínio: os tokens de raciocínio contam dentro de max_completion_tokens. A ponte desliga o
+# raciocínio (reasoning_effort="none", aceito por gpt-6.1-terra segundo a página do modelo) para que o pequeno
+# teto de saída produza texto visível, e não envia temperature, cuja aceitação nesses modelos não está documentada.
+REASONING_NONE = frozenset({"gpt-6.1-terra"})
+
+
+def chat_kwargs(model: str) -> dict:
+    """Parâmetros de geração por modelo, usados por roundtrip, bateria e multi-IA."""
+    if model in REASONING_NONE:
+        return {"reasoning_effort": "none"}
+    return {"temperature": 0}
+
 
 STATES = ("CONFIGURADO", "CONECTADO", "RESPOSTA AUTÊNTICA", "ROUNDTRIP VALIDADO")
 _RESPONSE_ID = re.compile(r"chatcmpl-[A-Za-z0-9]{8,}")
@@ -339,7 +354,7 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
             r.attempts = attempt + 1
             try:
                 reply = prov.chat(cfg.model, SYSTEM, ch.prompt(), max_tokens=cfg.max_tokens, timeout=cfg.timeout,
-                                  temperature=0)
+                                  **chat_kwargs(cfg.model))
                 break
             except AuthError as exc:
                 r.error = f"AuthError: {_safe(str(exc), cfg)}"

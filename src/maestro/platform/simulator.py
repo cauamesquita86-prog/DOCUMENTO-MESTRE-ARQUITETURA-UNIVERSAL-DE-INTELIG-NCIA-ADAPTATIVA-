@@ -129,9 +129,14 @@ class _H(BaseHTTPRequestHandler):
         # lê o corpo ANTES de responder: responder 401/429 com corpo não lido faz o Windows reiniciar a conexão
         # (o cliente veria "erro de rede" em vez do código HTTP) — achado na CI do Windows
         body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+        rec = self.server.requests  # registro limitado para os testes conferirem o que foi enviado
+        rec.append({"path": self.path.split("?")[0], "body": body})
+        del rec[:-50]
         if not self._guard():
             return
         fam = self._fam()
+        if fam == "openai" and "max_tokens" in body and "max_completion_tokens" in body:
+            return self._reply(400, {"error": {"message": "max_tokens and max_completion_tokens are mutually exclusive"}})
         if fam == "azure":
             if "api-version=" not in self.path:
                 return self._reply(400, {"error": {"message": "missing api-version"}})
@@ -227,12 +232,18 @@ class Simulator:
     def __init__(self):
         self.srv = _Srv(("127.0.0.1", 0), _H)
         self.srv.daemon_threads = True
+        self.srv.requests = []
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def base_url(self, provider: str) -> str:
         fam = {"openai": "openai", "deepseek": "openai", "xai": "openai", "anthropic": "anthropic", "gemini": "gemini",
                "azure-openai": "azure", "azure-foundry": "azure"}[provider]
         return f"http://127.0.0.1:{self.srv.server_address[1]}/{fam}"
+
+    @property
+    def requests(self) -> list:
+        """Últimos corpos recebidos (no máximo 50), para testes de contrato."""
+        return self.srv.requests
 
     def close(self) -> None:
         self.srv.shutdown()

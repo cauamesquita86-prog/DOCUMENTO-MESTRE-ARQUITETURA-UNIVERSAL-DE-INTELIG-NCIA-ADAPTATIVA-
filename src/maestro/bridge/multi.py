@@ -57,7 +57,7 @@ def register(ai: AI) -> None:
 for _ai in (
     AI("claude", "Claude", "Anthropic", PROVIDERS["anthropic"], "claude-haiku-4-5", ("ANTHROPIC_API_KEY",),
        r"msg_[A-Za-z0-9]{8,}", True, _APP),
-    AI("chatgpt", "ChatGPT", "OpenAI", PROVIDERS["openai"], "gpt-4o-mini", ("MAESTRO_BRIDGE_OPENAI_KEY", "OPENAI_API_KEY"),
+    AI("chatgpt", "ChatGPT", "OpenAI", PROVIDERS["openai"], core.DEFAULT_MODEL, ("MAESTRO_BRIDGE_OPENAI_KEY", "OPENAI_API_KEY"),
        r"chatcmpl-[A-Za-z0-9]{8,}", True, _APP),
     AI("gemini", "Gemini", "Google", PROVIDERS["gemini"], "gemini-2.5-flash", ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
        r"[A-Za-z0-9_-]{8,}", False, _APP),
@@ -193,7 +193,7 @@ def _ask(run: Run, t: Target, prov: Provider, step: Step, ch: core.Challenge, ti
     for attempt in range(1 + retries):
         run.calls += 1
         try:
-            reply = prov.chat(t.model, core.SYSTEM, ch.prompt(), max_tokens=max_tokens, timeout=timeout, temperature=0)
+            reply = prov.chat(t.model, core.SYSTEM, ch.prompt(), max_tokens=max_tokens, timeout=timeout, **core.chat_kwargs(t.model))
         except AuthError as exc:
             step.ok, step.detail = False, f"AuthError: {_safe(str(exc), t)}"
             return None

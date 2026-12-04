@@ -20,6 +20,9 @@ from maestro.platform.simulator import Simulator
 pytestmark = pytest.mark.platform
 
 KEY = "sk-test-NAO-REAL-0123456789abcdef"
+# Testes que exercitam o caminho gpt-4o-mini (preços 0,15/0,60) fixam o modelo: o padrão passou a ser
+# gpt-6.1-terra, mais caro, e o piso de preço recusaria esses valores (comportamento desejado).
+LEGACY = "gpt-4o-mini"
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +65,7 @@ def test_status_without_key_is_not_configured(no_network):
 @pytest.mark.parametrize("base,msg", [("http://api.openai.com/v1", "TLS"), ("https://proxy.example.com/v1", "não oficial"),
                                       ("https://api.openai.com.evil.io/v1", "não oficial")])
 def test_only_official_tls_endpoint_counts_as_real(no_network, base, msg):
-    r = core.status(core.Config(api_key=KEY, base_url=base))
+    r = core.status(core.Config(api_key=KEY, model=LEGACY, base_url=base))
     assert not r.states["CONFIGURADO"] and msg in r.error
 
 
@@ -76,7 +79,7 @@ def test_simulated_mode_refuses_remote_hosts(no_network):
 @pytest.mark.unit
 @pytest.mark.parametrize("field,val", [("max_tokens", 0), ("max_tokens", 65), ("timeout", 31), ("retries", 3)])
 def test_hard_limits(no_network, field, val):
-    cfg = core.Config(api_key=KEY)
+    cfg = core.Config(api_key=KEY, model=LEGACY)
     setattr(cfg, field, val)
     assert core.check_config(cfg)
 
@@ -94,9 +97,11 @@ def test_challenge_is_unique_and_strict():
 @pytest.mark.unit
 def test_cost_ceiling_and_unknown_model():
     ch = core.Challenge.new()
-    cfg = core.Config(api_key=KEY, max_tokens=32, retries=2)
-    one = core.cost_ceiling(core.Config(api_key=KEY, max_tokens=32), ch)
+    cfg = core.Config(api_key=KEY, model=LEGACY, max_tokens=32, retries=2)
+    one = core.cost_ceiling(core.Config(api_key=KEY, model=LEGACY, max_tokens=32), ch)
     assert 0 < one < 0.0002 and core.cost_ceiling(cfg, ch) == pytest.approx(3 * one)
+    terra = core.cost_ceiling(core.Config(api_key=KEY, max_tokens=32), ch)  # padrão gpt-6.1-terra
+    assert one < terra < 0.001
     with pytest.raises(core.BridgeError, match="sem preço"):
         core.cost_ceiling(core.Config(api_key=KEY, model="modelo-x"), ch)
     assert core.cost_ceiling(core.Config(api_key=KEY, model="modelo-x", price_in=1, price_out=1), ch) > 0
@@ -105,7 +110,7 @@ def test_cost_ceiling_and_unknown_model():
 @pytest.mark.unit
 @pytest.mark.security
 def test_real_roundtrip_refusals_send_nothing(no_network):
-    cfg = core.Config(api_key=KEY)
+    cfg = core.Config(api_key=KEY, model=LEGACY)
     with pytest.raises(core.BridgeError, match="limite monetário obrigatório"):
         core.roundtrip_test(cfg, confirm_paid=True)
     cfg.max_usd = 5
@@ -125,7 +130,7 @@ def test_real_roundtrip_refusals_send_nothing(no_network):
 
 @pytest.mark.unit
 def test_connect_test_default_makes_no_request(no_network):
-    r = core.connect_test(core.Config(api_key=KEY))
+    r = core.connect_test(core.Config(api_key=KEY, model=LEGACY))
     assert r.states == {"CONFIGURADO": True} and r.attempts == 0
 
 
@@ -155,7 +160,7 @@ def _run_fake(monkeypatch, outcomes, **cfgkw):
         seen["ch"] = real_new()
         return seen["ch"]
     monkeypatch.setattr(core.Challenge, "new", staticmethod(new))
-    cfg = core.Config(api_key=KEY, max_usd=0.01, price_in=0.15, price_out=0.60, **cfgkw)
+    cfg = core.Config(api_key=KEY, model=LEGACY, max_usd=0.01, price_in=0.15, price_out=0.60, **cfgkw)
     return fake, cfg, seen
 
 
@@ -299,6 +304,8 @@ def test_cli_real_refusals(monkeypatch, capsys, no_network):
     assert main(["ai-bridge", "roundtrip-test", "--max-usd", "0.01"]) == 2
     assert "--price-in" in capsys.readouterr().out
     assert main(["ai-bridge", "roundtrip-test", "--max-usd", "0.01", "--price-in", "0.15", "--price-out", "0.6"]) == 2
+    assert "abaixo do oficial" in capsys.readouterr().out  # padrão gpt-6.1-terra: 0,15/0,60 fica abaixo do piso
+    assert main(["ai-bridge", "roundtrip-test", "--max-usd", "0.01", "--price-in", "1", "--price-out", "5"]) == 2
     assert "--confirm-paid" in capsys.readouterr().out
     assert main(["ai-bridge", "connect-test", "--json"]) == 0
     out = capsys.readouterr().out
@@ -441,7 +448,7 @@ def test_provider_error_detail_is_sanitized(monkeypatch):
 @pytest.mark.security
 def test_real_run_requires_explicitly_confirmed_prices(no_network):
     """Antes: a tabela interna (não verificada) era usada como garantia do teto de custo."""
-    cfg = core.Config(api_key=KEY, max_usd=0.01)
+    cfg = core.Config(api_key=KEY, model=LEGACY, max_usd=0.01)
     with pytest.raises(core.BridgeError, match="--price-in"):
         core.roundtrip_test(cfg, confirm_paid=True)
     cfg.price_in, cfg.price_out = -1.0, 1.0
@@ -470,7 +477,7 @@ def test_stale_lock_is_reclaimed_but_fresh_lock_blocks(monkeypatch):
 
 @pytest.mark.regression
 def test_evidence_is_never_overwritten_and_identifies_code(monkeypatch):
-    r = core.status(core.Config(api_key=KEY))
+    r = core.status(core.Config(api_key=KEY, model=LEGACY))
     paths = {core.save(r) for _ in range(30)}
     assert len(paths) == 30
     data = json.loads(next(iter(paths)).read_text())
@@ -528,7 +535,7 @@ def test_authenticity_rechecks_official_host(monkeypatch):
 @pytest.mark.regression
 def test_evidence_name_collision_refuses_instead_of_overwriting(monkeypatch):
     monkeypatch.setattr(core.secrets, "token_hex", lambda n: "0" * (2 * n))
-    r = core.status(core.Config(api_key=KEY))
+    r = core.status(core.Config(api_key=KEY, model=LEGACY))
     p = core.save(r)
     before = p.read_text()
     with pytest.raises(FileExistsError):
@@ -542,8 +549,11 @@ def test_evidence_name_collision_refuses_instead_of_overwriting(monkeypatch):
 def test_official_price_table_maps_each_model_to_its_own_prices():
     # Valores conferidos em https://developers.openai.com/api/docs/pricing.md em 2026-12-04 (Standard, entrada/saída).
     assert core.PRICES_CHECKED_AT == "2026-12-04"
-    assert core.PRICES == {"gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60)}
-    assert core.PRICES[core.DEFAULT_MODEL] == (0.15, 0.60)
+    assert core.PRICES == {"gpt-6.1-terra": (1.00, 5.00), "gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60)}
+    assert core.DEFAULT_MODEL == "gpt-6.1-terra"
+    assert core.PRICES[core.DEFAULT_MODEL] == (1.00, 5.00)
+    # o padrão não pode ser um modelo descontinuado ou desligado
+    assert core.MODEL_STATUS[core.DEFAULT_MODEL] not in ("deprecated", "shut down")
     for m, (pin, pout) in core.PRICES.items():
         assert 0 < pin < pout, m  # saída sempre mais cara que entrada nestes modelos: pega troca de colunas
 

@@ -70,7 +70,7 @@ python -m maestro multi-ai report                        # execuções gravadas 
 
 Chaves só no ambiente: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (ou `MAESTRO_BRIDGE_OPENAI_KEY`), `GEMINI_API_KEY`
 (ou `GOOGLE_API_KEY`), `XAI_API_KEY`, `DEEPSEEK_API_KEY`. Modelos: `MAESTRO_MULTI_<IA>_MODEL`. Os padrões
-(`claude-haiku-4-5`, `gpt-4o-mini`, `gemini-2.5-flash`, `grok-3-mini`, `deepseek-chat`) são sugestões: confira o
+(`claude-haiku-4-5`, `gpt-6.1-terra`, `gemini-2.5-flash`, `grok-3-mini`, `deepseek-chat`) são sugestões: confira o
 catálogo atual de cada provedor. Os preços não vêm embutidos: você informa o valor oficial com `--price`.
 
 ## Segurança

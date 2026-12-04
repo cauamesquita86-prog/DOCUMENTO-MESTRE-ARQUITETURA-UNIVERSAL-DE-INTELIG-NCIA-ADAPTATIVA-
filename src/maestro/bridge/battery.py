@@ -106,7 +106,7 @@ def _ask(b: Battery, cfg: core.Config, prov, step: Step, ch: core.Challenge, sle
         b.calls += 1
         try:
             reply = prov.chat(cfg.model, core.SYSTEM, ch.prompt(), max_tokens=cfg.max_tokens, timeout=cfg.timeout,
-                              temperature=0)
+                              **core.chat_kwargs(cfg.model))
         except AuthError as exc:
             step.ok, step.detail = False, f"AuthError: {core._safe(str(exc), cfg)}"
             return None
