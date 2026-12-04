@@ -15,7 +15,7 @@
     <nav aria-label="Seções" id="nav" hidden>
       <a href="#painel">Painel</a><a href="#conexoes">Conexões</a><a href="#modelos">Modelos</a>
       <a href="#orquestrador">Orquestrador</a><a href="#equipes">Equipes</a><a href="#planos">Planos</a><a href="#workflows">Workflows</a><a href="#memoria">Memória</a><a href="#consumo">Consumo</a>
-      <a href="#historico">Histórico</a><a href="#validacao">Validação</a><a href="#operacao">Operação</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
+      <a href="#historico">Histórico</a><a href="#validacao">Validação</a><a href="#autonomia">Autonomia</a><a href="#operacao">Operação</a><a href="#conta">Conta</a><a href="#roadmap">Limitações</a>
     </nav>
     <span id="who" class="muted"></span>
     <button id="logout" type="button" class="ghost" hidden>Sair</button>
@@ -234,6 +234,33 @@
         automaticamente; você pode invalidar registros.</p>
       <div class="row"><label>Projeto <select id="mvkproj"></select></label><button type="button" id="mvkload" class="ghost">Ver</button></div>
       <div id="mvknow" class="scroll"></div>
+    </section>
+
+    <section id="autonomia"><h2>Centro de Autonomia</h2>
+      <p class="note">Você define o que o MAESTRO pode fazer sozinho. Pensar e propor não é permissão: toda ferramenta passa
+        pelo motor de permissões na hora de executar. Restrições valem na hora; ampliações pedem confirmação.</p>
+      <div class="row"><button type="button" id="acrefresh" class="ghost">Atualizar</button>
+        <button type="button" id="achalt" class="danger">Parar tudo (emergência)</button></div>
+      <p id="acstate" class="msg" aria-live="polite"></p>
+      <form id="accmd" class="panel form-col"><h3>Comando</h3>
+        <label>Diga o que o MAESTRO pode ou não pode fazer <textarea name="text" rows="2" maxlength="2000" required
+          placeholder="Ex.: Pode preparar e-mails, mas nunca enviá-los sem minha autorização."></textarea></label>
+        <button type="submit">Interpretar</button><p class="msg" aria-live="polite"></p><div id="acinterp"></div></form>
+      <form id="aclevel" class="panel form-col"><h3>Nível de autonomia</h3>
+        <label>Nível <select name="level" id="aclevelsel"></select></label>
+        <button type="submit">Salvar nível</button><p class="msg" aria-live="polite"></p></form>
+      <h3>Permissões atuais</h3><div id="acprofile" class="scroll"></div>
+      <h3>Ferramentas</h3><div id="actools" class="scroll"></div>
+      <h3>Aprovações pendentes</h3><div id="acapprovals" class="scroll"></div>
+      <form id="actask" class="panel form-col"><h3>Nova tarefa</h3>
+        <label>Objetivo <input name="objective" maxlength="2000" required placeholder="Ex.: Pesquise a porta do servidor e faça um relatório"></label>
+        <label>Projeto de memória <select name="project_id" id="actaskproj"></select></label>
+        <button type="submit">Planejar</button><p class="msg" aria-live="polite"></p></form>
+      <h3>Tarefas</h3><div id="actasks" class="scroll"></div><div id="actaskdetail"></div>
+      <form id="acresume" class="panel form-col" hidden><h3>Retomar após emergência</h3>
+        <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Retomar</button><p class="msg" aria-live="polite"></p></form>
+      <h3>Histórico de autonomia</h3><p id="acintegrity" class="muted"></p><div id="achistory" class="scroll"></div>
     </section>
 
     <section id="operacao"><h2>Operação</h2>

@@ -239,11 +239,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/jobs/([0-9a-f]{16})", path)
             if m:
                 return self._json(200, {"ok": True, "job": p.job(uid, m.group(1)).view()})
+            if path == "/api/autonomy":
+                return self._json(200, {"ok": True, "autonomy": p.macs.overview(uid)})
+            if path == "/api/autonomy/history":
+                return self._json(200, {"ok": True, "history": p.macs.history(uid, 200),
+                                        "integrity": p.macs.verify_audit(uid)})
+            if path == "/api/autonomy/approvals":
+                return self._json(200, {"ok": True, "approvals": p.macs.approvals(uid)})
+            m = re.fullmatch(r"/api/autonomy/tasks/(\d{1,12})", path)
+            if m:
+                return self._json(200, {"ok": True, "task": p.macs.task(uid, m.group(1))})
             if path == "/api/account/export":
                 return self._json(200, {"ok": True, "export": p.export_data(uid)})
         except PlatformError as exc:
             return self._json(404, {"ok": False, "error": str(exc)})
         self._json(404, {"ok": False, "error": "não encontrado"})
+
+    def _autonomy(self, p, uid, path, body):
+        return _autonomy_routes(self, p, uid, path, body)
 
     def do_POST(self):
         if not self._host_ok():
@@ -424,6 +437,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/account/logout-all":
                 p.store.end_all_sessions(uid)
                 return self._json(200, {"ok": True}, [self._cookie("", 0)])
+            if path.startswith("/api/autonomy/"):
+                return self._autonomy(p, uid, path, body)
             if path == "/api/account/delete":
                 p.delete_account(uid, body.get("password"))
                 return self._json(200, {"ok": True}, [self._cookie("", 0)])
@@ -435,6 +450,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:
             log.exception("erro interno req=%s", self.rid)
             return self._json(500, {"ok": False, "error": "erro interno"})
+
+
+def _autonomy_routes(h, p: Maestro, uid: int, path: str, body: dict):
+    """Centro de Autonomia (MACS). Toda rota aqui é ação do PROPRIETÁRIO autenticado (cookie de sessão)."""
+    mx = p.macs
+    if path == "/api/autonomy/profile":
+        return h._json(200, {"ok": True, "profile": mx.set_profile(uid, body.get("profile"))})
+    if path == "/api/autonomy/command":
+        return h._json(200, {"ok": True, **mx.command(uid, body.get("text"))})
+    if path == "/api/autonomy/preferences":
+        return h._json(200, {"ok": True, "profile": mx.set_preference(uid, str(body.get("key", ""))[:40],
+                                                                       str(body.get("value", ""))[:300], body.get("ttl_s"))})
+    if path == "/api/autonomy/halt":
+        return h._json(200, {"ok": True, **mx.halt(uid, str(body.get("reason") or "botão de emergência")[:300])})
+    if path == "/api/autonomy/resume":
+        return h._json(200, {"ok": True, **mx.resume(uid, body.get("password"))})
+    if path == "/api/autonomy/tasks":
+        return h._json(200, {"ok": True, "task": mx.create_task(uid, body.get("objective"), body.get("project_id"),
+                                                                 body.get("mave_project_id"))})
+    m = re.fullmatch(r"/api/autonomy/proposals/([0-9a-f]{20})/confirm", path)
+    if m:
+        return h._json(200, {"ok": True, "profile": mx.confirm_proposal(uid, m.group(1))})
+    m = re.fullmatch(r"/api/autonomy/approvals/([0-9a-f]{24})/(approve|deny|revoke)", path)
+    if m:
+        a = (mx.revoke_approval(uid, m.group(1)) if m.group(2) == "revoke"
+             else mx.decide_approval(uid, m.group(1), m.group(2) == "approve"))
+        return h._json(200, {"ok": True, "approval": a})
+    m = re.fullmatch(r"/api/autonomy/tasks/(\d{1,12})/(run|cancel)", path)
+    if m:
+        if m.group(2) == "cancel":
+            return h._json(200, {"ok": True, "task": mx.cancel_task(uid, m.group(1))})
+        mx.task(uid, m.group(1))  # 404 antes de enfileirar
+        return h._json(200, {"ok": True, "job": p.submit(uid, "autonomia", lambda job: mx.run_task(uid, m.group(1)))})
+    return h._json(404, {"ok": False, "error": "não encontrado"})
 
 
 class PlatformServer(http.server.ThreadingHTTPServer):

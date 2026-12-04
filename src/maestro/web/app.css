@@ -62,3 +62,4 @@ h4{margin:0 0 4px;font-size:15px}
   label>span{display:inline-flex;align-items:center;gap:8px;min-height:40px}
 }
 [hidden]{display:none!important}  /* regras display:flex dos formulários anulavam o atributo hidden */
+button.danger{background:var(--bad);border-color:var(--bad);color:#fff}

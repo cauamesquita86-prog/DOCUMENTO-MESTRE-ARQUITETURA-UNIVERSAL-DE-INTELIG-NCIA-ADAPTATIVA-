@@ -16,6 +16,16 @@
   const LANGS = { "pt-BR": "Português (Brasil)", en: "English" };
 
   const EN = {
+    // -- Centro de Autonomia (MACS) -------------------------------------------------------------------------------
+    "Aprovações pendentes": "Pending approvals", "Autonomia": "Autonomy", "Centro de Autonomia": "Autonomy Center",
+    "Comando": "Command", "Diga o que o MAESTRO pode ou não pode fazer": "Tell MAESTRO what it may or may not do",
+    "Ex.: Pesquise a porta do servidor e faça um relatório": "E.g.: Look up the server port and write a report",
+    "Ex.: Pode preparar e-mails, mas nunca enviá-los sem minha autorização.": "E.g.: You may prepare e-mails, but never send them without my authorization.",
+    "Ferramentas": "Tools", "Histórico de autonomia": "Autonomy history", "Interpretar": "Interpret", "Nova tarefa": "New task",
+    "Nível": "Level", "Nível de autonomia": "Autonomy level", "Parar tudo (emergência)": "Stop everything (emergency)",
+    "Permissões atuais": "Current permissions", "Planejar": "Plan", "Projeto de memória": "Memory project",
+    "Retomar após emergência": "Resume after emergency", "Salvar nível": "Save level", "Tarefas": "Tasks",
+    "Você define o que o MAESTRO pode fazer sozinho. Pensar e propor não é permissão: toda ferramenta passa pelo motor de permissões na hora de executar. Restrições valem na hora; ampliações pedem confirmação.": "You decide what MAESTRO may do on its own. Thinking and proposing are not permission: every tool goes through the permission engine at execution time. Restrictions apply immediately; expansions require confirmation.",
     // -- estrutura e navegação ----------------------------------------------------------------------------------
     "Pular para o conteúdo": "Skip to content", "Seções": "Sections", "Painel": "Dashboard", "Conexões": "Connections",
     "Modelos": "Models", "Orquestrador": "Orchestrator", "Equipes": "Teams", "Planos": "Plans", "Workflows": "Workflows",

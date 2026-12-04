@@ -74,6 +74,15 @@ class Maestro(Platform):
         self.store.x("UPDATE mave_runs SET status='interrompida (processo encerrado)' WHERE status IN ('na fila','executando')")
         # execuções de workflow que estavam em andamento quando o processo parou: marcadas para retomada explícita
         self.store.x("UPDATE wf_runs SET status='interrompida' WHERE status='executando'")
+        from .macs import Macs
+        self.macs = Macs(self)  # controle de autonomia: perfis, permissões, aprovações, kill switch, tarefas
+
+    def _macs_guard(self, user_id: int) -> None:
+        from .macs import MacsError
+        try:
+            self.macs.guard(user_id)
+        except MacsError as exc:
+            raise PlatformError(str(exc)) from None
 
     # -- execução em segundo plano -------------------------------------------------------------------
     def submit(self, user_id: int, kind: str, fn) -> dict:
@@ -535,6 +544,7 @@ class Maestro(Platform):
         return str(ws), False
 
     def mave_start(self, user_id: int, pid: Any, objective: Any, approved_fix: dict | None = None) -> dict:
+        self._macs_guard(user_id)
         from . import mave
         p = self._mave_project(user_id, pid)
         if approved_fix:  # escopo aprovado explicitamente pela pessoa (mave_decide_fix); só vale para esta execução
@@ -738,7 +748,10 @@ class Maestro(Platform):
         return {"user": self.store.user(user_id), "credentials": self.credentials(user_id), "teams": self.teams(user_id),
                 "runs": [self.run_detail(user_id, r["id"]) for r in self.runs(user_id, limit=10_000)],
                 "projects": self.projects(user_id), "memories": self.memories(user_id, None),
-                "workflows": self.workflows(user_id), "usage": self.usage(user_id), "exported": time.time()}
+                "workflows": self.workflows(user_id), "usage": self.usage(user_id),
+                "autonomy": {"profile": self.macs.profile(user_id), "tasks": self.macs.tasks(user_id),
+                             "approvals": self.macs.approvals(user_id), "history": self.macs.history(user_id, 500)},
+                "exported": time.time()}
 
     def delete_account(self, user_id: int, password: str) -> None:
         row = self.store.q("SELECT pw FROM users WHERE id=?", (user_id,))[0]
@@ -831,6 +844,7 @@ class Maestro(Platform):
 
     # -- execução com roteamento automático e memória --------------------------------------------------
     def run(self, user_id: int, req: dict[str, Any]) -> dict[str, Any]:
+        self._macs_guard(user_id)
         if req.get("mode") == "plan":
             return self.plan_and_execute(user_id, req)
         if req.get("mode") != "auto":
@@ -991,6 +1005,7 @@ class Maestro(Platform):
                 "levels": [[s["id"] for s in lv] for lv in planner.levels(plan["subtasks"])]}
 
     def execute_plan(self, user_id: int, plan_id: Any, req: dict[str, Any]) -> dict:
+        self._macs_guard(user_id)
         with self._budget_scope():
             return self._execute_plan_impl(user_id, plan_id, req)
 
@@ -1120,6 +1135,7 @@ class Maestro(Platform):
         self.store.x("DELETE FROM workflows WHERE id=? AND user_id=?", (w["id"], user_id))
 
     def start_workflow(self, user_id: int, wf_id: Any, inp: Any, opts: dict | None = None) -> dict:
+        self._macs_guard(user_id)
         w = self.workflow(user_id, wf_id)
         if not isinstance(inp, str) or not inp.strip() or len(inp) > 20000:
             raise PlatformError("entrada: 1 a 20000 caracteres")

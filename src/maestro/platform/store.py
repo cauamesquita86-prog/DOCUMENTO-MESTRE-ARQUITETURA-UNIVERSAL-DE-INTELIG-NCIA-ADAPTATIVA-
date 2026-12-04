@@ -66,9 +66,35 @@ CREATE TABLE IF NOT EXISTS mave_knowledge (id INTEGER PRIMARY KEY, user_id INTEG
     kind TEXT NOT NULL, signature TEXT NOT NULL, summary TEXT NOT NULL, evidence_run INTEGER, confidence TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'ativo', seen INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, updated REAL NOT NULL,
     UNIQUE(project_id, kind, signature));
+CREATE TABLE IF NOT EXISTS macs_profiles (user_id INTEGER PRIMARY KEY, profile TEXT NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS macs_state (user_id INTEGER PRIMARY KEY, halted INTEGER NOT NULL DEFAULT 0, reason TEXT, since REAL);
+CREATE TABLE IF NOT EXISTS macs_approvals (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, tool TEXT NOT NULL, category TEXT NOT NULL,
+    resource TEXT NOT NULL, args_hash TEXT NOT NULL, args TEXT NOT NULL, context TEXT NOT NULL, status TEXT NOT NULL,
+    created REAL NOT NULL, expires REAL NOT NULL, decided REAL, used REAL);
+CREATE TABLE IF NOT EXISTS macs_proposals (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, text TEXT NOT NULL, changes TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS macs_tasks (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, objective TEXT NOT NULL, steps TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, cancel INTEGER NOT NULL DEFAULT 0, level INTEGER NOT NULL,
+    plan_approval TEXT, report TEXT);
+CREATE TABLE IF NOT EXISTS macs_audit (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL,
+    created REAL NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
 """
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MIGRATIONS = {
+    # v5 -> v6: MACS (controle de autonomia): perfis, kill switch, aprovações, propostas, tarefas, auditoria encadeada
+    6: [t.strip() for t in """CREATE TABLE IF NOT EXISTS macs_profiles (user_id INTEGER PRIMARY KEY, profile TEXT NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS macs_state (user_id INTEGER PRIMARY KEY, halted INTEGER NOT NULL DEFAULT 0, reason TEXT, since REAL);
+CREATE TABLE IF NOT EXISTS macs_approvals (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, tool TEXT NOT NULL, category TEXT NOT NULL,
+    resource TEXT NOT NULL, args_hash TEXT NOT NULL, args TEXT NOT NULL, context TEXT NOT NULL, status TEXT NOT NULL,
+    created REAL NOT NULL, expires REAL NOT NULL, decided REAL, used REAL);
+CREATE TABLE IF NOT EXISTS macs_proposals (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, text TEXT NOT NULL, changes TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS macs_tasks (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, objective TEXT NOT NULL, steps TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, cancel INTEGER NOT NULL DEFAULT 0, level INTEGER NOT NULL,
+    plan_approval TEXT, report TEXT);
+CREATE TABLE IF NOT EXISTS macs_audit (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL,
+    created REAL NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
+""".split(";") if t.strip()],
     # v1 -> v2: 2FA, versão de senha (invalida sessões ao trocar), sessões com criação
     2: ["ALTER TABLE users ADD COLUMN totp_secret BLOB", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE sessions ADD COLUMN created REAL NOT NULL DEFAULT 0",
@@ -206,7 +232,8 @@ class Store:
         with self._lock:
             for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
                       "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links", "mave_projects",
-                      "mave_secrets", "mave_runs", "mave_knowledge"):
+                      "mave_secrets", "mave_runs", "mave_knowledge", "macs_profiles", "macs_state", "macs_approvals",
+                      "macs_proposals", "macs_tasks", "macs_audit"):
                 self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
             self._db.execute("DELETE FROM users WHERE id=?", (user_id,))
 
