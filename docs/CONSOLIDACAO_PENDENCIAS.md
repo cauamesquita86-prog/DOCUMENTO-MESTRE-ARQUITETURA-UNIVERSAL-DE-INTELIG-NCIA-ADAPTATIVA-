@@ -25,15 +25,17 @@ Nenhum projeto recebe A: nenhum tem validação real em produção.
 |---|---|---|---|---|---|---|
 | P-01 | P1 | Bridge | Simulador A–E aprovado; mutação 18/18 | 1 chamada real | evidência com `chatcmpl-…` de api.openai.com | **Proprietário: autorização** |
 | P-02 | P2 | Bridge | Preços reconferidos hoje na fonte oficial (gpt-4o-mini 0,15/0,60; gpt-4.1-mini 0,40/1,60 USD por 1M, Standard) | — | tabela = fonte | **Resolvida** |
-| P-03 | P2 | CI | 9715f75: 2 jobs macos-15-intel aprovados; 8 macos-latest cancelados | execução real de macos-latest | 8 jobs `success` | Infraestrutura GitHub (em fila/execução em 2ca61d5) |
-| P-04 | P2 | CI | 2ca61d5: 40 aprovados, 7 em fila/execução | término | todos concluídos | Aguardando |
+| P-03 | P2 | CI | ver §7: em 2ca61d5 macOS arm64 passou em Testes 3.10, Scripts de partida e Instalação limpa; Testes 3.13 nunca obteve runner | execução de Testes (macos-latest, 3.13) | job `success` | Infraestrutura GitHub (capacidade arm64) |
+| P-04 | P2 | CI | 2ca61d5: todos os workflows concluídos; nenhuma falha de código | — | — | **Resolvida** |
+| P-10 | P2 | Bridge | gpt-4o-mini e gpt-4.1-mini "Deprecated"; substituto gpt-5-mini também "Deprecated"; a documentação recomenda GPT-6.1 Terra | migração após conferir parâmetros da API e uma chamada real | evidência real com o novo modelo | **Proprietário** (ver §8) |
+| P-11 | P3 | CI | `CI` roda duas vezes por commit (push em `claude/**` + pull_request), dobrando a demanda de runners arm64 | decidir se o push em `claude/**` sai | decisão registrada | **Proprietário** |
 | P-05 | P1 | Multi-AI | Só OpenAI tem segredo; Anthropic/Gemini/xAI/DeepSeek sem chave | chaves + autorização de gasto | evidência real por IA | **Proprietário** |
 | P-06 | P1 | Descoberta | Plano de 6 passos apresentado | aprovação + fonte de dados | decisão registrada | **Proprietário** |
 | P-07 | P3 | Licença | Nenhuma escolhida (regra: não escolher) | escolha | arquivo LICENSE | **Proprietário** |
 | P-08 | P3 | Deploy | Proibido por regra | — | — | **Proprietário** |
 | P-09 | P2 | Qualidade | Ver §3 | — | — | **Resolvida (reconfirmada)** |
 
-Totais: 9 pendências; 2 resolvidas; 2 aguardando infraestrutura; 5 bloqueadas por decisão do proprietário.
+Totais: 11 pendências; 3 resolvidas; 1 aguardando infraestrutura; 7 dependentes de decisão do proprietário.
 
 ## 3. Verificações reexecutadas nesta operação (2026-12-04, local, Linux, Python 3.13)
 
@@ -65,3 +67,31 @@ Totais: 9 pendências; 2 resolvidas; 2 aguardando infraestrutura; 5 bloqueadas p
 - macOS arm64 (`macos-latest`) sem execução concluída: compatibilidade não comprovada.
 - Nenhuma IA real validada ponta a ponta: "RESPOSTA AUTÊNTICA" e "ROUNDTRIP VALIDADO" seguem não atingidos.
 - Modelos gpt-4o-mini e gpt-4.1-mini estão "Deprecated" na documentação oficial (sem data de desligamento publicada).
+
+## 7. CI macOS em 2ca61d5 (resultado individual)
+
+Workflows `CI` (push, run 47428621767), `CI` (pull_request, run 47428633708), `macOS Intel` (run 47428633698).
+
+| Job | push | pull_request |
+|---|---|---|
+| Testes (macos-latest, Python 3.10) | aprovado | cancelado (sem runner) |
+| Testes (macos-latest, Python 3.13) | cancelado (sem runner) | cancelado (sem runner) |
+| Scripts de partida (macos-latest) | aprovado | cancelado (sem runner) |
+| Instalação limpa (macos-latest) | cancelado (sem runner) | aprovado |
+| Testes (macos-15-intel, Python 3.10) | — | aprovado |
+| Testes (macos-15-intel, Python 3.13) | — | aprovado |
+
+Motivo dos cancelamentos, nas anotações do GitHub: "The job was not acquired by Runner of type hosted even after
+multiple attempts" / "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times".
+Nenhum job falhou por código. Compatibilidade arm64 comprovada para Python 3.10, scripts e instalação; **Python 3.13 em
+arm64 segue sem comprovação**.
+
+## 8. Plano de migração de modelo (não executado)
+
+Fonte oficial consultada em 2026-12-04: gpt-5-mini US$ 0,25 / 2,00 por 1M (Standard), "Deprecated", suporta
+`/v1/chat/completions`, é modelo de raciocínio; a página não informa `max_tokens`/`temperature`. gpt-4.1-nano: "Shut down"
+(já recusado pelo código). Passos propostos, sem interromper o padrão atual:
+1. Conferir na referência da API os parâmetros aceitos pelo modelo escolhido (o código envia `max_tokens`).
+2. Acrescentar o modelo a `PRICES`/`MODEL_STATUS` com teste de associação modelo/preço.
+3. Validar no simulador; depois uma chamada real autorizada.
+4. Só então trocar o padrão `gpt-4o-mini`. Enquanto isso, o bloqueio financeiro e o piso de preço continuam valendo.
