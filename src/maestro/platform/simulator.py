@@ -19,6 +19,7 @@ import operator
 import re
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODELS = {"openai": ["sim-gpt-a", "sim-gpt-b"], "anthropic": ["sim-claude-a"], "gemini": ["sim-gemini-a"],
@@ -46,6 +47,10 @@ def _arith(text: str) -> str | None:
 
 
 def _answer(model: str, system: str, prompt: str) -> str:
+    m = re.search(r"BRIDGE-CHALLENGE nonce=([0-9a-f]{16}) a=(\d{1,6}) b=(\d{1,6})", prompt)
+    if m:  # desafio do AI_EXTERNAL_BRIDGE; a variante -b erra a soma de propósito (teste negativo)
+        total = int(m.group(2)) + int(m.group(3)) + (1 if model.endswith("-b") else 0)
+        return f"BRIDGE-{m.group(1)}-{total}"
     if "Responda SOMENTE com JSON" in prompt:  # planejador: plano determinístico com dependência
         return json.dumps({"subtasks": [
             {"id": "s1", "title": "levantamento", "instructions": "Liste os fatos: 17 * 23 + 4", "role": "pesquisador",
@@ -78,10 +83,12 @@ class _H(BaseHTTPRequestHandler):
         return (auth.removeprefix("Bearer ") if auth else "") or self.headers.get("x-api-key", "") \
             or self.headers.get("x-goog-api-key", "") or self.headers.get("api-key", "")
 
-    def _reply(self, code: int, obj: dict) -> None:
+    def _reply(self, code: int, obj: dict, extra: dict | None = None) -> None:
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("content-type", "application/json")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("content-length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
@@ -155,9 +162,11 @@ class _H(BaseHTTPRequestHandler):
         else:
             msgs = body["messages"]
             text = _answer(body["model"], msgs[0]["content"], msgs[-1]["content"])
-            self._reply(200, {"model": body["model"], "choices": [{"message": {"role": "assistant", "content": text},
-                                                                    "finish_reason": "stop"}],
-                              "usage": {"prompt_tokens": len(json.dumps(msgs)) // 4, "completion_tokens": len(text) // 4}})
+            sid = uuid.uuid4().hex
+            self._reply(200, {"id": f"chatcmpl-sim{sid[:20]}", "object": "chat.completion", "model": body["model"],
+                              "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+                              "usage": {"prompt_tokens": len(json.dumps(msgs)) // 4, "completion_tokens": len(text) // 4}},
+                        {"x-request-id": f"req_sim{sid[20:]}"})
 
 
     def _stream(self, fam: str, body: dict) -> None:

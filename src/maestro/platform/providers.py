@@ -121,6 +121,8 @@ class Reply:
     model: str
     latency: float
     raw_finish: str | None = None
+    response_id: str | None = None  # id da resposta no provedor (ex.: "chatcmpl-..."), quando o provedor o envia
+    request_id: str | None = None   # cabeçalho x-request-id da resposta HTTP, quando presente
 
 
 def _open(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str):
@@ -157,9 +159,12 @@ def _open(method: str, url: str, headers: dict[str, str], body: dict | None, tim
         raise ProviderError(f"falha de rede: {type(exc).__name__}") from None
 
 
-def _request(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str) -> dict:
+def _request_meta(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float,
+                  secret: str) -> tuple[dict, str | None]:
+    """Como ``_request``, mas devolve também o cabeçalho ``x-request-id`` (rastreabilidade no provedor)."""
     resp = _open(method, url, headers, body, timeout, secret)
     try:
+        rid = _clean_id(resp.headers.get("x-request-id")) if getattr(resp, "headers", None) is not None else None
         raw = resp.read(MAX_RESPONSE_BYTES + 1)
     except TimeoutError:
         raise ProviderTimeout(f"sem resposta em {timeout:.0f}s") from None
@@ -170,9 +175,21 @@ def _request(method: str, url: str, headers: dict[str, str], body: dict | None, 
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ProviderError("resposta grande demais")
     try:
-        return json.loads(raw)
+        return json.loads(raw), rid
     except ValueError:
         raise ProviderError("resposta não é JSON") from None
+
+
+def _request(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str) -> dict:
+    return _request_meta(method, url, headers, body, timeout, secret)[0]
+
+
+_ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
+
+
+def _clean_id(v) -> str | None:
+    """Aceita só identificadores curtos e imprimíveis (um cabeçalho/campo hostil não injeta nada nos logs)."""
+    return v if isinstance(v, str) and _ID_RE.fullmatch(v) else None
 
 
 class Cancelled(ProviderError):
@@ -323,13 +340,13 @@ class Provider:
                                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
             if temperature is not None:
                 body["temperature"] = temperature
-            r = _request("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+            r, rid = _request_meta("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
             try:
                 ch = r["choices"][0]
                 text = ch["message"].get("content") or ""
                 u = r.get("usage") or {}
                 return Reply(text, u.get("prompt_tokens"), u.get("completion_tokens"), r.get("model", model),
-                             time.monotonic() - t0, ch.get("finish_reason"))
+                             time.monotonic() - t0, ch.get("finish_reason"), _clean_id(r.get("id")), rid)
             except (KeyError, IndexError, TypeError, AttributeError):
                 raise ProviderError("formato inesperado em chat/completions") from None
         if f == "anthropic":
