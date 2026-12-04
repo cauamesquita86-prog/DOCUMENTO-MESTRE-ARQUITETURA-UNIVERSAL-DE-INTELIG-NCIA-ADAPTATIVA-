@@ -52,6 +52,10 @@ flowchart LR
 `runs(user_id, mode, prompt, status, result, cost_est, cost_known, tokens)` · `calls(run_id, user_id, step, provider, model, status, error, latency, tokens, cost_est)` ·
 `teams(user_id, name, spec)` · `audit(user_id, action, detail)`. Toda consulta de dados filtra por `user_id`.
 
+**Identidade permanente (esquema v6):** toda tabela com `id INTEGER PRIMARY KEY` usa `AUTOINCREMENT` — um id
+apagado nunca é reaproveitado. Referências salvas (passos e consolidador das equipes, alvos das etapas dos workflows)
+guardam `credential_id` **e** `provider`; a execução recusa a referência se a conexão for de outro provedor.
+
 ## 4. Contratos HTTP
 
 | Método e rota | Função |

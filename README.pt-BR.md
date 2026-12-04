@@ -170,7 +170,7 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
   instavel  qualidade média=0.86 incerteza=0.110 utilidade esperada=0.853
 ```
 
-O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. Resultado medido de `pytest` em 2026-11-29 (Linux, Python 3.13, com Playwright e Chromium): `991 passed, 8 skipped`. Sem Playwright, os testes de navegador são ignorados; no Windows/macOS alguns testes específicos de POSIX também são ignorados (na CI, Windows/Python 3.13: `945 passed, 15 skipped`, medido no PR #21). Uma parte da contagem são casos gerados dos testes de propriedade e de fuzz, não testes escritos um a um.
+O exemplo faz dois especialistas competirem: uma ferramenta exata e uma função que erra de propósito. O roteador aprende a preferir a correta, e a memória confirma a própria integridade. Resultado medido de `pytest` em 2026-11-29 (Linux, Python 3.13, com Playwright e Chromium): `996 passed, 8 skipped`. Sem Playwright, os testes de navegador são ignorados; no Windows/macOS alguns testes específicos de POSIX também são ignorados (na CI, Windows/Python 3.13: `945 passed, 15 skipped`, medido no PR #21). Uma parte da contagem são casos gerados dos testes de propriedade e de fuzz, não testes escritos um a um.
 
 ## 3. Arquitetura
 
@@ -226,7 +226,7 @@ ferramentas de cada ecossistema e aparecem como "não verificado").
 ```
 .
 ├── src/maestro/            # biblioteca (núcleo sem dependências de execução) e platform/ (plataforma web e MAVE)
-├── tests/                  # 36 arquivos de teste pytest + conftest.py (categorias)
+├── tests/                  # 37 arquivos de teste pytest + conftest.py (categorias)
 │   └── e2e/                # teste de navegador (opcional)
 ├── examples/quickstart.py  # primeiro contato, sem rede nem credenciais
 ├── benchmarks/results/     # resultados versionados do benchmark (RESULTS.md, results.json, summary.json, MAVE_BENCH.md)
@@ -353,7 +353,7 @@ Mais em [docs/EXECUCAO.md](docs/EXECUCAO.md).
 
 | Categoria | Comando | O que verifica |
 |---|---|---|
-| Todos | `pytest` | medido em 2026-11-29: `991 passed, 8 skipped` (≈ 3,5 min, Linux, com Chromium) |
+| Todos | `pytest` | medido em 2026-11-29: `996 passed, 8 skipped` (≈ 3,5 min, Linux, com Chromium) |
 | Isolamento | `pytest -m isolation` | processos reais: exceção, morte, laço infinito, travamento, SIGTERM ignorado, memória, reinício, canal quebrado, mensagem inválida, paralelismo |
 | Concorrência | `pytest -m concurrency` | 2/10/50/100 threads na mesma instância; orçamento sob disputa; snapshots durante operação; estresse |
 | Recuperação | `pytest -m recovery` | processo morto (SIGKILL) durante gravações; arquivo e página corrompidos; restauração de backup |
@@ -365,7 +365,7 @@ Mais em [docs/EXECUCAO.md](docs/EXECUCAO.md).
 | Desempenho | `pytest -m performance -s` | vazão do núcleo e da memória (limites folgados) |
 | Benchmark | `pytest -m benchmark` | reprodutibilidade e oráculo como limite superior |
 | Navegador | `pytest -m e2e` | opcional; requer Playwright (e Pyodide local para a demonstração antiga); inclui os testes da interface em inglês e português |
-| Mutação | `python scripts/mutation_check.py` | controles críticos: 35/35 mutantes detectados (2026-11-29) |
+| Mutação | `python scripts/mutation_check.py` | controles críticos: 36/36 mutantes detectados (2026-11-29) |
 | Cobertura | `pytest --cov=maestro` | a CI exige ≥ 80%; medido 83% (Windows, Python 3.13, 2026-11-29) |
 | Estático | `ruff check src tests scripts examples` | — |
 

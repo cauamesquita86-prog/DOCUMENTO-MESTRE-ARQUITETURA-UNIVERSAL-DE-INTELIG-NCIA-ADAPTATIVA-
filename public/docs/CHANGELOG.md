@@ -3,6 +3,20 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado] — Identidade permanente (banco v6)
+
+### Corrigido
+- **Ids reaproveitados:** o SQLite reaproveitava o id do último registro apagado; uma equipe salva com a conexão OpenAI
+  nº 2 passava a rodar, sem aviso, numa conexão Anthropic criada depois com o mesmo nº 2 (reproduzido). Agora:
+  - migração versionada **v6**: toda tabela com `id INTEGER PRIMARY KEY` é recriada com `AUTOINCREMENT` (ids nunca se
+    repetem), preservando linhas, valores, índices e restrições; dentro de uma transação (falha → ROLLBACK, banco fica
+    na v5); instalações novas já nascem assim;
+  - equipes e workflows guardam o **provedor** de cada referência; a execução recusa a referência se o provedor mudar;
+    a migração preenche o provedor das referências existentes a partir da conexão atual;
+  - referência a conexão apagada continua inválida ("conexão não encontrada").
+- Limite declarado: um id que já tinha sido reaproveitado **antes** da v6 não pode ser detectado a posteriori.
+- 5 testes (migração numa cópia v5, ROLLBACK, instalação nova, reaproveitamento, provedor trocado) e 1 mutante.
+
 ## [Não lançado] — Auditoria pós-integração (PRs #22 e #23)
 
 ### Corrigido
@@ -16,9 +30,8 @@ versionamento [SemVer](https://semver.org/lang/pt-BR/).
   digitados e identificadores não são mais traduzidas.
 - 4 testes de regressão (cada um falha no código anterior) e 1 mutante novo (35/35).
 
-### Encontrado e NÃO corrigido (exige decisão: muda modelo de dados/contrato)
-- Equipes, workflows e planos guardam `credential_id`; o SQLite reaproveita o id de uma conexão apagada, e uma equipe
-  salva com uma conexão OpenAI passou a rodar, sem aviso, numa conexão Anthropic criada depois (reproduzido).
+### Encontrado nesta auditoria e corrigido depois (ver "Identidade permanente (banco v6)")
+- Equipes, workflows e planos guardam `credential_id`; o SQLite reaproveitava o id de uma conexão apagada.
 
 ## [Não lançado] — Internacionalização (inglês / português do Brasil)
 

@@ -13,10 +13,10 @@ import time
 from typing import Any
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pw TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, pw TEXT NOT NULL,
     plan TEXT NOT NULL DEFAULT 'free', created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS credentials (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, provider TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS credentials (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, provider TEXT NOT NULL,
     label TEXT NOT NULL, secret BLOB NOT NULL, hint TEXT NOT NULL, base_url TEXT, status TEXT NOT NULL DEFAULT 'não testada',
     status_detail TEXT, models TEXT NOT NULL DEFAULT '[]', checked REAL, created REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_cred_user ON credentials(user_id);
@@ -25,29 +25,29 @@ CREATE TABLE IF NOT EXISTS prices (user_id INTEGER NOT NULL, provider TEXT NOT N
     PRIMARY KEY (user_id, provider, model));
 CREATE TABLE IF NOT EXISTS budgets (user_id INTEGER PRIMARY KEY, per_run REAL, daily REAL, monthly REAL,
     confirm_unknown_cost INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, mode TEXT NOT NULL, prompt TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, mode TEXT NOT NULL, prompt TEXT NOT NULL,
     status TEXT NOT NULL, result TEXT, created REAL NOT NULL, finished REAL, cost_est REAL NOT NULL DEFAULT 0,
     cost_known INTEGER NOT NULL DEFAULT 1, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, id);
-CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
     step TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, status TEXT NOT NULL, error TEXT,
     latency REAL, tokens_in INTEGER, tokens_out INTEGER, cost_est REAL, created REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_calls_user ON calls(user_id, created);
-CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL,
     spec TEXT NOT NULL, created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT NOT NULL, detail TEXT,
+CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, action TEXT NOT NULL, detail TEXT,
     created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS ratings (user_id INTEGER NOT NULL, call_id INTEGER NOT NULL, score REAL NOT NULL, created REAL NOT NULL,
     PRIMARY KEY (user_id, call_id));
-CREATE TABLE IF NOT EXISTS plans (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, prompt TEXT NOT NULL, plan TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS plans (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, prompt TEXT NOT NULL, plan TEXT NOT NULL,
     status TEXT NOT NULL, run_id INTEGER, created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS workflows (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS workflows (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL,
     created REAL NOT NULL, updated REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS wf_runs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, workflow_id INTEGER NOT NULL, input TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS wf_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, workflow_id INTEGER NOT NULL, input TEXT NOT NULL,
     state TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL,
     retention_days INTEGER, created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL, text TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL, text TEXT NOT NULL,
     source TEXT NOT NULL, run_id INTEGER, created REAL NOT NULL, expires REAL);
 CREATE INDEX IF NOT EXISTS idx_mem ON memories(user_id, project_id);
 CREATE TABLE IF NOT EXISTS model_prefs (user_id INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
@@ -55,19 +55,19 @@ CREATE TABLE IF NOT EXISTS model_prefs (user_id INTEGER NOT NULL, provider TEXT 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS azure_links (user_id INTEGER PRIMARY KEY, tenant TEXT NOT NULL, secret BLOB NOT NULL,
     created REAL NOT NULL, updated REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS mave_projects (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS mave_projects (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL,
     source TEXT NOT NULL, budget_usd REAL NOT NULL DEFAULT 0, allow_exec INTEGER NOT NULL DEFAULT 0,
     allow_fix INTEGER NOT NULL DEFAULT 0, allow_net INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS mave_secrets (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER,
+CREATE TABLE IF NOT EXISTS mave_secrets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, project_id INTEGER,
     name TEXT NOT NULL, secret BLOB NOT NULL, created REAL NOT NULL, last_used REAL);
-CREATE TABLE IF NOT EXISTS mave_runs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+CREATE TABLE IF NOT EXISTS mave_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
     objective TEXT NOT NULL, status TEXT NOT NULL, progress TEXT, report TEXT, created REAL NOT NULL, finished REAL);
-CREATE TABLE IF NOT EXISTS mave_knowledge (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+CREATE TABLE IF NOT EXISTS mave_knowledge (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
     kind TEXT NOT NULL, signature TEXT NOT NULL, summary TEXT NOT NULL, evidence_run INTEGER, confidence TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'ativo', seen INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, updated REAL NOT NULL,
     UNIQUE(project_id, kind, signature));
 """
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MIGRATIONS = {
     # v1 -> v2: 2FA, versão de senha (invalida sessões ao trocar), sessões com criação
     2: ["ALTER TABLE users ADD COLUMN totp_secret BLOB", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0",
@@ -92,6 +92,69 @@ CREATE TABLE IF NOT EXISTS mave_secrets (id INTEGER PRIMARY KEY, user_id INTEGER
 CREATE TABLE IF NOT EXISTS mave_runs (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
     objective TEXT NOT NULL, status TEXT NOT NULL, progress TEXT, report TEXT, created REAL NOT NULL, finished REAL);""".split(";") if t.strip()],
 }
+
+
+def _migrate_v6_permanent_ids(db: sqlite3.Connection) -> None:
+    """v5 -> v6: ids que NUNCA se repetem e referências presas ao provedor.
+
+    1. Toda tabela com ``id INTEGER PRIMARY KEY`` é recriada com ``AUTOINCREMENT`` (o SQLite reaproveitava o id do último
+       registro apagado: uma equipe salva com a conexão OpenAI nº 2 passava a usar uma conexão Anthropic nova nº 2).
+       Linhas, colunas, valores, índices e restrições são preservados (cópia linha a linha, mesma definição de colunas).
+    2. Referências salvas em JSON (passos e consolidador das equipes, alvos das etapas dos workflows) ganham o campo
+       ``provider`` da conexão atual; a execução recusa a referência se o provedor mudar.
+    Roda dentro da transação da migração: qualquer erro desfaz tudo (ROLLBACK) e o banco continua na v5.
+    Limite: um id que JÁ tinha sido reaproveitado antes desta versão não pode ser detectado a posteriori."""
+    tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    for t in tables:
+        sql = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (t,)).fetchone()[0]
+        if "AUTOINCREMENT" in sql.upper() or "id INTEGER PRIMARY KEY," not in sql:
+            continue
+        indexes = [r[0] for r in db.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+                                            (t,))]
+        cols = [r[1] for r in db.execute(f'PRAGMA table_info("{t}")')]
+        tmp = f"{t}__v6"
+        body = sql[sql.index("("):].replace("id INTEGER PRIMARY KEY,", "id INTEGER PRIMARY KEY AUTOINCREMENT,", 1)
+        db.execute(f'CREATE TABLE "{tmp}" {body}')
+        collist = ", ".join(f'"{c}"' for c in cols)
+        db.execute(f'INSERT INTO "{tmp}" ({collist}) SELECT {collist} FROM "{t}"')
+        n_old = db.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+        n_new = db.execute(f'SELECT COUNT(*) FROM "{tmp}"').fetchone()[0]
+        if n_old != n_new:  # nunca deve acontecer; se acontecer, a transação inteira é desfeita
+            raise sqlite3.IntegrityError(f"migração v6: {t} tinha {n_old} linhas e a cópia {n_new}")
+        db.execute(f'DROP TABLE "{t}"')
+        db.execute(f'ALTER TABLE "{tmp}" RENAME TO "{t}"')
+        for isql in indexes:
+            db.execute(isql)
+    prov = {r[0]: r[1] for r in db.execute("SELECT id, provider FROM credentials")}
+
+    def pin(target: object) -> None:
+        if isinstance(target, dict) and "provider" not in target:
+            try:
+                cid = int(target.get("credential_id"))
+            except (TypeError, ValueError):
+                return
+            if cid in prov:
+                target["provider"] = prov[cid]
+    for tid, spec in db.execute("SELECT id, spec FROM teams").fetchall():
+        try:
+            sp = json.loads(spec)
+        except ValueError:
+            continue
+        for st in sp.get("steps") or []:
+            pin(st)
+        pin(sp.get("consolidator"))
+        db.execute("UPDATE teams SET spec=? WHERE id=?", (json.dumps(sp), tid))
+    for wid, spec in db.execute("SELECT id, spec FROM workflows").fetchall():
+        try:
+            sp = json.loads(spec)
+        except ValueError:
+            continue
+        for st in sp.get("steps") or []:
+            pin(st.get("target"))
+        db.execute("UPDATE workflows SET spec=? WHERE id=?", (json.dumps(sp), wid))
+
+
+MIGRATIONS[6] = [_migrate_v6_permanent_ids]
 SESSION_TTL = 7 * 24 * 3600
 
 
@@ -129,6 +192,9 @@ class Store:
             self._db.execute("BEGIN")
             try:
                 for stmt in MIGRATIONS[v]:
+                    if callable(stmt):  # migração em Python (mesma transação)
+                        stmt(self._db)
+                        continue
                     try:
                         self._db.execute(stmt)
                     except sqlite3.OperationalError as exc:

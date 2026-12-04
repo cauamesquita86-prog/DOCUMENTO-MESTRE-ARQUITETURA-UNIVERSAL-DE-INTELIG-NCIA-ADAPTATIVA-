@@ -180,7 +180,7 @@ integridade da memória: {'sqlite': True, 'chain': True, 'first_bad_row': None, 
 The example makes two specialists compete: an exact tool and a function that is wrong on purpose. The router learns to
 prefer the correct one, and the memory confirms its own integrity ("tarefas" = tasks, "acurácia" = accuracy, "custo
 médio" = mean cost). Measured `pytest` result on 2026-11-29 (Linux, Python 3.13, with Playwright and Chromium):
-`991 passed, 8 skipped`. Without Playwright, the browser tests are skipped; on Windows/macOS some POSIX-specific tests
+`996 passed, 8 skipped`. Without Playwright, the browser tests are skipped; on Windows/macOS some POSIX-specific tests
 are skipped as well (in CI, Windows/Python 3.13: `945 passed, 15 skipped`, measured on PR #21). Part of the count are
 generated cases from the property-based and fuzz tests, not individually written tests.
 
@@ -238,7 +238,7 @@ version resolution and non-Python vulnerability audits require each ecosystem's 
 ```
 .
 ├── src/maestro/            # library (core without runtime dependencies) and platform/ (web platform and MAVE)
-├── tests/                  # 36 pytest test files + conftest.py (categories)
+├── tests/                  # 37 pytest test files + conftest.py (categories)
 │   └── e2e/                # browser test (optional)
 ├── examples/quickstart.py  # first contact, no network or credentials
 ├── benchmarks/results/     # versioned benchmark results (RESULTS.md, results.json, summary.json, MAVE_BENCH.md)
@@ -366,7 +366,7 @@ More in [docs/EXECUCAO.md](docs/EXECUCAO.md) (Portuguese).
 
 | Category | Command | What it checks |
 |---|---|---|
-| All | `pytest` | measured on 2026-11-29: `991 passed, 8 skipped` (≈ 3.5 min, Linux, with Chromium) |
+| All | `pytest` | measured on 2026-11-29: `996 passed, 8 skipped` (≈ 3.5 min, Linux, with Chromium) |
 | Isolation | `pytest -m isolation` | real processes: exception, death, infinite loop, hang, ignored SIGTERM, memory, restart, broken pipe, invalid message, parallelism |
 | Concurrency | `pytest -m concurrency` | 2/10/50/100 threads on the same instance; contended budget; snapshots during operation; stress |
 | Recovery | `pytest -m recovery` | process killed (SIGKILL) during writes; corrupted file and page; backup restore |
@@ -378,7 +378,7 @@ More in [docs/EXECUCAO.md](docs/EXECUCAO.md) (Portuguese).
 | Performance | `pytest -m performance -s` | core and memory throughput (loose thresholds) |
 | Benchmark | `pytest -m benchmark` | reproducibility and the oracle as an upper bound |
 | Browser | `pytest -m e2e` | optional; requires Playwright (and local Pyodide for the old demo); includes the English/Portuguese interface tests |
-| Mutation | `python scripts/mutation_check.py` | critical controls: 35/35 mutants detected (2026-11-29) |
+| Mutation | `python scripts/mutation_check.py` | critical controls: 36/36 mutants detected (2026-11-29) |
 | Coverage | `pytest --cov=maestro` | CI requires ≥ 80%; 83% measured (Windows, Python 3.13, 2026-11-29) |
 | Static | `ruff check src tests scripts examples` | — |
 

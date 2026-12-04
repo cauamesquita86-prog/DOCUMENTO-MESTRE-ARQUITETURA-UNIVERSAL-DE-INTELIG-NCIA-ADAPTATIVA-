@@ -43,6 +43,7 @@ FILE_MARKERS = {
     "test_mave_langs.py": ["platform", "regression"],
     "test_i18n.py": ["platform", "web", "e2e"],
     "test_docs_i18n.py": ["regression"],
+    "test_permanent_ids.py": ["platform", "regression"],
 }
 NAME_MARKERS = {"regression": ["regression"], "inject": ["security"], "safe": ["security"], "tamper": ["security"],
                 "secret": ["security"], "validation": ["security"], "snapshot": ["security"]}
