@@ -1,0 +1,313 @@
+"""AI_EXTERNAL_BRIDGE — três camadas.
+
+1. unidade: configuração, desafio, custo, travas, novas tentativas (sem rede);
+2. integração SIMULADA: simulador local em 127.0.0.1 — rotulada SIMULADO, NUNCA prova comunicação real;
+3. real: preparada e PULADA por padrão (exige MAESTRO_BRIDGE_LIVE=1, chave no ambiente e teto monetário).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from maestro.__main__ import main
+from maestro.bridge import core
+from maestro.platform import providers
+from maestro.platform.simulator import Simulator
+
+pytestmark = pytest.mark.platform
+
+KEY = "sk-test-NAO-REAL-0123456789abcdef"
+
+
+@pytest.fixture(autouse=True)
+def _iso(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAESTRO_BRIDGE_HOME", str(tmp_path / "bridge"))
+    monkeypatch.delenv("MAESTRO_BRIDGE_OPENAI_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("MAESTRO_BRIDGE_MODEL", raising=False)
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    """Qualquer tentativa de rede falha o teste: garante que nada pago sai daqui."""
+    def boom(*a, **k):
+        raise AssertionError("chamada de rede inesperada")
+    monkeypatch.setattr(providers, "_open", boom)
+
+
+@pytest.fixture
+def sim():
+    s = Simulator()
+    yield s
+    s.close()
+
+
+def sim_cfg(s, model="sim-gpt-a", **kw):
+    return core.Config(api_key="sim-bridge", model=model, base_url=s.base_url("openai"), simulated=True, **kw)
+
+
+# ---------- 1. unidade ----------
+
+@pytest.mark.unit
+def test_status_without_key_is_not_configured(no_network):
+    r = core.status(core.Config.from_env())
+    assert r.states == {"CONFIGURADO": False} and "chave ausente" in r.error and r.reached() == "NENHUM"
+
+
+@pytest.mark.unit
+@pytest.mark.security
+@pytest.mark.parametrize("base,msg", [("http://api.openai.com/v1", "TLS"), ("https://proxy.example.com/v1", "não oficial"),
+                                      ("https://api.openai.com.evil.io/v1", "não oficial")])
+def test_only_official_tls_endpoint_counts_as_real(no_network, base, msg):
+    r = core.status(core.Config(api_key=KEY, base_url=base))
+    assert not r.states["CONFIGURADO"] and msg in r.error
+
+
+@pytest.mark.unit
+@pytest.mark.security
+def test_simulated_mode_refuses_remote_hosts(no_network):
+    r = core.status(core.Config(api_key="sim-x", base_url="https://api.openai.com/v1", simulated=True))
+    assert not r.states["CONFIGURADO"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("field,val", [("max_tokens", 0), ("max_tokens", 65), ("timeout", 31), ("retries", 3)])
+def test_hard_limits(no_network, field, val):
+    cfg = core.Config(api_key=KEY)
+    setattr(cfg, field, val)
+    assert core.check_config(cfg)
+
+
+@pytest.mark.unit
+def test_challenge_is_unique_and_strict():
+    a, b = core.Challenge.new(), core.Challenge.new()
+    assert a.nonce != b.nonce and len(a.nonce) == 16
+    assert a.check(f"ok: {a.expected}") and a.check(a.expected + ".")
+    assert not a.check(b.expected) and not a.check(a.expected + "0") and not a.check("x" + a.expected)
+    assert not a.check(f"BRIDGE-{a.nonce}-{a.a + a.b + 1}") and not a.check("")
+    assert a.expected not in a.prompt()  # o prompt não entrega a resposta pronta: exige calcular a soma
+
+
+@pytest.mark.unit
+def test_cost_ceiling_and_unknown_model():
+    ch = core.Challenge.new()
+    cfg = core.Config(api_key=KEY, max_tokens=32, retries=2)
+    one = core.cost_ceiling(core.Config(api_key=KEY, max_tokens=32), ch)
+    assert 0 < one < 0.0002 and core.cost_ceiling(cfg, ch) == pytest.approx(3 * one)
+    with pytest.raises(core.BridgeError, match="sem preço"):
+        core.cost_ceiling(core.Config(api_key=KEY, model="modelo-x"), ch)
+    assert core.cost_ceiling(core.Config(api_key=KEY, model="modelo-x", price_in=1, price_out=1), ch) > 0
+
+
+@pytest.mark.unit
+@pytest.mark.security
+def test_real_roundtrip_refusals_send_nothing(no_network):
+    cfg = core.Config(api_key=KEY)
+    with pytest.raises(core.BridgeError, match="limite monetário obrigatório"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    cfg.max_usd = 5
+    with pytest.raises(core.BridgeError, match="entre 0 e"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    cfg.max_usd = 1e-9
+    with pytest.raises(core.BridgeError, match="excede"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    cfg.max_usd = 0.01
+    with pytest.raises(core.BridgeError, match="--confirm-paid"):
+        core.roundtrip_test(cfg, confirm_paid=False)
+
+
+@pytest.mark.unit
+def test_connect_test_default_makes_no_request(no_network):
+    r = core.connect_test(core.Config(api_key=KEY))
+    assert r.states == {"CONFIGURADO": True} and r.attempts == 0
+
+
+class _FakeProv:
+    def __init__(self, outcomes):
+        self.outcomes, self.calls = list(outcomes), 0
+
+    def chat(self, *a, **k):
+        self.calls += 1
+        o = self.outcomes.pop(0)
+        if isinstance(o, Exception):
+            raise o
+        return o
+
+
+def _official_reply(ch, text=None, rid="req_abc123", resp="chatcmpl-AbCdEf123456", model="gpt-4o-mini-2024-07-18"):
+    return providers.Reply(text if text is not None else ch.expected, 60, 8, model, 0.4, "stop", resp, rid)
+
+
+def _run_fake(monkeypatch, outcomes, **cfgkw):
+    fake = _FakeProv(outcomes)
+    monkeypatch.setattr(core, "_provider", lambda cfg: fake)
+    seen = {}
+    real_new = core.Challenge.new
+
+    def new():
+        seen["ch"] = real_new()
+        return seen["ch"]
+    monkeypatch.setattr(core.Challenge, "new", staticmethod(new))
+    cfg = core.Config(api_key=KEY, max_usd=0.01, **cfgkw)
+    return fake, cfg, seen
+
+
+@pytest.mark.unit
+def test_real_path_states_with_fake_transport(monkeypatch):
+    """Lógica dos quatro estados com transporte FALSO (nenhuma rede): o que a resposta oficial precisa ter."""
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"])
+    r = core.roundtrip_test(cfg, confirm_paid=True, sleep=lambda s: None)
+    assert r.reached() == "ROUNDTRIP VALIDADO" and not r.simulated and r.cost_ceiling_usd > 0
+    assert r.response_id.startswith("chatcmpl-") and r.request_id == "req_abc123" and r.cost_estimate_usd > 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kw", [{"rid": None}, {"resp": None}, {"resp": "resp_xyz"}, {"model": "gpt-4.1-nano"}])
+def test_missing_identifiers_block_authenticity(monkeypatch, kw):
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"], **kw)
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    r = core.roundtrip_test(cfg, confirm_paid=True)
+    assert not r.states["RESPOSTA AUTÊNTICA"] and not r.states["ROUNDTRIP VALIDADO"] and "identificadores" in r.error
+
+
+@pytest.mark.unit
+def test_retry_only_on_transient(monkeypatch):
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, seen = _run_fake(monkeypatch, [providers.RateLimited("429"), providers.ProviderTimeout("t")], retries=2)
+    orig = fake.chat
+
+    def chat(*a, **k):
+        if fake.outcomes:
+            return orig()
+        fake.calls += 1
+        return _official_reply(seen["ch"])
+    fake.chat = chat
+    slept = []
+    r = core.roundtrip_test(cfg, confirm_paid=True, sleep=slept.append)
+    assert r.attempts == 3 and fake.calls == 3 and len(slept) == 2 and r.reached() == "ROUNDTRIP VALIDADO"
+
+    e = providers.ProviderError("HTTP 400"); e.status = 400
+    fake2, cfg2, _ = _run_fake(monkeypatch, [e, e, e], retries=2)
+    r2 = core.roundtrip_test(cfg2, confirm_paid=True, sleep=lambda s: None)
+    assert fake2.calls == 1 and r2.reached() == "CONFIGURADO"
+
+    fake3, cfg3, _ = _run_fake(monkeypatch, [providers.AuthError("401 " + KEY)], retries=2)
+    r3 = core.roundtrip_test(cfg3, confirm_paid=True, sleep=lambda s: None)
+    assert fake3.calls == 1 and KEY not in r3.error and r3.error.startswith("AuthError")
+
+
+@pytest.mark.unit
+@pytest.mark.security
+def test_duplicate_protection(monkeypatch):
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"])
+    assert core.roundtrip_test(cfg, confirm_paid=True).reached() == "ROUNDTRIP VALIDADO"
+    with pytest.raises(core.BridgeError, match="duplicidade"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    (core.home() / "roundtrip.lock").write_text("x")
+    with pytest.raises(core.BridgeError, match="em andamento"):
+        core.roundtrip_test(cfg, confirm_paid=True)
+    assert (core.home() / "roundtrip.lock").exists()  # trava de outra execução não é apagada
+
+
+@pytest.mark.unit
+@pytest.mark.security
+def test_evidence_has_no_secret(monkeypatch):
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"], text=f"{seen['ch'].expected} {KEY}")
+    r = core.roundtrip_test(cfg, confirm_paid=True)
+    p = core.save(r)
+    body = p.read_text()
+    assert KEY not in body and json.loads(body)["reached"] == "ROUNDTRIP VALIDADO"
+    if os.name == "posix":
+        assert (p.stat().st_mode & 0o077) == 0
+
+
+@pytest.mark.unit
+def test_provider_reply_backward_compatible():
+    r = providers.Reply("t", 1, 2, "m", 0.1)
+    assert r.response_id is None and r.request_id is None and r.raw_finish is None
+    assert providers._clean_id("req_1-a.b:c") == "req_1-a.b:c"
+    assert providers._clean_id("x\r\nSet-Cookie: a") is None and providers._clean_id(5) is None
+
+
+# ---------- 2. integração SIMULADA ----------
+
+@pytest.mark.integration
+def test_simulated_roundtrip_is_labeled(sim):
+    r = core.roundtrip_test(sim_cfg(sim))
+    assert r.simulated and r.label.startswith("SIMULADO") and r.reached() == "ROUNDTRIP VALIDADO"
+    assert r.response_id.startswith("chatcmpl-sim") and r.request_id.startswith("req_sim")
+    assert r.cost_ceiling_usd is None  # simulado não é tarifado nem consome a trava de cooldown
+
+
+@pytest.mark.integration
+def test_simulated_wrong_answer_fails_challenge(sim):
+    r = core.roundtrip_test(sim_cfg(sim, model="sim-gpt-b"))
+    assert r.states["RESPOSTA AUTÊNTICA"] and not r.states["ROUNDTRIP VALIDADO"] and "desafio" in r.error
+
+
+@pytest.mark.integration
+def test_simulated_connect_and_auth_failure(sim):
+    assert core.connect_test(sim_cfg(sim), network=True).states["CONECTADO"]
+    bad = sim_cfg(sim)
+    bad.api_key = "sim-bad-key"
+    r = core.roundtrip_test(bad)
+    assert r.error.startswith("AuthError") and r.reached() == "CONFIGURADO" and r.attempts == 1
+
+
+@pytest.mark.integration
+def test_provider_captures_ids_from_simulator(sim):
+    p = providers.Provider(providers.PROVIDERS["openai"], "sim-x", base_url=sim.base_url("openai"))
+    rep = p.chat("sim-gpt-a", "s", "17 * 23 + 4", max_tokens=16)
+    assert "395" in rep.text and rep.response_id.startswith("chatcmpl-") and rep.request_id.startswith("req_")
+
+
+@pytest.mark.integration
+@pytest.mark.ux
+def test_cli_end_to_end_simulated(capsys):
+    assert main(["ai-bridge", "status"]) == 1
+    assert "CONFIGURADO" in capsys.readouterr().out
+    assert main(["ai-bridge", "roundtrip-test", "--simulate"]) == 0
+    out = capsys.readouterr().out
+    assert "SIMULADO — não é comunicação real" in out and "ROUNDTRIP VALIDADO (SIMULADO)" in out
+    assert main(["ai-bridge", "report"]) == 0
+    out = capsys.readouterr().out
+    assert "SIMULADO" in out and "comunicação real NÃO VALIDADA" in out
+    assert main(["ai-bridge", "report", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["simulated"] is True
+
+
+@pytest.mark.integration
+@pytest.mark.ux
+@pytest.mark.security
+def test_cli_real_refusals(monkeypatch, capsys, no_network):
+    monkeypatch.setenv("MAESTRO_BRIDGE_OPENAI_KEY", KEY)
+    assert main(["ai-bridge", "roundtrip-test"]) == 2
+    assert "limite monetário" in capsys.readouterr().out
+    assert main(["ai-bridge", "roundtrip-test", "--max-usd", "0.01"]) == 2
+    assert "--confirm-paid" in capsys.readouterr().out
+    assert main(["ai-bridge", "connect-test", "--json"]) == 0
+    out = capsys.readouterr().out
+    assert KEY not in out and json.loads(out)["states"] == {"CONFIGURADO": True}
+
+
+# ---------- 3. real (PENDENTE: pulado por padrão) ----------
+
+@pytest.mark.skipif(os.environ.get("MAESTRO_BRIDGE_LIVE") != "1" or not os.environ.get("MAESTRO_BRIDGE_LIVE_KEY")
+                    or not os.environ.get("MAESTRO_BRIDGE_LIVE_MAX_USD"),
+                    reason="teste REAL e PAGO: exige MAESTRO_BRIDGE_LIVE=1, MAESTRO_BRIDGE_LIVE_KEY e MAESTRO_BRIDGE_LIVE_MAX_USD")
+def test_live_roundtrip_official_openai(monkeypatch):
+    monkeypatch.setenv("MAESTRO_BRIDGE_OPENAI_KEY", os.environ["MAESTRO_BRIDGE_LIVE_KEY"])
+    cfg = core.Config.from_env(max_usd=float(os.environ["MAESTRO_BRIDGE_LIVE_MAX_USD"]))
+    assert core.connect_test(cfg, network=True).states.get("CONECTADO")
+    r = core.roundtrip_test(cfg, confirm_paid=True)
+    core.save(r)
+    assert not r.simulated and r.endpoint_host == core.OFFICIAL_HOST and r.reached() == "ROUNDTRIP VALIDADO", r.error
