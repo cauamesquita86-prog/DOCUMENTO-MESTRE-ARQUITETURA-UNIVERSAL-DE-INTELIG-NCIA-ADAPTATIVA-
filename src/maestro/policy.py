@@ -100,7 +100,7 @@ class PolicyGate:
             decision = {"action": "promoted", "reason": "bootstrap: não havia política estável",
                         "candidate_utility": statistics.fmean(u_c)}
         else:
-            d = [a - b for a, b in zip(u_c, u_s)]
+            d = [a - b for a, b in zip(u_c, u_s, strict=True)]
             mean = statistics.fmean(d)
             se = statistics.stdev(d) / math.sqrt(len(d)) if len(d) > 1 else float("inf")
             lower = mean - 1.96 * se

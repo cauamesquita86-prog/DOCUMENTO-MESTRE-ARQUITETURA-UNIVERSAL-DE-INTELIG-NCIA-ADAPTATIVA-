@@ -17,11 +17,16 @@ ver docs/PLATAFORMA.md §Validação.
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from ..openai_contract import limit_field
+from ..netsafe import OPENER as _OPENER  # 3xx nunca é seguido (ver maestro/netsafe.py)
+from ..netsafe import NoRedirect as _NoRedirect  # noqa: F401  (nome mantido por compatibilidade)
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,9 +39,47 @@ _ECHOED_KEY = re.compile(r"(?i)((?:api[ _-]?key|key|token)(?: provided)?\s*[:=]\
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}")
 
 
+MAX_USAGE_TOKENS = 10**8  # contagem de tokens acima disso numa chamada é tratada como inválida (custo desconhecido)
+
+
+def usage_tokens(v: Any) -> int | None:
+    """Contagem de tokens vinda do provedor, validada: inteiro (ou float integral) finito em [0, MAX_USAGE_TOKENS].
+    Qualquer outra coisa (negativo, NaN, inf, texto, bool, enorme) -> None = custo DESCONHECIDO. Antes um valor
+    negativo virava custo negativo e reduzia o gasto registrado (orçamento e teto global contornáveis)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if isinstance(v, float) and not (math.isfinite(v) and v.is_integer()):
+        return None
+    v = int(v)
+    return v if 0 <= v <= MAX_USAGE_TOKENS else None
+
+
 class ProviderError(RuntimeError):
     kind = "error"
     status: int | None = None  # código HTTP, quando a falha veio de uma resposta HTTP
+
+
+# Erros que só acontecem DEPOIS de o pedido chegar ao provedor (resposta parcial, inválida, corte no meio, 500):
+# o provedor pode ter processado e cobrado. Falhas antes do envio (DNS, conexão recusada) não entram aqui.
+_AFTER_SEND_MARKERS = ("fluxo interrompido", "fluxo parado", "resposta não é JSON", "resposta grande demais",
+                       "formato inesperado", "resposta vazia", "erro no fluxo")
+_AFTER_SEND_NET = ("ConnectionResetError", "RemoteDisconnected", "IncompleteRead", "BrokenPipeError",
+                   "ConnectionAbortedError")
+
+
+def reached_provider(exc: BaseException) -> bool:
+    """True se o erro implica que o pedido chegou ao provedor e PODE ter sido cobrado (custo nunca zero)."""
+    if isinstance(exc, ProviderTimeout):
+        return True
+    msg = str(exc)
+    m = re.search(r"HTTP (\d{3})", msg)
+    code = getattr(exc, "status", None) or (int(m.group(1)) if m else None)
+    if code in (500, 502, 504):
+        return True
+    if any(k in msg for k in _AFTER_SEND_MARKERS):
+        return True
+    return msg.startswith("falha de rede") and any(k in msg for k in _AFTER_SEND_NET)
+
 
 
 class AuthError(ProviderError):
@@ -84,6 +127,7 @@ PROVIDERS: dict[str, ProviderSpec] = {p.id: p for p in [
 AZURE_OPENAI_API = "2024-10-21"            # chat/completions por implantação
 AZURE_OPENAI_LIST_API = "2023-03-15-preview"  # listagem de implantações no plano de dados (alguns recursos não oferecem)
 AZURE_FOUNDRY_API = "2024-05-01-preview"   # Azure AI Model Inference API
+_AZURE_MCT: set[tuple[str, str]] = set()  # implantações Azure que exigem max_completion_tokens (aprendido)
 _AZURE_HOST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\.(openai\.azure\.com|cognitiveservices\.azure\.com|services\.ai\.azure\.com)$")
 
 
@@ -121,6 +165,10 @@ class Reply:
     model: str
     latency: float
     raw_finish: str | None = None
+    response_id: str | None = None  # id da resposta no provedor (ex.: "chatcmpl-..."), quando o provedor o envia
+    request_id: str | None = None   # cabeçalho x-request-id (ou request-id, Anthropic) da resposta HTTP, quando presente
+
+
 
 
 def _open(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str):
@@ -129,7 +177,7 @@ def _open(method: str, url: str, headers: dict[str, str], body: dict | None, tim
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"content-type": "application/json", "user-agent": "maestro-platform", **headers})
     try:
-        return urllib.request.urlopen(req, timeout=timeout)
+        return _OPENER.open(req, timeout=timeout)
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
@@ -157,9 +205,12 @@ def _open(method: str, url: str, headers: dict[str, str], body: dict | None, tim
         raise ProviderError(f"falha de rede: {type(exc).__name__}") from None
 
 
-def _request(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str) -> dict:
+def _request_meta(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float,
+                  secret: str) -> tuple[dict, str | None]:
+    """Como ``_request``, mas devolve também o cabeçalho ``x-request-id`` (rastreabilidade no provedor)."""
     resp = _open(method, url, headers, body, timeout, secret)
     try:
+        rid = _clean_id(resp.headers.get("x-request-id") or resp.headers.get("request-id")) if getattr(resp, "headers", None) is not None else None
         raw = resp.read(MAX_RESPONSE_BYTES + 1)
     except TimeoutError:
         raise ProviderTimeout(f"sem resposta em {timeout:.0f}s") from None
@@ -170,9 +221,21 @@ def _request(method: str, url: str, headers: dict[str, str], body: dict | None, 
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ProviderError("resposta grande demais")
     try:
-        return json.loads(raw)
+        return json.loads(raw), rid
     except ValueError:
         raise ProviderError("resposta não é JSON") from None
+
+
+def _request(method: str, url: str, headers: dict[str, str], body: dict | None, timeout: float, secret: str) -> dict:
+    return _request_meta(method, url, headers, body, timeout, secret)[0]
+
+
+_ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
+
+
+def _clean_id(v) -> str | None:
+    """Aceita só identificadores curtos e imprimíveis (um cabeçalho/campo hostil não injeta nada nos logs)."""
+    return v if isinstance(v, str) and _ID_RE.fullmatch(v) else None
 
 
 class Cancelled(ProviderError):
@@ -250,6 +313,24 @@ class Provider:
             body.pop("stream_options", None)  # não faz parte da Model Inference API
         return body
 
+    def _send_chat(self, opener, model: str, body: dict, timeout: float):
+        """Envia o chat; no Azure OpenAI, implantações de modelos de raciocínio (série o, GPT-5) RECUSAM
+        ``max_tokens`` (HTTP 400, "use max_completion_tokens"). O nome da implantação é livre, então o modelo não é
+        conhecido antes do envio: na recusa, refaz UMA vez com ``max_completion_tokens`` e memoriza por implantação.
+        Uma recusa de validação (400) acontece antes da inferência (sem geração de tokens)."""
+        key = (self.base, model)
+        if self.spec.family == "azure_openai" and key in _AZURE_MCT and "max_tokens" in body:
+            body["max_completion_tokens"] = body.pop("max_tokens")
+        try:
+            return opener("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+        except ProviderError as exc:
+            if not (self.spec.family == "azure_openai" and exc.status == 400 and "max_tokens" in body
+                    and "max_completion_tokens" in str(exc)):
+                raise
+            body["max_completion_tokens"] = body.pop("max_tokens")
+            _AZURE_MCT.add(key)
+            return opener("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+
     def list_models(self, timeout: float = 20.0) -> list[ModelInfo]:
         f, out = self.spec.family, []
         if f == "azure_openai":
@@ -313,23 +394,27 @@ class Provider:
                 url = f"{self.base}/models?pageSize=200&pageToken={urllib.parse.quote(tok)}"
         return sorted(out, key=lambda m: m.id)
 
+    def _limit(self, max_tokens: int, reasoning_effort: str | None) -> dict[str, Any]:
+        """Campo de limite de saída (contrato em ``maestro.openai_contract``)."""
+        return limit_field(self.spec.id == "openai", max_tokens, reasoning_effort)
+
     def chat(self, model: str, system: str, prompt: str, max_tokens: int = 1024, timeout: float = 60.0,
-             temperature: float | None = None) -> Reply:
+             temperature: float | None = None, reasoning_effort: str | None = None) -> Reply:
         if not isinstance(model, str) or not _MODEL_RE.fullmatch(model) or ".." in model:
             raise ProviderError("identificador de modelo inválido")
         t0, f = time.monotonic(), self.spec.family
         if f in ("openai", "azure_openai", "azure_foundry"):
-            body: dict[str, Any] = {"model": model, "max_tokens": max_tokens,
+            body: dict[str, Any] = {"model": model, **self._limit(max_tokens, reasoning_effort),
                                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
             if temperature is not None:
                 body["temperature"] = temperature
-            r = _request("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+            r, rid = self._send_chat(_request_meta, model, body, timeout)
             try:
                 ch = r["choices"][0]
                 text = ch["message"].get("content") or ""
                 u = r.get("usage") or {}
                 return Reply(text, u.get("prompt_tokens"), u.get("completion_tokens"), r.get("model", model),
-                             time.monotonic() - t0, ch.get("finish_reason"))
+                             time.monotonic() - t0, ch.get("finish_reason"), _clean_id(r.get("id")), rid)
             except (KeyError, IndexError, TypeError, AttributeError):
                 raise ProviderError("formato inesperado em chat/completions") from None
         if f == "anthropic":
@@ -337,12 +422,12 @@ class Provider:
                     "messages": [{"role": "user", "content": prompt}]}
             if temperature is not None:
                 body["temperature"] = temperature
-            r = _request("POST", f"{self.base}/v1/messages", self._h(), body, timeout, self.key)
+            r, rid = _request_meta("POST", f"{self.base}/v1/messages", self._h(), body, timeout, self.key)
             try:
                 text = "".join(b.get("text", "") for b in r["content"] if b.get("type") == "text")
                 u = r.get("usage") or {}
                 return Reply(text, u.get("input_tokens"), u.get("output_tokens"), r.get("model", model),
-                             time.monotonic() - t0, r.get("stop_reason"))
+                             time.monotonic() - t0, r.get("stop_reason"), _clean_id(r.get("id")), rid)
             except (KeyError, TypeError, AttributeError):
                 raise ProviderError("formato inesperado em messages") from None
         body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -357,13 +442,13 @@ class Provider:
             u = r.get("usageMetadata") or {}
             if not text and not cand:
                 raise ProviderError("resposta vazia (possível bloqueio de segurança do provedor)")
-            return Reply(text, u.get("promptTokenCount"), u.get("candidatesTokenCount"), model,
-                         time.monotonic() - t0, cand.get("finishReason"))
+            return Reply(text, u.get("promptTokenCount"), u.get("candidatesTokenCount"), r.get("modelVersion") or model,
+                         time.monotonic() - t0, cand.get("finishReason"), _clean_id(r.get("responseId")))
         except (KeyError, TypeError, AttributeError, IndexError):
             raise ProviderError("formato inesperado em generateContent") from None
 
     def chat_stream(self, model: str, system: str, prompt: str, on_delta, max_tokens: int = 1024, timeout: float = 60.0,
-                    cancel=None, temperature: float | None = None) -> Reply:
+                    cancel=None, temperature: float | None = None, reasoning_effort: str | None = None) -> Reply:
         """Como ``chat``, mas chama ``on_delta(texto_parcial_novo)`` à medida que o provedor envia (SSE).
         Em cancelamento levanta ``Cancelled`` com o texto já recebido em ``exc.partial``."""
         if not isinstance(model, str) or not _MODEL_RE.fullmatch(model) or ".." in model:
@@ -378,12 +463,12 @@ class Provider:
                 on_delta(txt)
         try:
             if f in ("openai", "azure_openai", "azure_foundry"):
-                body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "stream": True,
+                body: dict[str, Any] = {"model": model, **self._limit(max_tokens, reasoning_effort), "stream": True,
                                         "stream_options": {"include_usage": True},
                                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
                 if temperature is not None:
                     body["temperature"] = temperature
-                resp = _open("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+                resp = self._send_chat(_open, model, body, timeout)
                 for ev in _sse(resp, cancel, timeout):
                     got = ev.get("model", got)
                     for ch in ev.get("choices") or []:

@@ -44,3 +44,22 @@ exigida ausente, contexto declarado menor que o pedido, custo estimado acima do 
 Ao escolher vários modelos, o roteador prefere **provedores diferentes** (respostas mais independentes).
 O resultado mostra, para cada escolhido, a pontuação e de onde veio cada métrica. Nenhuma reputação de
 fornecedor ou nome de modelo entra na conta.
+
+### Estratégia adaptativa (`"strategy": "adaptive"`)
+
+Usa o roteador adaptativo do núcleo (Thompson sampling descontado + detecção de mudança Page-Hinkley) sobre os
+seus modelos reais. Pedido: `{"mode": "auto", "auto": {"strategy": "adaptive", "category": "codigo", "n": 2}}`.
+
+| Regra | Por quê |
+|---|---|
+| Elegibilidade, exclusões e teto de custo vêm da estratégia equilibrada; o adaptativo só reordena | não cria caminho que contorne restrições, orçamento ou MACS |
+| Aprende **só** com suas notas em respostas independentes (etapas `resposta`/`respostas`) da mesma categoria | consolidação e revisão dependem do texto de outros modelos; nota delas não mede o modelo |
+| Resposta sem nota não ensina nada; falha técnica nunca vira nota | não confundir indisponibilidade com baixa qualidade |
+| ≥ 3 chamadas recentes com ≥ 50% de falhas técnicas → "circuito aberto": o modelo vai para o fim | protege contra provedor instável sem apagar o que se aprendeu sobre sua qualidade |
+| Estado = replay das notas (até as 5000 mais recentes); `learning.state_hash` identifica a política | reproduzível e auditável |
+| `"until": <timestamp>` recalcula a política como estava naquele instante | rollback sem estado escondido |
+| Erro interno → ordem da estratégia equilibrada (`fallback: true`) | degradação segura |
+
+`GET /api/route?strategy=adaptive&category=codigo` mostra a decisão sem executar; `baseline` traz a ordem da
+estratégia equilibrada para comparação. Sem `category`, tudo cai em `geral` (não há classificação automática).
+Validado contra provedores **simulados**; com modelos reais depende de notas suas.

@@ -30,7 +30,7 @@ def test_readmes_link_to_each_other_and_share_commands_and_sections():
 
 def test_key_numbers_are_identical_in_both_readmes():
     norm = lambda s: re.sub(r"(?<=\d),(?=\d)", ".", s)  # noqa: E731 — vírgula decimal no português
-    for needle in ("987 passed, 8 skipped", "945 passed, 15 skipped", "34/34", "0.82 s", "15.7 MiB", "172.9 MiB", "2.23 s",
+    for needle in ("987 passed, 8 skipped", "945 passed, 15 skipped", "84/84", "1361 passed, 9 skipped", "0.82 s", "15.7 MiB", "172.9 MiB", "2.23 s",
                    "0.894", "0.064", "0.041", "0.29", "83%", "≥ 80%", "3.10", "0.9.0"):
         assert needle in norm(EN_README) and needle in norm(PT_README), needle
 

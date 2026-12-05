@@ -395,7 +395,9 @@ def run_cmd(cmd: list[str], cwd: str, env: dict, timeout: int, secrets: list[str
     lint = [ln for ln in text.splitlines() if _LINT_LINE.match(ln)][:5000]
     return Evidence(" ".join(cmd), p.returncode, round(time.time() - t0, 2), t0, shown,
                     hashlib.sha256(text.encode()).hexdigest(), len(text), None,
-                    {"diag": extract(text), "lint": lint, "lint_count": len(lint)})
+                    {"diag": extract(text), "lint": lint, "lint_count": len(lint),
+                     # hash do trecho GUARDADO: com saída truncada, o hash completo não pode ser conferido pelo trecho
+                     "shown_sha256": hashlib.sha256(shown.encode()).hexdigest()})
 
 
 # arquivos de teste nunca são alterados por correções (inclui nomes em português: teste_x.py, testes/)
@@ -450,7 +452,14 @@ class Verifier:
 
     @staticmethod
     def integrity(ev: Evidence) -> bool:
-        return hashlib.sha256(ev.output_tail.encode()).hexdigest() == ev.output_sha256 or "[… trecho omitido …]" in ev.output_tail
+        """O trecho guardado é o que foi produzido? Antes, qualquer texto contendo o marcador de truncamento passava
+        (a própria saída do projeto, ou uma evidência adulterada, podia incluí-lo). Agora o trecho truncado é conferido
+        pelo seu próprio hash; sem esse hash, um trecho truncado não é verificável e é recusado."""
+        h = hashlib.sha256(ev.output_tail.encode()).hexdigest()
+        if h == ev.output_sha256:
+            return True
+        shown = (ev.extra or {}).get("shown_sha256")
+        return bool(shown) and h == shown and ev.output_bytes > len(ev.output_tail)
 
 
 # -- motor ---------------------------------------------------------------------------------------------------
@@ -662,7 +671,9 @@ class Engine:
         return ev, (True if ok else None), why
 
     def _declared_service(self, c: Check):
-        import urllib.request
+        import urllib.parse
+
+        from ..netsafe import OPENER
         d = Path(self.ws)
         decl = _declared(d)
         t0 = time.time()
@@ -675,7 +686,7 @@ class Engine:
                 return None, None, "health deve ser http://127.0.0.1:<porta>/… (só serviço local)"
             for _ in range(int(decl.get("wait_s", 60))):
                 try:
-                    urllib.request.urlopen(base, timeout=2).read(1000)
+                    OPENER.open(base, timeout=2).read(1000)  # 3xx para fora não é seguido
                     ok = True
                     break
                 except Exception:
@@ -683,8 +694,14 @@ class Engine:
             lines.append(f"health {base}: {'ok' if ok else 'sem resposta'}")
             origin = re.match(r"^http://[^/]+", base)[0]
             for r in (decl.get("routes") or [])[:50]:
+                # A rota vem do repositório validado (não confiável): "@outro.host/" faria origin+r apontar para
+                # outro host. Só caminho absoluto, e o host final precisa ser o mesmo da origem local.
+                if (not isinstance(r, str) or not r.startswith("/") or r.startswith("//")
+                        or urllib.parse.urlsplit(origin + r).netloc != urllib.parse.urlsplit(origin).netloc):
+                    lines.append(f"rota recusada (só caminho local, ex.: /api): {str(r)[:80]!r}")
+                    continue
                 try:
-                    with urllib.request.urlopen(origin + r, timeout=10) as resp:
+                    with OPENER.open(origin + r, timeout=10) as resp:
                         lines.append(f"GET {r} → {resp.status}")
                 except Exception as exc:
                     code = getattr(exc, "code", None)
@@ -898,7 +915,11 @@ def verify_report(rep: dict) -> list[str]:
             problems.append(f"{r['id']}: 'simulação' com nível {r['level']}")
         ev = r.get("evidence")
         if approved and ev and r["id"] in parsers and not ev["command"].startswith("[") and "correção" not in r.get("detail", ""):
-            ok, _ = Verifier.passed(parsers[r["id"]], Evidence(**ev))
+            e = Evidence(**ev)
+            if not Verifier.integrity(e):
+                problems.append(f"{r['id']}: evidência adulterada (hash não confere)")
+                continue
+            ok, _ = Verifier.passed(parsers[r["id"]], e)
             if ok is not True:
                 problems.append(f"{r['id']}: evidência não sustenta a aprovação")
     for f in rep.get("fixes", []):

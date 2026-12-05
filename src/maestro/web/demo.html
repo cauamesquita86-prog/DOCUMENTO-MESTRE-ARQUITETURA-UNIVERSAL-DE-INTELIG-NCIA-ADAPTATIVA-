@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demonstração Maestro</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<main id="main" class="wrap">
+  <section class="panel">
+    <h1 id="dtitle">Demonstração gratuita</h1>
+    <p id="dorg" class="muted"></p>
+    <p id="dclock" class="msg" role="status" aria-live="polite"></p>
+    <form id="dredeem" hidden>
+      <label>Código do convite <input name="token" autocomplete="off" required maxlength="64"></label>
+      <button>Iniciar demonstração</button>
+      <p class="msg" role="status"></p>
+    </form>
+  </section>
+  <section id="dbody" class="panel" hidden>
+    <p id="dsummary"></p>
+    <p class="muted" id="dnotice"></p>
+    <div id="ditems"></div>
+    <h2>Experimente</h2>
+    <p class="muted">Crie anotações num espaço isolado e temporário. Tudo é apagado ao fim da demonstração.</p>
+    <form id="dnote">
+      <label>Anotação <textarea name="text" rows="2" maxlength="2000" required></textarea></label>
+      <button>Salvar</button>
+      <p class="msg" role="status"></p>
+    </form>
+    <ul id="dnotes"></ul>
+  </section>
+  <section id="dend" class="panel" hidden>
+    <h2>A demonstração terminou</h2>
+    <div id="dconv"></div>
+  </section>
+</main>
+<script src="/static/demo.js"></script>
+</body>
+</html>

@@ -28,7 +28,7 @@ from typing import Any
 
 from .routing import Router
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _V1 = """
 CREATE TABLE IF NOT EXISTS episodes (
@@ -81,6 +81,26 @@ CREATE TABLE IF NOT EXISTS policy_audit (
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+# v3: retenção por volume. Episódios compactados viram agregados por (categoria, especialista) — o conhecimento
+# estatístico sobrevive à remoção das linhas; índice para podar eventos antigos.
+_V3 = """
+CREATE TABLE IF NOT EXISTS episode_summary (
+    namespace TEXT NOT NULL,
+    category TEXT NOT NULL,
+    specialist TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    n_quality INTEGER NOT NULL,
+    sum_quality REAL NOT NULL,
+    sum_cost REAL NOT NULL,
+    sum_latency REAL NOT NULL,
+    errors INTEGER NOT NULL,
+    first_ts REAL NOT NULL,
+    last_ts REAL NOT NULL,
+    PRIMARY KEY (namespace, category, specialist)
+);
+CREATE INDEX IF NOT EXISTS idx_events_ns ON events(namespace, id);
+"""
+
 GENESIS = "0" * 64
 
 
@@ -127,15 +147,40 @@ class ExperienceStore:
     """Armazenamento SQLite de episódios, eventos e snapshots de política."""
 
     def __init__(self, path: str = ":memory:", namespace: str = "default", retention_seconds: float | None = None,
-                 clock=time.time, durable: bool = False):
+                 clock=time.time, durable: bool = False, max_episodes: int | None = None,
+                 max_events: int | None = None, compact_slack: float = 0.1):
         if not namespace or len(namespace) > 128:
             raise ValueError("namespace inválido")
         self.path = path
         self.namespace = namespace
         self.retention_seconds = retention_seconds
         self.clock = clock
+        for name, v in (("max_episodes", max_episodes), ("max_events", max_events)):
+            if v is not None and (not isinstance(v, int) or isinstance(v, bool) or v < 1):
+                raise ValueError(f"{name} deve ser inteiro >= 1")
+        if not 0.0 <= compact_slack <= 1.0:
+            raise ValueError("compact_slack em [0, 1]")
+        # None = sem limite (compatível). Com limite, ao passar de max*(1+slack) compacta de volta a max:
+        # o custo da compactação é amortizado (não roda a cada inserção).
+        self.max_episodes = max_episodes
+        self.max_events = max_events
+        self.compact_slack = compact_slack
+        self._n_eps: int | None = None
+        self._n_evs: int | None = None
         self._lock = threading.RLock()
         self._db = None  # type: ignore[assignment]
+        for attempt in range(20):
+            try:
+                self._open(path, durable)
+                return
+            except sqlite3.OperationalError as exc:
+                # Vários PROCESSOS abrindo um banco novo juntos: "database is locked" na troca para WAL é transitório,
+                # não corrupção (antes virava CorruptDatabase falso). Espera e tenta de novo.
+                if "locked" not in str(exc) or attempt == 19:
+                    raise CorruptDatabase(f"{path}: banco ilegível ({exc}); restaure de um backup") from None
+                time.sleep(0.05 * (attempt + 1))
+
+    def _open(self, path: str, durable: bool) -> None:
         try:
             self._db = sqlite3.connect(path, check_same_thread=False, timeout=5.0)
             self._db.execute("PRAGMA busy_timeout = 5000")
@@ -149,10 +194,28 @@ class ExperienceStore:
             if self._db is not None:
                 self._db.close()
                 self._db = None  # type: ignore[assignment]
+            if isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc):
+                raise
             raise CorruptDatabase(f"{path}: banco ilegível ({exc}); restaure de um backup") from None
 
     # -- schema --------------------------------------------------------------
     def _migrate(self) -> None:
+        """Migra o esquema. Vários PROCESSOS abrindo um banco novo ao mesmo tempo: quem perder a corrida recebe
+        "duplicate column"/"already exists" — antes isso virava ``CorruptDatabase`` falso; agora relê a versão
+        (o outro processo já migrou, de forma atômica) e segue."""
+        for attempt in range(20):
+            try:
+                return self._migrate_once()
+            except sqlite3.OperationalError as exc:
+                msg = str(exc)
+                if "duplicate column" not in msg and "already exists" not in msg and "locked" not in msg:
+                    raise
+                if self._db.in_transaction:
+                    self._db.rollback()
+                time.sleep(0.01 * (attempt + 1))
+        return self._migrate_once()
+
+    def _migrate_once(self) -> None:
         with self._lock:
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
@@ -164,6 +227,8 @@ class ExperienceStore:
             if version < 2:
                 self._db.executescript("BEGIN;" + _V2 + "PRAGMA user_version = 2; COMMIT;")
                 self._rehash_all()
+            if version < 3:
+                self._db.executescript("BEGIN;" + _V3 + "PRAGMA user_version = 3; COMMIT;")
             self._db.commit()
 
     @property
@@ -197,16 +262,101 @@ class ExperienceStore:
             ts = self.clock()
             success = None if ep.success is None else int(ep.success)
             scores = json.dumps(ep.scores, sort_keys=True)
-            prev = self._last_hash()
-            h = _row_digest(prev, self.namespace, ts, ep.run_id, ep.task_id, ep.category, ep.specialist, ep.attempt,
-                            success, ep.quality, ep.cost, ep.latency, ep.error, scores)
-            cur = self._db.execute(
-                "INSERT INTO episodes (ts, run_id, task_id, category, specialist, attempt, success, quality, cost,"
-                " latency, error, scores, namespace, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (ts, ep.run_id, ep.task_id, ep.category, ep.specialist, ep.attempt, success, ep.quality, ep.cost,
-                 ep.latency, ep.error, scores, self.namespace, prev, h))
-            self._db.commit()
-            return int(cur.lastrowid)
+            # Ler o último hash e inserir na MESMA transação de escrita (BEGIN IMMEDIATE): antes a leitura ficava
+            # fora do bloqueio e dois PROCESSOS gravando no mesmo arquivo liam o mesmo "prev" — a cadeia bifurcava
+            # e verify_chain() acusava adulteração sem ter havido nenhuma.
+            if self._db.in_transaction:
+                self._db.commit()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                prev = self._last_hash()
+                h = _row_digest(prev, self.namespace, ts, ep.run_id, ep.task_id, ep.category, ep.specialist,
+                                ep.attempt, success, ep.quality, ep.cost, ep.latency, ep.error, scores)
+                cur = self._db.execute(
+                    "INSERT INTO episodes (ts, run_id, task_id, category, specialist, attempt, success, quality, cost,"
+                    " latency, error, scores, namespace, prev_hash, hash)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (ts, ep.run_id, ep.task_id, ep.category, ep.specialist, ep.attempt, success, ep.quality, ep.cost,
+                     ep.latency, ep.error, scores, self.namespace, prev, h))
+                self._db.commit()
+            except BaseException:
+                self._db.rollback()
+                raise
+            rid = int(cur.lastrowid)
+            if self.max_episodes is not None:
+                if self._n_eps is None:
+                    self._n_eps = self._db.execute("SELECT COUNT(*) FROM episodes WHERE namespace = ?",
+                                                   (self.namespace,)).fetchone()[0]
+                else:
+                    self._n_eps += 1
+                if self._n_eps > self.max_episodes * (1.0 + self.compact_slack):
+                    self.compact()
+            return rid
+
+    # -- retenção por volume -------------------------------------------------
+    def compact(self, keep: int | None = None) -> int:
+        """Mantém só os ``keep`` (padrão ``max_episodes``) episódios mais recentes do namespace. Os removidos são
+        AGREGADOS em ``episode_summary`` (contagem, somas de qualidade/custo/latência, erros) numa única transação:
+        uma queda no meio não perde nem duplica nada. A cadeia de hash continua verificável (âncora)."""
+        keep = self.max_episodes if keep is None else keep
+        if keep is None or keep < 0:
+            raise ValueError("keep exige max_episodes ou valor >= 0")
+        with self._lock:
+            row = self._db.execute("SELECT id FROM episodes WHERE namespace = ? ORDER BY id DESC LIMIT 1 OFFSET ?",
+                                   (self.namespace, keep)).fetchone() if keep > 0 else \
+                self._db.execute("SELECT MAX(id) FROM episodes WHERE namespace = ?", (self.namespace,)).fetchone()
+            if row is None or row[0] is None:
+                self._n_eps = None
+                return 0
+            cut = row[0]  # remove id <= cut
+            try:
+                self._db.execute("BEGIN IMMEDIATE")
+                self._db.execute(
+                    "INSERT INTO episode_summary (namespace, category, specialist, n, n_quality, sum_quality, sum_cost,"
+                    " sum_latency, errors, first_ts, last_ts)"
+                    " SELECT namespace, category, specialist, COUNT(*), COUNT(quality), COALESCE(SUM(quality), 0),"
+                    " COALESCE(SUM(cost), 0), COALESCE(SUM(latency), 0),"
+                    " SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END), MIN(ts), MAX(ts)"
+                    " FROM episodes WHERE namespace = ? AND id <= ? GROUP BY category, specialist"
+                    " ON CONFLICT(namespace, category, specialist) DO UPDATE SET n = n + excluded.n,"
+                    " n_quality = n_quality + excluded.n_quality, sum_quality = sum_quality + excluded.sum_quality,"
+                    " sum_cost = sum_cost + excluded.sum_cost, sum_latency = sum_latency + excluded.sum_latency,"
+                    " errors = errors + excluded.errors, first_ts = MIN(first_ts, excluded.first_ts),"
+                    " last_ts = MAX(last_ts, excluded.last_ts)", (self.namespace, cut))
+                nxt = self._db.execute("SELECT prev_hash FROM episodes WHERE namespace = ? AND id > ? ORDER BY id"
+                                       " LIMIT 1", (self.namespace, cut)).fetchone()
+                anchor = nxt[0] if nxt else self._last_hash()
+                cur = self._db.execute("DELETE FROM episodes WHERE namespace = ? AND id <= ?", (self.namespace, cut))
+                self._db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                                 (f"anchor:{self.namespace}", anchor))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+            self._n_eps = None
+            removed = cur.rowcount
+        self.record_event("compact", {"removed": removed, "kept": keep})
+        return removed
+
+    def summaries(self) -> list[dict[str, Any]]:
+        """Agregados dos episódios já compactados."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT category, specialist, n, n_quality, sum_quality, sum_cost, sum_latency, errors, first_ts,"
+                " last_ts FROM episode_summary WHERE namespace = ? ORDER BY category, specialist",
+                (self.namespace,)).fetchall()
+        return [{"category": c, "specialist": s, "n": n, "n_quality": nq, "sum_quality": sq, "sum_cost": sc,
+                 "sum_latency": sl, "errors": e, "first_ts": f, "last_ts": la}
+                for c, s, n, nq, sq, sc, sl, e, f, la in rows]
+
+    def size(self) -> dict[str, int]:
+        """Linhas atuais por tabela no namespace (para observabilidade e limites)."""
+        with self._lock:
+            ep = self._db.execute("SELECT COUNT(*) FROM episodes WHERE namespace = ?", (self.namespace,)).fetchone()[0]
+            ev = self._db.execute("SELECT COUNT(*) FROM events WHERE namespace = ?", (self.namespace,)).fetchone()[0]
+            sm = self._db.execute("SELECT COUNT(*) FROM episode_summary WHERE namespace = ?",
+                                  (self.namespace,)).fetchone()[0]
+        return {"episodes": ep, "events": ev, "summaries": sm}
 
     def episodes(self, category: str | None = None, specialist: str | None = None, limit: int | None = None) -> list[Episode]:
         q = ("SELECT id, ts, run_id, task_id, category, specialist, attempt, success, quality, cost, latency, error,"
@@ -236,8 +386,25 @@ class ExperienceStore:
                 " SUM(CASE WHEN error IS NOT NULL THEN 1 ELSE 0 END)"
                 " FROM episodes WHERE quality IS NOT NULL AND namespace = ?"
                 " GROUP BY category, specialist ORDER BY category, specialist", (self.namespace,)).fetchall()
-        return [{"category": c, "specialist": s, "n": n, "mean_quality": q, "mean_cost": co, "mean_latency": la,
-                 "errors": e} for c, s, n, q, co, la, e in rows]
+        out = {(c, s): {"category": c, "specialist": s, "n": n, "mean_quality": q, "mean_cost": co, "mean_latency": la,
+                        "errors": e} for c, s, n, q, co, la, e in rows}
+        for sm in self.summaries():  # agregados compactados entram na média ponderada
+            if not sm["n_quality"]:
+                continue
+            k, nq = (sm["category"], sm["specialist"]), sm["n_quality"]
+            cur = out.get(k)
+            if cur is None:
+                out[k] = {"category": k[0], "specialist": k[1], "n": nq, "mean_quality": sm["sum_quality"] / nq,
+                          "mean_cost": sm["sum_cost"] / sm["n"], "mean_latency": sm["sum_latency"] / sm["n"],
+                          "errors": sm["errors"]}
+            else:
+                n0 = cur["n"]
+                tot = n0 + nq
+                cur["mean_quality"] = (cur["mean_quality"] * n0 + sm["sum_quality"]) / tot
+                cur["mean_cost"] = (cur["mean_cost"] * n0 + sm["sum_cost"] * nq / sm["n"]) / tot
+                cur["mean_latency"] = (cur["mean_latency"] * n0 + sm["sum_latency"] * nq / sm["n"]) / tot
+                cur["n"], cur["errors"] = tot, cur["errors"] + sm["errors"]
+        return [out[k] for k in sorted(out)]
 
     def failures(self, limit: int = 100) -> list[Episode]:
         """Registro de falhas técnicas e respostas reprovadas (mais recentes primeiro)."""
@@ -251,9 +418,18 @@ class ExperienceStore:
                         json.loads(scores or "{}"), run_id, rid, ts)
                 for rid, ts, run_id, tid, cat, spec, att, succ, qual, cost, lat, err, scores in rows]
 
-    def replay_into(self, router: Router) -> int:
-        """Reaquece um roteador com episódios avaliados. Retorna quantos foram usados."""
+    def replay_into(self, router: Router, summary_weight: int = 20) -> int:
+        """Reaquece um roteador com episódios avaliados. Retorna quantos foram usados. Agregados compactados entram
+        primeiro (são mais antigos) como até ``summary_weight`` atualizações com a média — evidência antiga pesa
+        menos que a recente, como no esquecimento do próprio roteador."""
         n = 0
+        for sm in self.summaries():
+            if not sm["n_quality"]:
+                continue
+            q, c, la = sm["sum_quality"] / sm["n_quality"], sm["sum_cost"] / sm["n"], sm["sum_latency"] / sm["n"]
+            for _ in range(min(summary_weight, sm["n_quality"])):
+                router.update(sm["category"], sm["specialist"], q, c, la)
+                n += 1
         for ep in self.episodes():
             if ep.quality is None:
                 continue
@@ -323,6 +499,16 @@ class ExperienceStore:
             self._db.execute("INSERT INTO events (ts, namespace, type, payload) VALUES (?, ?, ?, ?)",
                              (self.clock(), self.namespace, type_, json.dumps(payload, ensure_ascii=False, default=str)))
             self._db.commit()
+            if self.max_events is not None:
+                self._n_evs = (self._db.execute("SELECT COUNT(*) FROM events WHERE namespace = ?",
+                                                (self.namespace,)).fetchone()[0] if self._n_evs is None
+                               else self._n_evs + 1)
+                if self._n_evs > self.max_events * (1.0 + self.compact_slack):
+                    self._db.execute("DELETE FROM events WHERE namespace = ? AND id <= (SELECT id FROM events WHERE"
+                                     " namespace = ? ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                                     (self.namespace, self.namespace, self.max_events))
+                    self._db.commit()
+                    self._n_evs = None
 
     def events(self, type_: str | None = None) -> list[dict[str, Any]]:
         q, args = "SELECT ts, type, payload FROM events WHERE namespace = ?", [self.namespace]

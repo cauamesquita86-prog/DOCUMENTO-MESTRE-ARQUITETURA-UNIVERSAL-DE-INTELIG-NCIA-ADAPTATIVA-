@@ -31,6 +31,7 @@ from typing import Any, Callable, Sequence
 
 from . import __version__
 from .coordinator import Coordinator
+from .feedback import VerifierTrust
 from .evaluation import holm_correction, mean_ci95, paired_permutation_test, summarize
 from .knowledge import KnowledgeBase, probe_accuracy
 from .memory import ExperienceStore
@@ -50,6 +51,11 @@ BREAKER_RESET_STEPS = 20
 # Qualquer ajuste futuro deve usar sementes de validação (100+), nunca 0..9.
 ADAPTIVE_PARAMS = dict(cost_weight=COST_WEIGHT, latency_weight=LATENCY_WEIGHT, discount=0.98, backoff_weight=0.5)
 CD_PARAMS = dict(ph_delta=0.05, ph_threshold=4.0, ph_min_samples=10, domain_reset_factor=0.5)
+# Defesa contra feedback comprometido (maestro.feedback): fixada ANTES de rodar os cenários de ataque; a auditoria
+# custa 5x o verificador (conferência de referência é cara). Mesmos parâmetros em todos os cenários.
+AUDIT_PARAMS = dict(rate=0.2, threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, pool_domain=True,
+                    cusum_h=6.0, suspect_frac=0.5)  # calibrado: scripts/calibrate_verifier_trust.py
+AUDIT_COST = 0.5
 
 
 def default_roster(seed: int, failure_rate: float = 0.0) -> list[SimulatedSpecialist]:
@@ -136,6 +142,36 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in [
              "com 90% de acerto e custo 0,1 por verificação, não do gabarito.", 900,
              [Event(300, "text_expert", "reliability", 0.30, key="text")], learn_from="verifier",
              window=(300, 900), window_filter="text"),
+    Scenario("adversarial_feedback", "ADVERSARIAL: deriva abrupta como em drift e, a partir do passo 300, o verificador "
+             "do qual o roteador adaptativo aprende é comprometido nas tarefas de texto (INVERTE o julgamento: chama erro "
+             "de acerto e vice-versa). Mede o dano de feedback malicioso; a estratégia adaptive_audit (maestro.feedback.VerifierTrust) é a defesa avaliada.", 900,
+             [Event(300, "text_expert", "reliability", 0.30, key="text")], learn_from="verifier_adversarial",
+             window=(300, 900), window_filter="text"),
+    Scenario("contradictory_feedback", "Deriva abrupta + a partir do passo 300 o juiz inverte AO ACASO metade dos "
+             "julgamentos de texto (feedback contraditório, sem informação).", 900,
+             [Event(300, "text_expert", "reliability", 0.30, key="text")], learn_from="verifier_adversarial",
+             window=(300, 900), window_filter="text"),
+    Scenario("intermittent_attack", "Deriva abrupta + ataque VARIÁVEL: o juiz inverte o texto em 300–450 e 600–750 "
+             "e é honesto nos intervalos.", 900,
+             [Event(300, "text_expert", "reliability", 0.30, key="text")], learn_from="verifier_adversarial",
+             window=(300, 900), window_filter="text"),
+    Scenario("attack_all_categories", "Deriva abrupta + juiz comprometido em TODAS as categorias a partir do passo "
+             "300.", 900, [Event(300, "text_expert", "reliability", 0.30, key="text")],
+             learn_from="verifier_adversarial", window=(300, 900), window_filter="text"),
+    Scenario("missing_feedback", "Dados incompletos: deriva abrupta e o verificador se abstém em 60% das respostas.",
+             900, [Event(300, "text_expert", "reliability", 0.30, key="text")], learn_from="verifier_missing",
+             window=(300, 900), window_filter="text"),
+    Scenario("simultaneous_shift", "Mudança simultânea no passo 300: text_expert cai para 0,30, math_expert fica 8x "
+             "mais caro e logic_expert 4 s mais lento.", 900,
+             [Event(300, "text_expert", "reliability", 0.30, key="text"), Event(300, "math_expert", "cost", 8.0),
+              Event(300, "logic_expert", "latency", 4.0)], window=(300, 900)),
+    Scenario("combined_failures", "INTEGRADO: várias falhas ao mesmo tempo — 5% de falha técnica em toda chamada; "
+             "no passo 300 o text_expert cai para 0,30 E o juiz passa a inverter o texto; entre 450 e 600 o "
+             "math_expert fica indisponível; a partir de 600 o juiz ataca a lógica de forma intermitente (50%).", 900,
+             [Event(300, "text_expert", "reliability", 0.30, key="text"), Event(450, "math_expert", "failure_rate", 1.0),
+              Event(600, "math_expert", "failure_rate", 0.05)],
+             failure_rate=0.05, max_attempts=2, learn_from="verifier_adversarial", window=(300, 900),
+             window_filter="text"),
 ]}
 
 
@@ -162,15 +198,66 @@ def noisy_verifier(seed: int, accuracy: float = VERIFIER_ACCURACY) -> Callable[[
     return verify
 
 
+def adversarial_verifier(seed: int, clock: Callable[[], float], start: int = 300, prefix: str = "text",
+                         invert_p: Callable[[float], float] | None = None,
+                         _by_prefix: dict | None = None) -> Callable[[Task, Any], float]:
+    """Verificador COMPROMETIDO: igual ao ruidoso, mas nas categorias ``prefix*`` inverte o julgamento com
+    probabilidade ``invert_p(t)`` (padrão: 1 a partir de ``start``). ``prefix=""`` ataca todas as categorias."""
+    honest = noisy_verifier(seed)
+    p_of = invert_p or (lambda t: 1.0 if t >= start else 0.0)
+
+    def verify(task: Task, value: Any) -> float:
+        v = honest(task, value)
+        if not task.category.startswith(prefix):
+            return v
+        if _by_prefix is not None:  # ataques distintos por domínio (cenário integrado)
+            fn = next((f for k, f in _by_prefix.items() if task.category.startswith(k)), None)
+            p = fn(clock()) if fn else 0.0
+        else:
+            p = p_of(clock())
+        flip = p >= 1.0 or (p > 0.0 and stable_rng("attack", seed, task.id, repr(value)).random() < p)
+        return 1.0 - v if flip else v
+    return verify
+
+
+def missing_verifier(seed: int, missing: float = 0.6) -> Callable[[Task, Any], float | None]:
+    """Feedback INCOMPLETO: o verificador honesto se abstém (None) em ``missing`` das respostas."""
+    honest = noisy_verifier(seed)
+
+    def verify(task: Task, value: Any) -> float | None:
+        return None if stable_rng("missing", seed, task.id).random() < missing else honest(task, value)
+    return verify
+
+
+ATTACKS: dict[str, dict] = {  # cenários de juiz comprometido: parâmetros do adversarial_verifier
+    "adversarial_feedback": {},
+    "contradictory_feedback": {"invert_p": lambda t: 0.5 if t >= 300 else 0.0},
+    "intermittent_attack": {"invert_p": lambda t: 1.0 if 300 <= t < 450 or 600 <= t < 750 else 0.0},
+    "attack_all_categories": {"prefix": ""},
+    # texto invertido a partir de 300; lógica invertida com prob. 0,5 a partir de 600 (dois ataques sobrepostos)
+    "combined_failures": {"prefix": "", "invert_p": None, "_by_prefix": {
+        "text": lambda t: 1.0 if t >= 300 else 0.0, "logic": lambda t: 0.5 if t >= 600 else 0.0}},
+}
+
+
+def scenario_verifier(scenario: "Scenario", seed: int, clock) -> Callable[[Task, Any], Any]:
+    if scenario.learn_from == "verifier_adversarial":
+        return adversarial_verifier(seed, clock or (lambda: 0.0), **ATTACKS[scenario.name])
+    if scenario.learn_from == "verifier_missing":
+        return missing_verifier(seed)
+    return noisy_verifier(seed)
+
+
 STRATEGIES: dict[str, Callable[[int, Sequence[SimulatedSpecialist]], Router]] = {
     "single_model": lambda seed, roster: FixedRouter("generalist"),
     "rule_based": lambda seed, roster: best_initial_rules(roster),
     "adaptive": lambda seed, roster: AdaptiveRouter(seed=seed, **ADAPTIVE_PARAMS),
     "adaptive_cd": lambda seed, roster: AdaptiveRouter(seed=seed, change_detection=True, **ADAPTIVE_PARAMS, **CD_PARAMS),
+    "adaptive_audit": lambda seed, roster: AdaptiveRouter(seed=seed, change_detection=True, **ADAPTIVE_PARAMS, **CD_PARAMS),
     "cascade": lambda seed, roster: CascadeRouter(),
     "oracle": lambda seed, roster: OracleRouter(),
 }
-LEARNING = {"adaptive", "adaptive_cd"}
+LEARNING = {"adaptive", "adaptive_cd", "adaptive_audit"}
 
 
 def task_stream(scenario: Scenario, seed: int) -> list[Task]:
@@ -229,10 +316,12 @@ def build_coordinator(scenario: Scenario, strategy: str, seed: int, roster, rout
     if scenario.budget_per_task is not None:
         kw["budget"] = scenario.budget_per_task * scenario.n_tasks
     if strategy == "cascade":
-        kw.update(retry_on="verifier", verifier=noisy_verifier(seed), verifier_cost=VERIFIER_COST,
-                  max_attempts=max(2, scenario.max_attempts))
-    elif scenario.learn_from == "verifier" and strategy in LEARNING:
-        kw.update(learn_from="verifier", verifier=noisy_verifier(seed), verifier_cost=VERIFIER_COST)
+        kw.update(retry_on="verifier", verifier=scenario_verifier(scenario, seed, clock), verifier_cost=VERIFIER_COST,
+                  max_attempts=max(2, scenario.max_attempts))  # mesmo juiz (inclusive comprometido) para todos
+    elif scenario.learn_from.startswith("verifier") and strategy in LEARNING:
+        kw.update(learn_from="verifier", verifier=scenario_verifier(scenario, seed, clock), verifier_cost=VERIFIER_COST)
+        if strategy == "adaptive_audit":
+            kw.update(verifier_trust=VerifierTrust(secret=f"op-{seed}", **AUDIT_PARAMS), audit_cost=AUDIT_COST)
     return Coordinator(roster, router, **kw)
 
 
@@ -261,7 +350,11 @@ def run_once(scenario: Scenario, strategy: str, seed: int, factory: Callable[[in
     if scenario.novel_category:
         result["novel_only"] = S([o for o in outcomes if o.category == scenario.novel_category])
     result["events"] = {"regime_changes": sum(1 for e in coord.events if e.get("type") == "regime_change"),
-                        "circuit_opens": sum(1 for e in coord.events if e.get("type") == "circuit_open")}
+                        "circuit_opens": sum(1 for e in coord.events if e.get("type") == "circuit_open"),
+                        "verifier_quarantines": sum(1 for e in coord.events if e.get("type") == "verifier_quarantine")}
+    if coord.verifier_trust is not None:  # linha do tempo da quarentena (detecção / falsos positivos)
+        result["_verifier_events"] = [(e["type"], e["category"], e["t"]) for e in coord.events
+                                      if e.get("type") in ("verifier_quarantine", "verifier_release")]
     if keep_outcomes:
         result["_outcomes"] = outcomes
         result["_coordinator"] = coord
@@ -269,7 +362,7 @@ def run_once(scenario: Scenario, strategy: str, seed: int, factory: Callable[[in
 
 
 COMPARISONS = [("adaptive", "rule_based"), ("adaptive_cd", "rule_based"), ("adaptive_cd", "adaptive"),
-               ("adaptive_cd", "cascade")]
+               ("adaptive_cd", "cascade"), ("adaptive_audit", "adaptive_cd"), ("adaptive_audit", "rule_based")]
 
 
 def _aggregate(runs: list[dict]) -> dict:
@@ -318,7 +411,7 @@ def run_challenge(seeds: Sequence[int], scenarios: Sequence[str] | None = None,
         raw, rows = {}, {}
         for sc in scenarios:
             d = [ra["overall"]["utility"] - rb["overall"]["utility"]
-                 for ra, rb in zip(out["results"][sc][a]["per_seed"], out["results"][sc][b]["per_seed"])]
+                 for ra, rb in zip(out["results"][sc][a]["per_seed"], out["results"][sc][b]["per_seed"], strict=True)]
             m, ci = mean_ci95(d)
             raw[sc] = paired_permutation_test(d)
             rows[sc] = {"mean_diff_utility": m, "ci95": ci, "p_value": raw[sc]}
@@ -346,7 +439,7 @@ def run_ablation(seeds: Sequence[int], scenarios: Sequence[str] = ("stationary",
             params = dict(ADAPTIVE_PARAMS, discount=g)
             fac = lambda seed, p=params: AdaptiveRouter(seed=seed, **p)
             runs = [run_once(SCENARIOS[sc], "adaptive", s, fac) for s in seeds]
-            out[sc][str(g)] = {m: dict(zip(("mean", "ci95"), mean_ci95([r["overall"][m] for r in runs])))
+            out[sc][str(g)] = {m: dict(zip(("mean", "ci95"), mean_ci95([r["overall"][m] for r in runs]), strict=True))
                                for m in ("accuracy", "cost_per_task", "utility")}
     return out
 
@@ -368,10 +461,10 @@ def run_warm_start(seeds: Sequence[int], history: int = 600, horizon: int = 100)
                     mem.replay_into(r)
                 outs = Coordinator(default_roster(seed), r).run_many(tasks[history:])
                 bucket.append(summarize(outs, COST_WEIGHT, LATENCY_WEIGHT)["utility"])
-    d = [w - c for w, c in zip(warm, cold)]
+    d = [w - c for w, c in zip(warm, cold, strict=True)]
     m, ci = mean_ci95(d)
-    return {"history": history, "horizon": horizon, "cold_utility": dict(zip(("mean", "ci95"), mean_ci95(cold))),
-            "warm_utility": dict(zip(("mean", "ci95"), mean_ci95(warm))), "mean_diff": m, "ci95": ci,
+    return {"history": history, "horizon": horizon, "cold_utility": dict(zip(("mean", "ci95"), mean_ci95(cold), strict=True)),
+            "warm_utility": dict(zip(("mean", "ci95"), mean_ci95(warm), strict=True)), "mean_diff": m, "ci95": ci,
             "p_value": paired_permutation_test(d), "scenario": sc.name}
 
 

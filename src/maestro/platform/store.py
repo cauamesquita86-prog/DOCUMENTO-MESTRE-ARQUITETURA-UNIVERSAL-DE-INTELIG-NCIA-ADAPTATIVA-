@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any
 
 SCHEMA = """
@@ -66,9 +67,80 @@ CREATE TABLE IF NOT EXISTS mave_knowledge (id INTEGER PRIMARY KEY, user_id INTEG
     kind TEXT NOT NULL, signature TEXT NOT NULL, summary TEXT NOT NULL, evidence_run INTEGER, confidence TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'ativo', seen INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, updated REAL NOT NULL,
     UNIQUE(project_id, kind, signature));
+CREATE TABLE IF NOT EXISTS macs_profiles (user_id INTEGER PRIMARY KEY, profile TEXT NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS macs_state (user_id INTEGER PRIMARY KEY, halted INTEGER NOT NULL DEFAULT 0, reason TEXT, since REAL);
+CREATE TABLE IF NOT EXISTS macs_approvals (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, tool TEXT NOT NULL, category TEXT NOT NULL,
+    resource TEXT NOT NULL, args_hash TEXT NOT NULL, args TEXT NOT NULL, context TEXT NOT NULL, status TEXT NOT NULL,
+    created REAL NOT NULL, expires REAL NOT NULL, decided REAL, used REAL);
+CREATE TABLE IF NOT EXISTS macs_proposals (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, text TEXT NOT NULL, changes TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS macs_tasks (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, objective TEXT NOT NULL, steps TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, cancel INTEGER NOT NULL DEFAULT 0, level INTEGER NOT NULL,
+    plan_approval TEXT, report TEXT);
+CREATE TABLE IF NOT EXISTS macs_audit (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL,
+    created REAL NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, organization TEXT NOT NULL,
+    minutes INTEGER NOT NULL, max_ops INTEGER NOT NULL, package TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, invite_expires REAL NOT NULL, redeemed REAL, ends REAL,
+    ops_used INTEGER NOT NULL DEFAULT 0, demo_user INTEGER);
+CREATE INDEX IF NOT EXISTS trials_owner ON trials(owner_id);
+CREATE INDEX IF NOT EXISTS trials_demo ON trials(demo_user);
+CREATE TABLE IF NOT EXISTS run_categories (run_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, category TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS budget_reservations (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, usd REAL NOT NULL, created REAL NOT NULL, owner TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS inflight_calls (id INTEGER PRIMARY KEY, run_id INTEGER, user_id INTEGER NOT NULL, step TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, est_usd REAL, started REAL NOT NULL);
 """
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 12
+NANO = 10 ** 9  # 1 US$ = 1e9 nano-dólares; inteiro exato até ~US$ 9 milhões por linha (2^53 nano)
+# conversão REAL -> nano: ROUND de x*1e9 recupera o valor decimal gravado (repr do float tem <=17 dígitos)
+_TO_NANO = "CAST(ROUND({col} * 1000000000.0) AS INTEGER)"
 MIGRATIONS = {
+    # v11 -> v12: estado explícito do custo de cada chamada (confirmed | estimated | possibly_billed |
+    # not_executed). Antes só havia cost_known 0/1, que não separava "estimado" de "talvez cobrado".
+    12: ["ALTER TABLE calls ADD COLUMN cost_state TEXT",
+         "UPDATE calls SET cost_state = CASE WHEN cost_known = 1 THEN 'confirmed' ELSE 'estimated' END"],
+    # v10 -> v11 (N-23): valores monetários também em INTEIRO (nano-dólar). As somas do orçamento passam a ser
+    # exatas (antes: soma de floats). As colunas REAL ficam por compatibilidade (relatórios, APIs, bancos antigos);
+    # gatilhos mantêm o inteiro em TODO caminho de escrita, e os dados existentes são convertidos aqui.
+    11: ["ALTER TABLE calls ADD COLUMN cost_nusd INTEGER",
+         "ALTER TABLE budget_reservations ADD COLUMN nusd INTEGER",
+         "UPDATE calls SET cost_nusd = " + _TO_NANO.format(col="cost_est") + " WHERE cost_est IS NOT NULL",
+         "UPDATE budget_reservations SET nusd = " + _TO_NANO.format(col="usd"),
+         "CREATE TRIGGER IF NOT EXISTS calls_nusd_ins AFTER INSERT ON calls BEGIN UPDATE calls SET cost_nusd = "
+         + _TO_NANO.format(col="NEW.cost_est") + " WHERE id = NEW.id; END",
+         "CREATE TRIGGER IF NOT EXISTS calls_nusd_upd AFTER UPDATE OF cost_est ON calls BEGIN UPDATE calls SET cost_nusd = "
+         + _TO_NANO.format(col="NEW.cost_est") + " WHERE id = NEW.id; END",
+         "CREATE TRIGGER IF NOT EXISTS resv_nusd_ins AFTER INSERT ON budget_reservations BEGIN UPDATE budget_reservations "
+         "SET nusd = " + _TO_NANO.format(col="NEW.usd") + " WHERE token = NEW.token; END"],
+    # v9 -> v10: reservas de orçamento no BANCO (valem entre processos que usam o mesmo arquivo; antes, em memória)
+    10: ["CREATE TABLE IF NOT EXISTS budget_reservations (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, usd REAL NOT NULL, created REAL NOT NULL, owner TEXT NOT NULL)"],
+    # v8 -> v9: chamadas em andamento gravadas ANTES do envio; se o processo cair, viram registro de custo
+    # desconhecido na próxima inicialização (o provedor pode ter cobrado)
+    9: ["CREATE TABLE IF NOT EXISTS inflight_calls (id INTEGER PRIMARY KEY, run_id INTEGER, user_id INTEGER NOT NULL, step TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, est_usd REAL, started REAL NOT NULL)"],
+    # v7 -> v8: categoria declarada de cada execução (aprendizado do roteador adaptativo por categoria)
+    8: ["CREATE TABLE IF NOT EXISTS run_categories (run_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, "
+        "category TEXT NOT NULL)"],
+    # v6 -> v7: demonstrações gratuitas com tempo limitado (trials)
+    7: [t.strip() for t in """CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, organization TEXT NOT NULL,
+    minutes INTEGER NOT NULL, max_ops INTEGER NOT NULL, package TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, invite_expires REAL NOT NULL, redeemed REAL, ends REAL,
+    ops_used INTEGER NOT NULL DEFAULT 0, demo_user INTEGER);
+CREATE INDEX IF NOT EXISTS trials_owner ON trials(owner_id);
+CREATE INDEX IF NOT EXISTS trials_demo ON trials(demo_user);
+""".split(";") if t.strip()],
+    # v5 -> v6: MACS (controle de autonomia): perfis, kill switch, aprovações, propostas, tarefas, auditoria encadeada
+    6: [t.strip() for t in """CREATE TABLE IF NOT EXISTS macs_profiles (user_id INTEGER PRIMARY KEY, profile TEXT NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS macs_state (user_id INTEGER PRIMARY KEY, halted INTEGER NOT NULL DEFAULT 0, reason TEXT, since REAL);
+CREATE TABLE IF NOT EXISTS macs_approvals (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, tool TEXT NOT NULL, category TEXT NOT NULL,
+    resource TEXT NOT NULL, args_hash TEXT NOT NULL, args TEXT NOT NULL, context TEXT NOT NULL, status TEXT NOT NULL,
+    created REAL NOT NULL, expires REAL NOT NULL, decided REAL, used REAL);
+CREATE TABLE IF NOT EXISTS macs_proposals (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, text TEXT NOT NULL, changes TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS macs_tasks (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, objective TEXT NOT NULL, steps TEXT NOT NULL,
+    status TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL, cancel INTEGER NOT NULL DEFAULT 0, level INTEGER NOT NULL,
+    plan_approval TEXT, report TEXT);
+CREATE TABLE IF NOT EXISTS macs_audit (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL,
+    created REAL NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
+""".split(";") if t.strip()],
     # v1 -> v2: 2FA, versão de senha (invalida sessões ao trocar), sessões com criação
     2: ["ALTER TABLE users ADD COLUMN totp_secret BLOB", "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE sessions ADD COLUMN created REAL NOT NULL DEFAULT 0",
@@ -114,6 +186,7 @@ class Store:
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
+        self._tx_depth = 0
         with self._lock:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA foreign_keys=ON")
@@ -152,6 +225,39 @@ class Store:
                 self._db.backup(d)
             finally:
                 d.close()
+
+    @contextmanager
+    def tx(self):
+        """Transação atômica (BEGIN IMMEDIATE … COMMIT). Reentrante: a interna junta-se à externa.
+
+        Se o processo morrer antes do COMMIT, o SQLite descarta tudo na próxima abertura — protege contra
+        interrupção, não só contra exceção."""
+        with self._lock:
+            if self._tx_depth:
+                self._tx_depth += 1
+                try:
+                    yield
+                finally:
+                    self._tx_depth -= 1
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            self._tx_depth = 1
+            try:
+                yield
+            except BaseException:
+                self._tx_depth = 0
+                self._db.execute("ROLLBACK")
+                raise
+            self._tx_depth = 0
+            try:
+                self._db.execute("COMMIT")
+            except BaseException:
+                # COMMIT recusado (banco ocupado além do tempo, disco cheio, E/S): sem ROLLBACK a transação ficaria
+                # ABERTA e todo tx() seguinte falharia ("transaction within a transaction") — e as escritas, inclusive
+                # reservas de orçamento, poderiam ser confirmadas mais tarde por engano
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def q(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
         with self._lock:
@@ -203,11 +309,20 @@ class Store:
         self.end_all_sessions(user_id)  # troca de senha derruba todas as sessões
 
     def delete_user(self, user_id: int) -> None:
-        with self._lock:
+        with self.tx():  # tudo ou nada: queda no meio não deixa conta meio apagada
             for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
                       "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links", "mave_projects",
-                      "mave_secrets", "mave_runs", "mave_knowledge"):
+                      "mave_secrets", "mave_runs", "mave_knowledge", "macs_profiles", "macs_state", "macs_approvals",
+                      "macs_proposals", "macs_tasks", "macs_audit", "run_categories", "inflight_calls", "budget_reservations"):
                 self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
+            for r in self._db.execute("SELECT demo_user FROM trials WHERE owner_id=? AND demo_user IS NOT NULL",
+                                      (user_id,)).fetchall():
+                self._db.execute("DELETE FROM sessions WHERE user_id=?", (r[0],))
+                self._db.execute("DELETE FROM projects WHERE user_id=?", (r[0],))
+                self._db.execute("DELETE FROM memories WHERE user_id=?", (r[0],))
+                self._db.execute("DELETE FROM users WHERE id=?", (r[0],))
+            self._db.execute("DELETE FROM trials WHERE owner_id=?", (user_id,))
+            self._db.execute("UPDATE trials SET demo_user=NULL WHERE demo_user=?", (user_id,))
             self._db.execute("DELETE FROM users WHERE id=?", (user_id,))
 
     def session_user(self, tok: str | None) -> int | None:
@@ -238,9 +353,23 @@ class Store:
         return self.q("SELECT COUNT(*) AS n FROM calls WHERE user_id=? AND created>=? AND status='ok' AND cost_known=0",
                       (user_id, since))[0]["n"]
 
+    def spent_nusd_since(self, since: float, user_id: int | None = None) -> int:
+        """Gasto em nano-dólares (inteiro, soma EXATA). ``user_id=None``: todos os usuários (teto global)."""
+        q = "SELECT COALESCE(SUM(cost_nusd), 0) AS s FROM calls WHERE created >= ?"
+        return int(self.q(q + (" AND user_id = ?" if user_id is not None else ""),
+                          (since,) + ((user_id,) if user_id is not None else ()))[0]["s"])
+
+    def reserved_nusd(self, user_id: int | None = None) -> int:
+        q = "SELECT COALESCE(SUM(nusd), 0) AS s FROM budget_reservations"
+        return int(self.q(q + (" WHERE user_id = ?" if user_id is not None else ""),
+                          (user_id,) if user_id is not None else ())[0]["s"])
+
     def spent_since(self, user_id: int, since: float) -> float:
-        return self.q("SELECT COALESCE(SUM(cost_est), 0) AS s FROM calls WHERE user_id = ? AND created >= ?",
-                      (user_id, since))[0]["s"]
+        return self.spent_nusd_since(since, user_id) / NANO
+
+    def spent_since_all(self, since: float) -> float:
+        """Gasto estimado de TODOS os usuários (teto global do operador)."""
+        return self.spent_nusd_since(since) / NANO
 
     def price(self, user_id: int, provider: str, model: str) -> dict[str, Any] | None:
         r = self.q("SELECT in_per_1m, out_per_1m, source, updated FROM prices WHERE user_id=? AND provider=? AND model=?",

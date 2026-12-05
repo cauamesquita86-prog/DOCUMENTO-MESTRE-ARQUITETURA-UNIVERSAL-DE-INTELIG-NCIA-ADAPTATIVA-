@@ -246,3 +246,29 @@ def test_engine_does_not_write_into_validated_project(tmp_path):
                                                        "{tmp}"], "exit")]
     mave.Engine(str(proj), {"allow_exec": True}, {}).run(chk)
     assert subprocess.run(["git", "status", "--porcelain"], cwd=proj, capture_output=True, text=True).stdout == ""
+
+
+# -- integridade da evidência: o marcador de truncamento não é mais passe livre ---------------------------------------
+def _ev(text, shown=None):
+    import hashlib
+    shown = text if shown is None else shown
+    return mave.Evidence("pytest", 0, 1.0, time.time(), shown, hashlib.sha256(text.encode()).hexdigest(), len(text), None,
+                         {"shown_sha256": hashlib.sha256(shown.encode()).hexdigest()})
+
+
+def test_integrity_rejects_forged_truncation_marker():
+    real = _ev("x" * 9000 + "\n== 1 failed ==", shown="x" * 2000 + "\n[… trecho omitido …]\n" + "== 1 failed ==")
+    assert mave.Verifier.integrity(real)
+    forged = mave.Evidence(**{**real.__dict__, "output_tail": real.output_tail.replace("1 failed", "9 passed")})
+    assert not mave.Verifier.integrity(forged)  # antes: passava por conter o marcador
+    no_hash = mave.Evidence(**{**real.__dict__, "extra": {}})
+    assert not mave.Verifier.integrity(no_hash)  # truncado sem hash do trecho: não verificável
+    planted = _ev("ok\n[… trecho omitido …]\n== 3 passed ==")  # a própria saída do projeto traz o marcador
+    tampered = mave.Evidence(**{**planted.__dict__, "output_tail": planted.output_tail + "\n== 5 passed =="})
+    assert mave.Verifier.integrity(planted) and not mave.Verifier.integrity(tampered)
+
+
+def test_run_cmd_evidence_is_self_consistent_even_when_truncated(tmp_path):
+    import sys
+    ev = mave.run_cmd([sys.executable, "-c", "print('a' * 20000)"], str(tmp_path), None, 30, [], None)
+    assert ev.output_bytes > len(ev.output_tail) and mave.Verifier.integrity(ev)

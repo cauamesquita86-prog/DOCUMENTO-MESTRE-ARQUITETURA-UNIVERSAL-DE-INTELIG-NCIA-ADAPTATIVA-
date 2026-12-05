@@ -64,7 +64,7 @@ function table(cols, rows) {
 function markdown(src) {
   const inline = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => { const href = /^(https?:|#|\.|[A-Za-z_\/-])/.test(u) && !/^javascript:/i.test(u) ? u : "#"; return `<a href="${href}">${t}</a>`; });
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => { const href = /^(https?:|#|\.|[A-Za-z_\/-])/.test(u) && !/^[a-z][a-z0-9+.-]*:/i.test(u.replace(/^https?:/i, "")) ? u : "#"; /* só http(s) ou relativo: bloqueia javascript:, data:, vbscript: */ return `<a href="${href}">${t}</a>`; });
   const lines = src.replace(/\r/g, "").split("\n"); let out = "", i = 0;
   while (i < lines.length) {
     let l = lines[i];

@@ -38,12 +38,21 @@ Os 15 achados do detect-secrets ficam em `public/data/build.json` e são SHA-256
 7. Frontend: o site não lê nenhuma variável de ambiente e não tem etapa de build na Vercel. Um teste garante que `public/` não contém padrões de credencial.
 8. Adaptadores de LLM: a chave é lida da variável de ambiente só no momento da chamada e não aparece em `describe()`. Há teste.
 
+## Correções do ciclo de elevação técnica (2026-12-04)
+
+| ID | Gravidade | Componente | Defeito comprovado | Correção | Teste |
+|---|---|---|---|---|---|
+| E1 | Alta (P1) | `adapters.py` (OpenAI/Anthropic) e `platform/azure.py` | O `urllib` seguia redirecionamentos 302 e reenviava `Authorization`/`x-api-key` ao host de destino. Demonstrado em teste: o destino recebia a requisição. | Novo módulo `maestro/netsafe.py` (`OPENER` sem redirecionamento), usado por adaptadores, Azure e pelo cliente da plataforma (`providers.py`, que já tinha a proteção e agora a reaproveita). | `tests/test_netsafe.py` (falha sem a correção) |
+| E2 | Alta (P1) | MAVE, serviço declarado em `maestro-validate.json` | Uma rota como `@outro.host/x` fazia `origem + rota` apontar para outro host (SSRF a partir do repositório validado, que não é confiável). Redirecionamentos do serviço local também eram seguidos. | Só caminhos absolutos (`/…`, não `//…`) e o host final precisa ser o da origem local; 3xx não é seguido. Rotas recusadas aparecem na evidência. | `tests/test_netsafe.py::test_mave_declared_routes_cannot_escape_local_host` |
+| E3 | Média (P2) | `python -m maestro doctor` | As verificações de memória e isolamento usavam `assert`, que o Python remove com `-O`: o diagnóstico diria OK sem verificar. | `if` explícito com `RuntimeError`. | `tests/test_cli_observability.py::test_doctor_detects_broken_integrity_even_with_python_O` |
+| E4 | Baixa (P3) | estatísticas do benchmark, avaliação, tarefas, memória da plataforma | 13 `zip()` sem `strict`: listas de tamanhos diferentes seriam truncadas em silêncio (comparações pareadas incompletas). | `zip(..., strict=True)`: um desalinhamento vira erro, não um resultado enviesado. A suíte inteira passa, então nenhum uso dependia do truncamento. | suíte completa |
+
 ## Vulnerabilidades e riscos remanescentes
 
 | Item | Gravidade | Exploração | Situação |
 |---|---|---|---|
-| Timeout por thread não interrompe o especialista | Média | Um especialista malicioso ou travado consome CPU | Documentado; isolamento por subprocesso está PLANEJADO |
-| Especialistas rodam no mesmo processo | Média | Código de especialista não confiável tem acesso total | Documentado: registre apenas especialistas confiáveis |
+| Timeout por thread não interrompe um especialista **no mesmo processo** | Média | Um especialista malicioso ou travado consome CPU | Mitigável: `IsolatedSpecialist` (processo filho, timeout efetivo, limites de recursos no POSIX) está implementado e testado em `tests/test_isolation.py`; o uso é opcional, por especialista |
+| Especialistas comuns rodam no mesmo processo | Média | Código de especialista não confiável tem acesso total | Registre só especialistas confiáveis, ou rode-os com `IsolatedSpecialist` |
 | Dependência do CDN jsDelivr para o Pyodide | Baixa | Comprometimento do CDN afetaria o Laboratório. Os `.py` do Maestro são verificados por SHA-256, o runtime não | Alternativa documentada: hospedar o Pyodide junto ao site |
 | Redação por padrões não cobre formatos desconhecidos | Baixa | Uma chave com formato novo pode passar | Mitigação: redação literal dos valores das variáveis conhecidas |
 
@@ -56,3 +65,38 @@ Os 15 achados do detect-secrets ficam em `public/data/build.json` e são SHA-256
 | pytest, Playwright, pip-audit | só desenvolvimento e testes | MIT, Apache-2.0, Apache-2.0 |
 
 Nenhuma é incompatível com as opções de licença em `docs/LICENCA.md`. **A licença do próprio Maestro continua pendente**, por decisão do proprietário.
+
+## Matriz de segurança — rodada de 2026-12-05
+
+Escopo auditado: servidor da plataforma (`maestro.platform.app`), vitrine pública (`maestro.server`), armazenamento,
+provedores, site estático (`site/`, `public/`), container. Auditoria por leitura de código + testes; **não** houve
+pentest externo nem varredura de dependências de terceiros (o pacote não tem dependências de execução).
+
+| Vulnerabilidade | Gravidade | Probabilidade | Impacto | Evidência | Correção | Teste de regressão | Risco residual |
+|---|---|---|---|---|---|---|---|
+| Limitador da plataforma "lavável": acima de 20 mil identidades fazia `clear()` de tudo, zerando contadores de força bruta | Média | Média (IPv6 dá muitas identidades) | força bruta de senha volta a ter tentativas ilimitadas | `Limiter.allow` | remove só janelas vencidas; se cheio, identidades novas esperam (falha fechada) | `test_limiter_cannot_be_flushed_by_many_identities` (falha sem a correção) | sob ataque massivo, usuários novos podem receber 429 |
+| Mesmo defeito na vitrine pública (`RateLimiter`, 10 mil) | Média | Média | limites de API/cenários contornáveis | `server.py` | idem | `test_public_demo_limiter_cannot_be_flushed` | idem |
+| Checagem de processo vivo com `os.kill(pid, 0)`: no Windows é `CTRL_C_EVENT` | **Alta** (Windows) | Certa ao haver reserva órfã | Ctrl+C enviado ao grupo de console (derrubou o pytest na CI) | CI do commit 56ab537, 4 jobs Windows | `OpenProcess`/`GetExitCodeProcess`, sem sinal | `test_liveness_check_never_signals_on_windows` (+ CI Windows) | nenhum conhecido |
+| `COMMIT` recusado deixava transação aberta | Média | Baixa (disco cheio, lock prolongado) | todo `tx()` seguinte falha; escritas pendentes poderiam ser confirmadas depois | `Store.tx` | `ROLLBACK` quando o `COMMIT` falha | `test_failed_commit_rolls_back_and_store_stays_usable` (falha sem a correção) | — |
+| Sem HSTS atrás de HTTPS | Baixa | Baixa | rebaixamento para HTTP na primeira visita | cabeçalhos | `Strict-Transport-Security` quando `--secure-cookie` | `test_hsts_only_when_operator_declares_https` | primeira visita sem preload |
+| Health check não detectava banco inacessível | Baixa | Baixa | container "saudável" sem funcionar | `/api/health` | `SELECT 1`; 503 sem detalhe interno | `test_health_reports_database_failure` | — |
+| Links markdown do site aceitavam `data:`/`vbscript:` | Baixa | Baixa (conteúdo do próprio repositório) | XSS por navegação | `site/assets/app.js` | só http(s)/relativo | conferido com node (rodada anterior) | — |
+
+Verificado **sem achado** (com o teste ou a evidência citada):
+
+| Área | Verificação | Evidência |
+|---|---|---|
+| Autorização / IDOR | varredura automática de TODAS as rotas com identificador (extraídas do código), GET e POST, IDs do outro usuário | `test_http_every_id_route_is_isolated_between_users`: nada vaza, nenhum 500, nenhuma linha alterada |
+| CSRF | cabeçalho `X-Maestro-Request`, `Origin` = `Host`, JSON obrigatório, cookie `SameSite=Strict` | `test_http_csrf_and_origin` |
+| Sessões | token aleatório 256 bits, guardado como SHA-256, expiração, logout, troca de senha derruba todas | `store.session_user`, `set_password` |
+| Timing no login/cadastro | hash scrypt também quando o usuário não existe / já existe | `test_duplicate_signup_pays_the_same_hash_cost` |
+| SQL injection | todas as consultas parametrizadas; nomes de tabela só de listas fixas | leitura de `store.py`, `services.py` |
+| Path traversal | estáticos por lista fixa; pastas locais do MAVE via `resolve()` dentro de raízes liberadas pelo operador | `STATIC`, `_mave_source_ok` |
+| SSRF | URL personalizada desligada por padrão; Azure só domínios oficiais, sem IP/porta; repositórios só github/gitlab/bitbucket https | `azure_endpoint`, `MAVE_GIT_HOSTS` |
+| XSS (plataforma) | CSP sem `unsafe-inline` para scripts; nenhum `innerHTML` em `platform.js`/`demo.js` | `SECURITY_HEADERS`, grep |
+| Desserialização | JSON em toda parte; nada de pickle/eval/shell | grep |
+| Container | usuário sem privilégio (uid 10001), `--read-only` documentado, sem dependências de execução | `Dockerfile` |
+
+Riscos residuais conhecidos: sem bloqueio por conta (força bruta distribuída em muitos IPs contra uma conta é limitada
+só pelo custo do scrypt); cadastro revela e-mail existente (N-17, aceito); imagem base do container não fixada por
+digest; não houve análise dinâmica (DAST) nem revisão por terceiros.
