@@ -1,7 +1,7 @@
 {
  "version": "0.9.0",
- "source_commit": "9eadc9b9541fa5cc45ce0c2310f3fa9414294f9c",
- "source_date": "2026-12-05T17:44:50+00:00",
+ "source_commit": "d73c6a7d7f78df85162e17587efc4da54b1b64fb",
+ "source_date": "2026-12-05T17:47:12+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",
@@ -30,8 +30,8 @@
   },
   {
    "path": "maestro/coordinator.py",
-   "sha256": "e788cab6cccb268b9c2835ddb493f98d78376db361319dbcb94b16ed08fb315b",
-   "bytes": 23423
+   "sha256": "a15bea6eae421f434c9e91b222a1dae6146a4f1746d1369642738e2755ddad2d",
+   "bytes": 23506
   },
   {
    "path": "maestro/demo.py",
@@ -75,8 +75,8 @@
   },
   {
    "path": "maestro/observability.py",
-   "sha256": "618b6dd6be27d0c98302206b34980dc02c82551bdf98feeeb53525a2727233d8",
-   "bytes": 9557
+   "sha256": "2baa2d03dfea9a5e6bd1874ca4d0477c8e93dc70bd2369f0cfccd0688a128875",
+   "bytes": 9786
   },
   {
    "path": "maestro/openai_contract.py",
@@ -130,8 +130,8 @@
   },
   {
    "path": "maestro/workqueue.py",
-   "sha256": "67abc1c22b2051e02dc2172e837b0c70a957438fad331196f574585249a87399",
-   "bytes": 16046
+   "sha256": "3eeb7d733229cb05751c20e4544039ff6f8bfef8479f3048c2908bdbbd094b7d",
+   "bytes": 16528
   }
  ],
  "docs": [

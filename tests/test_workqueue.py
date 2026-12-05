@@ -262,3 +262,19 @@ def test_effect_crash_window_goes_to_dead_letter_not_duplicated(tmp_path):
     st = q.stats()
     assert st["done"] == 2 and st["dead"] == 1
     assert q.dead_letters()[0]["key"] == "die" and "EffectUncertain" in q.dead_letters()[0]["error"]
+
+
+def test_stats_flag_expired_leases_and_uncertain_effects(tmp_path):
+    from maestro.observability import Metrics, queue_gauges
+    c = Clock()
+    q = WorkQueue(str(tmp_path / "q.db"), lease_seconds=10, clock=c)
+    q.enqueue({}, key="a")
+    lease = q.claim("w")
+    with pytest.raises(RuntimeError):
+        q.effect(lease, "x", lambda: (_ for _ in ()).throw(RuntimeError("caiu")))
+    c.t += 11
+    st = q.stats()
+    assert st["expired_leases"] == 1 and st["uncertain_effects"] == 1
+    m = Metrics()
+    queue_gauges(m, q)
+    assert m.value("maestro_queue_expired_leases") == 1 and m.value("maestro_queue_uncertain_effects") == 1

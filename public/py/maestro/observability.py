@@ -208,6 +208,8 @@ def queue_gauges(m: Metrics, queue) -> None:
     for k in ("pending", "leased", "done", "dead"):
         m.set("maestro_queue_tasks", st[k], status=k)
     m.set("maestro_queue_oldest_pending_age_seconds", st["oldest_pending_age_s"] or 0.0)
+    m.set("maestro_queue_expired_leases", st.get("expired_leases", 0))  # tarefas presas com worker morto/travado
+    m.set("maestro_queue_uncertain_effects", st.get("uncertain_effects", 0))  # efeitos externos sem confirmação
     for w in st["workers"]:
         m.set("maestro_worker_idle_seconds", w["idle_s"], worker=w["name"])
         m.set("maestro_worker_processed", w["processed"], worker=w["name"])

@@ -243,10 +243,15 @@ class WorkQueue:
         with self._lock:
             by = dict(self._db.execute("SELECT status, COUNT(*) FROM tasks GROUP BY status").fetchall())
             oldest = self._db.execute("SELECT MIN(enqueued_at) FROM tasks WHERE status = 'pending'").fetchone()[0]
+            expired = self._db.execute("SELECT COUNT(*) FROM tasks WHERE status = 'leased' AND lease_until < ?",
+                                       (self.clock(),)).fetchone()[0]
+            uncertain = self._db.execute("SELECT COUNT(*) FROM effects WHERE state = 'started'").fetchone()[0]
             workers = self._db.execute("SELECT name, last_seen, processed FROM workers ORDER BY name").fetchall()
         now = self.clock()
         return {"pending": by.get("pending", 0), "leased": by.get("leased", 0), "done": by.get("done", 0),
                 "dead": by.get("dead", 0), "oldest_pending_age_s": None if oldest is None else now - oldest,
+                # leases vencidos ainda não reivindicados: worker morto/travado (indicador de tarefa bloqueada)
+                "expired_leases": expired, "uncertain_effects": uncertain,
                 "workers": [{"name": n, "idle_s": round(now - ls, 3), "processed": p} for n, ls, p in workers]}
 
     def dead_letters(self, limit: int = 100) -> list[dict[str, Any]]:

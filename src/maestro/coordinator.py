@@ -106,7 +106,7 @@ class Coordinator:
         clock: Callable[[], float] = time.monotonic,
         knowledge: Any = None,
         verifier_cost: float = 0.0,
-        max_history: int | None = None,
+        max_history: int | None = 100_000,  # decisões e eventos em memória (None = sem limite, só p/ análises curtas)
         verifier_trust: Any = None,
         audit_cost: float = 0.0,
         metrics: Any = None,
