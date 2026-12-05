@@ -3,7 +3,7 @@
 #   docker build -t maestro-vitrine .
 #   docker run --rm -p 8000:8000 --memory 512m --cpus 1 --pids-limit 128 --read-only --tmpfs /tmp maestro-vitrine
 # Para hospedar: veja PUBLIC_DEMO.md (HTTPS no proxy, --secure-cookie, --trust-proxy só atrás de proxy confiável).
-FROM python:3.12-slim
+FROM python:3.15-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml README.md ./
