@@ -127,3 +127,32 @@ def test_cli_discover_test_report_and_no_key_in_evidence(sim, capsys, monkeypatc
     assert main(["multi-ai", "test", "--ai", "grok", "--max-usd", "0.05", "--price", "grok=0.3/0.5"]) == 2
     assert "nada foi enviado" in capsys.readouterr().out
     assert main(["multi-ai", "report"]) == 0 and "SIMULADO" in capsys.readouterr().out
+
+
+def test_multi_steps_record_cost_state(sim):
+    from maestro.bridge.multi import Run, Step, _ask, targets
+    from maestro.bridge import core
+    from maestro.platform.providers import ProviderTimeout, Reply
+
+    class P:
+        def __init__(self, out):
+            self.out = out
+
+        def chat(self, *a, **k):
+            if isinstance(self.out, Exception):
+                raise self.out
+            return self.out
+    t = targets(None, sim)[0]
+    ch = core.Challenge.new()
+    real = Run(simulated=False, started_at="", label="")
+    st = Step("ia", "B", "x")
+    _ask(real, t, P(ProviderTimeout("t")), st, ch, 1, 16, 0, lambda s: None)
+    assert st.cost_state == "possibly_billed"
+    st = Step("ia", "B", "x")
+    _ask(real, t, P(Reply(ch.expected, float("nan"), 3, t.model, 0.1, "stop", "r", "q")), st, ch, 1, 16, 0,
+         lambda s: None)
+    assert st.cost_state == "possibly_billed"
+    sim_run = Run(simulated=True, started_at="", label="")
+    st = Step("ia", "B", "x")
+    _ask(sim_run, t, P(Reply(ch.expected, 5, 3, t.model, 0.1, "stop", "r", "q")), st, ch, 1, 16, 0, lambda s: None)
+    assert st.cost_state == "simulated"

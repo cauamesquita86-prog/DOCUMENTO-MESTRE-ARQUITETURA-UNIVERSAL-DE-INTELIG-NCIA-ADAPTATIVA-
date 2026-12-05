@@ -24,6 +24,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from urllib.parse import urlparse
 
+from ..platform.providers import reached_provider, usage_tokens
 from ..platform.providers import PROVIDERS, AuthError, Provider, ProviderError, ProviderSpec
 from . import core
 
@@ -128,6 +129,8 @@ class Step:
     response_id: str | None = None
     request_id: str | None = None
     detail: str = ""
+    # not_executed | confirmed | possibly_billed | simulated — mesma semântica de core.RunResult.cost_state
+    cost_state: str = "not_executed"
 
 
 @dataclass
@@ -199,12 +202,20 @@ def _ask(run: Run, t: Target, prov: Provider, step: Step, ch: core.Challenge, ti
             return None
         except ProviderError as exc:
             step.detail = f"{type(exc).__name__}: {_safe(str(exc), t)}"
+            if reached_provider(exc) and step.cost_state != "confirmed":
+                step.cost_state = "simulated" if run.simulated else "possibly_billed"
             if not core._transient(exc) or attempt == retries:
                 step.ok = False
                 return None
             sleep(min(8.0, 1.5 * 2 ** attempt))
             continue
         step.latency_s, step.response_id, step.request_id = round(reply.latency, 3), reply.response_id, reply.request_id
+        if run.simulated:
+            step.cost_state = "simulated"
+        elif usage_tokens(reply.tokens_in) is None or usage_tokens(reply.tokens_out) is None:
+            step.cost_state = "possibly_billed"  # respondeu, mas sem uso válido: custo desconhecido, nunca zero
+        elif step.cost_state != "possibly_billed":
+            step.cost_state = "confirmed"
         why = _authentic(t, reply)
         if why:
             step.ok, step.detail = False, why

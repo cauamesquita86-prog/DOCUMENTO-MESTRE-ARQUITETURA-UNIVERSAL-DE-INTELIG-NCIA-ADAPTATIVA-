@@ -1,7 +1,7 @@
 {
  "version": "0.9.0",
- "source_commit": "fcf9d8d9fd6fc321e66f63bb39d25a19a6b888c2",
- "source_date": "2026-12-05T16:36:06+00:00",
+ "source_commit": "d76e2c6cbae5d54f682ec9ea9cb7169680ceeec9",
+ "source_date": "2026-12-05T17:36:33+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",
@@ -130,8 +130,8 @@
   },
   {
    "path": "maestro/workqueue.py",
-   "sha256": "ad5b964610d9659fb5b87363c3e0362b9b5a4a0e781c32c45fb4addf6a9fb79a",
-   "bytes": 11810
+   "sha256": "67abc1c22b2051e02dc2172e837b0c70a957438fad331196f574585249a87399",
+   "bytes": 16046
   }
  ],
  "docs": [

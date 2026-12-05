@@ -753,3 +753,40 @@ def test_liveness_check_never_signals_on_windows(monkeypatch, err, expected):
     monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: K32, raising=False)
     monkeypatch.setattr(ctypes, "get_last_error", lambda: err, raising=False)
     assert orch._pid_alive(4242) is expected
+
+
+@pytest.mark.parametrize("make,billed", [
+    (lambda: ProviderError("x respondeu HTTP 500. erro interno"), True),
+    (lambda: ProviderError("fluxo interrompido: ConnectionResetError"), True),
+    (lambda: ProviderError("resposta não é JSON"), True),
+    (lambda: ProviderError("formato inesperado em chat/completions"), True),
+    (lambda: ProviderError("resposta grande demais"), True),
+    (lambda: ProviderError("falha de rede: RemoteDisconnected"), True),
+    (lambda: ProviderError("falha de rede: ConnectionRefusedError"), False),  # nunca chegou ao provedor
+    (lambda: ProviderError("falha de rede: gaierror"), False),
+    (lambda: ProviderError("x respondeu HTTP 400. modelo inválido"), False),  # recusa explícita
+])
+def test_after_send_failures_are_possibly_billed_never_zero(plat, two, monkeypatch, make, billed):
+    """Resposta parcial, inválida, cortada ou 500: o provedor recebeu o pedido e pode ter cobrado. Antes ficavam com
+    custo 0 e estado not_executed. Nenhuma é repetida automaticamente."""
+    uid, t = two
+    plat.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    plat.set_budget(uid, None, None, None, confirm_unknown=True)
+    calls, s, row = _calls_with(plat, uid, t, monkeypatch, make)
+    assert calls == 1 and s["status"] != "ok"
+    if billed:
+        assert row["cost_state"] == "possibly_billed" and row["cost_known"] == 0 and row["cost_est"] > 0
+        assert "pode ter cobrado" in s["error"]
+    else:
+        assert row["cost_state"] == "not_executed" and row["cost_est"] == 0
+
+
+def test_no_call_row_without_cost_state(plat, two, monkeypatch):
+    uid, t = two
+    plat.run(uid, {"mode": "single", "prompt": "1+1", "targets": t[:1], "confirm_unknown_cost": True})
+    plat.store.x("INSERT INTO inflight_calls(run_id, user_id, step, provider, model, est_usd, started) VALUES (?,?,?,?,?,?,?)",
+                 (1, uid, 0, "openai", "sim-gpt-a", 0.5, time.time()))
+    plat._reconcile_inflight()
+    rows = plat.store.q("SELECT cost_state, cost_est FROM calls")
+    assert rows and all(r["cost_state"] in ("confirmed", "estimated", "possibly_billed", "not_executed") for r in rows)
+    assert rows[-1]["cost_state"] == "possibly_billed" and rows[-1]["cost_est"] == 0.5

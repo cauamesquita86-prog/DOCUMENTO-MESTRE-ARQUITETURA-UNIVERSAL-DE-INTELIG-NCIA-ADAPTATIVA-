@@ -17,6 +17,7 @@ ver docs/PLATAFORMA.md §Validação.
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 import urllib.error
@@ -38,9 +39,47 @@ _ECHOED_KEY = re.compile(r"(?i)((?:api[ _-]?key|key|token)(?: provided)?\s*[:=]\
 _MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}")
 
 
+MAX_USAGE_TOKENS = 10**8  # contagem de tokens acima disso numa chamada é tratada como inválida (custo desconhecido)
+
+
+def usage_tokens(v: Any) -> int | None:
+    """Contagem de tokens vinda do provedor, validada: inteiro (ou float integral) finito em [0, MAX_USAGE_TOKENS].
+    Qualquer outra coisa (negativo, NaN, inf, texto, bool, enorme) -> None = custo DESCONHECIDO. Antes um valor
+    negativo virava custo negativo e reduzia o gasto registrado (orçamento e teto global contornáveis)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if isinstance(v, float) and not (math.isfinite(v) and v.is_integer()):
+        return None
+    v = int(v)
+    return v if 0 <= v <= MAX_USAGE_TOKENS else None
+
+
 class ProviderError(RuntimeError):
     kind = "error"
     status: int | None = None  # código HTTP, quando a falha veio de uma resposta HTTP
+
+
+# Erros que só acontecem DEPOIS de o pedido chegar ao provedor (resposta parcial, inválida, corte no meio, 500):
+# o provedor pode ter processado e cobrado. Falhas antes do envio (DNS, conexão recusada) não entram aqui.
+_AFTER_SEND_MARKERS = ("fluxo interrompido", "fluxo parado", "resposta não é JSON", "resposta grande demais",
+                       "formato inesperado", "resposta vazia", "erro no fluxo")
+_AFTER_SEND_NET = ("ConnectionResetError", "RemoteDisconnected", "IncompleteRead", "BrokenPipeError",
+                   "ConnectionAbortedError")
+
+
+def reached_provider(exc: BaseException) -> bool:
+    """True se o erro implica que o pedido chegou ao provedor e PODE ter sido cobrado (custo nunca zero)."""
+    if isinstance(exc, ProviderTimeout):
+        return True
+    msg = str(exc)
+    m = re.search(r"HTTP (\d{3})", msg)
+    code = getattr(exc, "status", None) or (int(m.group(1)) if m else None)
+    if code in (500, 502, 504):
+        return True
+    if any(k in msg for k in _AFTER_SEND_MARKERS):
+        return True
+    return msg.startswith("falha de rede") and any(k in msg for k in _AFTER_SEND_NET)
+
 
 
 class AuthError(ProviderError):

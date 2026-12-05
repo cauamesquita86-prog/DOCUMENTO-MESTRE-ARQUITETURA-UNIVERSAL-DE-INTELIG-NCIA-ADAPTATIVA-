@@ -591,3 +591,41 @@ def test_other_models_price_is_not_accepted_as_floor_for_a_cheaper_model(monkeyp
     cfg = core.Config(api_key=KEY, model="gpt-4.1-mini", max_usd=0.01, price_in=0.15, price_out=0.60)
     with pytest.raises(core.BridgeError, match="abaixo do oficial"):
         core.roundtrip_test(cfg, confirm_paid=True)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("make,state", [
+    (lambda: providers.ProviderTimeout("t"), "possibly_billed"),
+    (lambda: providers.ProviderError("fluxo interrompido: ConnectionResetError"), "possibly_billed"),
+    (lambda: providers.ProviderError("x respondeu HTTP 500. y"), "possibly_billed"),
+    (lambda: providers.ProviderError("x respondeu HTTP 400. y"), "not_executed"),
+    (lambda: providers.AuthError("401"), "not_executed"),
+])
+def test_bridge_cost_state_never_zero_when_unknown(monkeypatch, make, state):
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, _ = _run_fake(monkeypatch, [make()])
+    r = core.roundtrip_test(cfg, confirm_paid=True, sleep=lambda s: None)
+    assert r.cost_state == state
+    if state == "possibly_billed":
+        assert r.cost_estimate_usd == r.cost_ceiling_usd > 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("tin,tout", [(float("nan"), 8), (-5, 8), (60, float("inf")), (None, 8), ("60", 8)])
+def test_bridge_invalid_usage_is_not_confirmed_cost(monkeypatch, tin, tout):
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: providers.Reply(seen["ch"].expected, tin, tout, "gpt-4o-mini-2024-07-18", 0.4, "stop",
+                                                "chatcmpl-AbCdEf123456", "req_abc")
+    r = core.roundtrip_test(cfg, confirm_paid=True, sleep=lambda s: None)
+    assert r.cost_state == "possibly_billed" and r.cost_estimate_usd == r.cost_ceiling_usd > 0
+    assert r.tokens_in is None or r.tokens_out is None
+
+
+@pytest.mark.unit
+def test_bridge_valid_usage_is_confirmed(monkeypatch):
+    monkeypatch.setattr(core, "COOLDOWN_S", 0)
+    fake, cfg, seen = _run_fake(monkeypatch, [])
+    fake.chat = lambda *a, **k: _official_reply(seen["ch"])
+    r = core.roundtrip_test(cfg, confirm_paid=True, sleep=lambda s: None)
+    assert r.cost_state == "confirmed" and 0 < r.cost_estimate_usd <= r.cost_ceiling_usd

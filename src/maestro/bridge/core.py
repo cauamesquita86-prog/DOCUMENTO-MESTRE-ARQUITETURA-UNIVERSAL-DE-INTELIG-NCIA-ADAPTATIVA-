@@ -26,6 +26,7 @@ from pathlib import Path
 
 from .. import openai_contract as _contract
 
+from ..platform.providers import reached_provider, usage_tokens
 from ..platform.providers import (
     PROVIDERS,
     _clean_id,
@@ -196,6 +197,9 @@ class RunResult:
     tokens_out: int | None = None
     cost_ceiling_usd: float | None = None
     cost_estimate_usd: float | None = None
+    # not_executed | confirmed (uso válido devolvido) | possibly_billed (enviado, resultado desconhecido: timeout,
+    # 5xx, corte, resposta inválida ou uso ausente/inválido — nunca tratado como custo zero) | simulated
+    cost_state: str = "not_executed"
     attempts: int = 0
     latency_s: float | None = None
     reply_excerpt: str | None = None
@@ -353,6 +357,7 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
             lock.mark_paid()  # ANTES de enviar: qualquer saída (erro, exceção, interrupção) conta para o cooldown
         prov = _provider(cfg)
         reply = None
+        last_exc: Exception | None = None
         for attempt in range(1 + cfg.retries):
             r.attempts = attempt + 1
             try:
@@ -363,17 +368,24 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
                 r.error = f"AuthError: {_safe(str(exc), cfg)}"
                 break
             except ProviderError as exc:
+                last_exc = exc
                 r.error = f"{type(exc).__name__}: {_safe(str(exc), cfg)}"
                 if not _transient(exc) or attempt == cfg.retries:
                     break
                 sleep(min(8.0, 1.5 * 2 ** attempt))
     if reply is None:
+        if not cfg.simulated and last_exc is not None and reached_provider(last_exc):
+            r.cost_state = "possibly_billed"  # o pedido saiu; sem resposta válida não há como provar custo zero
+            r.cost_estimate_usd = r.cost_ceiling_usd  # teto conservador, nunca zero
+        elif cfg.simulated:
+            r.cost_state = "simulated"
         return r
     r.error = None
     r.response_id, r.request_id = reply.response_id, reply.request_id
     served = _clean_id(reply.model)
     r.served_model = served if served is not None else _printable(str(reply.model))[:80]
-    r.tokens_in, r.tokens_out, r.latency_s = reply.tokens_in, reply.tokens_out, round(reply.latency, 3)
+    r.tokens_in, r.tokens_out = usage_tokens(reply.tokens_in), usage_tokens(reply.tokens_out)  # NaN/negativo -> None
+    r.latency_s = round(reply.latency, 3)
     r.reply_excerpt = _safe(reply.text, cfg)[:120]
     r.states["CONECTADO"] = True
     authentic = (bool(reply.response_id and _RESPONSE_ID.fullmatch(reply.response_id)) and bool(reply.request_id)
@@ -386,10 +398,17 @@ def roundtrip_test(cfg: Config, confirm_paid: bool = False, sleep=time.sleep) ->
         r.error = "a resposta não resolve o desafio desta execução"
     elif not authentic:
         r.error = "resposta sem identificadores esperados (response_id/x-request-id/modelo)"
+    if cfg.simulated:
+        r.cost_state = "simulated"
+    else:
+        r.cost_state = "possibly_billed"  # até prova em contrário (uso válido + preço)
+        r.cost_estimate_usd = r.cost_ceiling_usd
     if r.tokens_in is not None and r.tokens_out is not None:
         try:
             pin, pout = price(cfg)
             r.cost_estimate_usd = round((r.tokens_in * pin + r.tokens_out * pout) / 1_000_000, 8)
+            if not cfg.simulated:
+                r.cost_state = "confirmed"
         except BridgeError:
             pass
     return r

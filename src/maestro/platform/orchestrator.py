@@ -25,13 +25,13 @@ import uuid
 from decimal import ROUND_HALF_EVEN, Decimal
 import re
 import threading
-import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from ..redact import redact
 from . import fence
+from .providers import MAX_USAGE_TOKENS, reached_provider, usage_tokens  # noqa: F401 — reexportados
 from .providers import (_MODEL_RE, PROVIDERS, AuthError, Cancelled, ModelInfo, Provider, ProviderError,
                         ProviderTimeout, RateLimited, azure_endpoint)
 from .store import NANO, Store
@@ -62,7 +62,6 @@ BASE_SYSTEM = ("Você é um especialista dentro de uma equipe coordenada pelo MA
 
 
 MAX_VERIFY_CALLS = 5  # N-25
-MAX_USAGE_TOKENS = 10**8  # contagem de tokens acima disso numa chamada é tratada como inválida (custo desconhecido)
 
 
 def cost_state(res: dict, attempts: int, maybe_billed: bool, unexpected: bool) -> str:
@@ -72,23 +71,25 @@ def cost_state(res: dict, attempts: int, maybe_billed: bool, unexpected: bool) -
     recusa explícita do provedor)."""
     if attempts == 0:
         return "not_executed"
-    if maybe_billed or unexpected or (res.get("status") == "cancelled" and attempts):
+    if maybe_billed or unexpected:
         return "possibly_billed"
     if res.get("status") == "ok":
         return "confirmed" if res.get("cost_usd") is not None else "estimated"
     return "not_executed"
 
 
-def usage_tokens(v: Any) -> int | None:
-    """Contagem de tokens vinda do provedor, validada: inteiro (ou float integral) finito em [0, MAX_USAGE_TOKENS].
-    Qualquer outra coisa (negativo, NaN, inf, texto, bool, enorme) -> None = custo DESCONHECIDO. Antes um valor
-    negativo virava custo negativo e reduzia o gasto registrado (orçamento e teto global contornáveis)."""
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    if isinstance(v, float) and not (math.isfinite(v) and v.is_integer()):
-        return None
-    v = int(v)
-    return v if 0 <= v <= MAX_USAGE_TOKENS else None
+def recorded_cost(res: dict, est: float | None) -> float:
+    """Custo gravado: o confirmado; senão, para chamadas que podem ter sido cobradas ou sem uso válido, a estimativa
+    conservadora. Zero só para ``not_executed``. (Uma estimativa ausente vira 0 e o estado continua dizendo
+    ``possibly_billed`` — o número nunca é apresentado como confirmado.)"""
+    st = res.get("cost_state")
+    if st == "confirmed":
+        return float(res["cost_usd"])
+    if st in ("estimated", "possibly_billed"):
+        return float(res["cost_usd"]) if res.get("cost_usd") is not None and st == "estimated" else (est or 0.0)
+    return 0.0
+
+
 _NANO = Decimal("1e-9")
 
 
@@ -272,10 +273,11 @@ class Platform:
         with self.store.tx():
             for r in rows:
                 self.store.x("INSERT INTO calls(run_id, user_id, step, provider, model, status, error, latency, tokens_in, "
-                             "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             "tokens_out, cost_est, created, attempts, cost_known, cost_state)"
+                             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                              (r["run_id"], r["user_id"], r["step"], r["provider"], r["model"], "interrompida",
                               "processo encerrado durante a chamada; o provedor pode ter cobrado — custo desconhecido",
-                              None, None, None, r["est_usd"] or 0.0, r["started"], 1, 0))
+                              None, None, None, r["est_usd"] or 0.0, r["started"], 1, 0, "possibly_billed"))
                 self.store.x("DELETE FROM inflight_calls WHERE id=?", (r["id"],))
                 self.store.audit(r["user_id"], "call.interrupted", {"provider": r["provider"], "model": r["model"]})
         return len(rows)
@@ -549,7 +551,7 @@ class Platform:
                     m = _HTTP_CODE.search(str(exc))
                     code = int(m.group(1)) if m else None
                     uncertain = isinstance(exc, ProviderTimeout) or code in (502, 504)  # pode ter sido processada
-                    if uncertain:
+                    if reached_provider(exc) and not isinstance(exc, Cancelled):
                         maybe_billed = True
                     transient = isinstance(exc, RateLimited) or code == 503 or (uncertain and RETRY_AFTER_TIMEOUT)
                     if not transient or isinstance(exc, AuthError) or attempts > RETRIES or time.time() - t0 > CALL_TIMEOUT:
@@ -569,10 +571,12 @@ class Platform:
                    "latency_s": round(time.time() - t0, 3), "tokens_in": None, "tokens_out": None, "cost_usd": None,
                    "attempts": attempts}
             if maybe_billed and not isinstance(exc, Cancelled):
-                res["error"] += "; uma tentativa expirou: o provedor pode ter cobrado — custo desconhecido, não zero"
+                res["error"] += ("; o pedido chegou ao provedor (expirou, foi cortado ou a resposta veio inválida): "
+                                 "o provedor pode ter cobrado — custo desconhecido, não zero")
             if isinstance(exc, Cancelled):
                 res["text"] = getattr(exc, "partial", "")
-                if attempts:
+                if attempts and "não foi chamado" not in str(exc):
+                    maybe_billed = True  # cancelada DEPOIS do envio: pode ter sido processada
                     res["error"] += ("; o provedor pode ter concluído e cobrado a chamada mesmo assim — custo desconhecido, "
                                      "não zero")
         except Exception as exc:  # erro NÃO previsto (N-22): registra já, como custo desconhecido, e repropaga
@@ -582,17 +586,13 @@ class Platform:
                    "cobrado — custo desconhecido", "latency_s": round(time.time() - t0, 3), "tokens_in": None,
                    "tokens_out": None, "cost_usd": None, "attempts": attempts}
         with self.store.tx():  # registro definitivo e baixa do "em andamento" juntos: nunca os dois, nunca nenhum
+            res["cost_state"] = cost_state(res, attempts, maybe_billed, unexpected is not None)
             res["call_id"] = self.store.x(
                 "INSERT INTO calls(run_id, user_id, step, provider, model, status, error, latency, tokens_in, "
-                "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "tokens_out, cost_est, created, attempts, cost_known, cost_state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (run_id, user_id, step, res["provider"], res["model"], res["status"], res.get("error"), res["latency_s"],
-                 res["tokens_in"], res["tokens_out"],
-                 (est or 0.0) if (unexpected is not None and attempts) or (res["status"] == "ok" and res["cost_usd"] is None)
-                 or (maybe_billed and res["cost_usd"] is None)
-                 else (res["cost_usd"] or 0.0), time.time(),  # sem custo válido: estimativa, nunca zero
-                 attempts, int(res["cost_usd"] is not None and not maybe_billed and unexpected is None)))
-            res["cost_state"] = cost_state(res, attempts, maybe_billed, unexpected is not None)
-            self.store.x("UPDATE calls SET cost_state=? WHERE id=?", (res["cost_state"], res["call_id"]))
+                 res["tokens_in"], res["tokens_out"], recorded_cost(res, est), time.time(),
+                 attempts, int(res["cost_state"] == "confirmed"), res["cost_state"]))
             self.store.x("DELETE FROM inflight_calls WHERE id=?", (inflight,))
         if unexpected is not None:
             raise unexpected
