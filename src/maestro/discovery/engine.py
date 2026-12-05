@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Protocol
 
-ORIGINS = ("local", "fixture")
+ORIGINS = ("local", "fixture")  # "network" só para discovery.net.NetworkSource (política explícita)
 MAX_RECORDS_PER_SOURCE = 10_000
 MAX_FIELD = 2_000
 
@@ -194,19 +194,24 @@ class GitHubIssuesFileSource:
             data = [i for page in data for i in page]  # saída de --paginate --slurp: lista de páginas
         if not isinstance(data, list):
             raise DiscoveryError(f"{p.name}: esperado a lista de issues da API REST do GitHub")
-        t, out = _now(), []
-        for it in data[:MAX_RECORDS_PER_SOURCE]:
-            if not isinstance(it, dict) or "pull_request" in it:
-                continue
-            m = self._URL.match(str(it.get("html_url") or ""))
-            if not m:
-                continue  # sem URL canônica não há como atribuir nem rastrear: não entra
-            labels = [lb.get("name") for lb in it.get("labels") or [] if isinstance(lb, dict) and lb.get("name")]
-            out.append(RawRecord({"organization": m.group(1), "problem": " — ".join(
-                x for x in (it.get("title"), it.get("body")) if isinstance(x, str) and x),
-                "sector": "software", "source_url": it["html_url"], "observed_at": it.get("updated_at"),
-                "github_state": it.get("state"), "github_labels": labels[:20]}, self.name, self.origin, t))
-        return out
+        return github_issue_records(data, self.name, self.origin)
+
+
+def github_issue_records(data: list, name: str, origin: str) -> list[RawRecord]:
+    """Converte a lista de issues da API REST do GitHub em registros (compartilhado por arquivo e rede)."""
+    t, out = _now(), []
+    for it in data[:MAX_RECORDS_PER_SOURCE]:
+        if not isinstance(it, dict) or "pull_request" in it:
+            continue
+        m = GitHubIssuesFileSource._URL.match(str(it.get("html_url") or ""))
+        if not m:
+            continue  # sem URL canônica não há como atribuir nem rastrear: não entra
+        labels = [lb.get("name") for lb in it.get("labels") or [] if isinstance(lb, dict) and lb.get("name")]
+        out.append(RawRecord({"organization": m.group(1), "problem": " — ".join(
+            x for x in (it.get("title"), it.get("body")) if isinstance(x, str) and x),
+            "sector": "software", "source_url": it["html_url"], "observed_at": it.get("updated_at"),
+            "github_state": it.get("state"), "github_labels": labels[:20]}, name, origin, t))
+    return out
 
 
 def source_from_path(path: str | Path) -> Source:
@@ -321,7 +326,9 @@ class Finding:
 
     @property
     def label(self) -> str:
-        return "SIMULADO — dado de fixture, não é descoberta real" if self.origin == "fixture" else "LOCAL — dado do usuário"
+        if self.origin == "fixture":
+            return "SIMULADO — dado de fixture, não é descoberta real"
+        return "REDE — fonte externa autorizada pelo operador" if self.origin == "network" else "LOCAL — dado do usuário"
 
     def as_dict(self) -> dict:
         d = asdict(self)
@@ -387,13 +394,19 @@ class Report:
                 "simulated_only": self.simulated_only, "findings": [f.as_dict() for f in self.findings]}
 
 
+def _authorized_network(s) -> bool:
+    """Origem "network" só vale para a fonte de rede do próprio motor (isinstance, não um atributo declarado)."""
+    from .net import NetworkSource  # import tardio: o motor funciona sem o módulo de rede
+    return isinstance(s, NetworkSource) and s.origin == "network"
+
+
 def run(sources: Iterable[Source], max_age_days: int = 365, now: datetime | None = None) -> Report:
     """Executa o pipeline completo. Uma fonte com erro não derruba as outras: o erro vai para o relatório."""
     now = now or datetime.now(timezone.utc)
     raw: list[RawRecord] = []
     names, errors = [], []
     for s in sources:
-        if getattr(s, "origin", None) not in ORIGINS:
+        if getattr(s, "origin", None) not in ORIGINS and not _authorized_network(s):
             errors.append(f"{getattr(s, 'name', '?')}: origem não permitida")
             continue
         names.append(s.name)
@@ -441,6 +454,8 @@ def run(sources: Iterable[Source], max_age_days: int = 365, now: datetime | None
             f.observed_at, f.stale, f.observed_instant, f.observed_precision = obs.date().isoformat(), stale, inst, prec
         if r.origin == "local":
             f.origin = "local"
+        elif r.origin == "network" and f.origin == "fixture":
+            f.origin = "network"
     for f in merged.values():
         f.relevance = relevance(f.categories, f.quality, f.stale, len({e.source for e in f.evidence}))
     findings = sorted(merged.values(), key=lambda f: (-f.relevance, f.organization.lower(), f.key))
