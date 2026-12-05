@@ -82,6 +82,9 @@ MUTANTS = [
      "        if True:\n            self.store.x(\"INSERT INTO macs_state", "tests/test_macs.py", "interrupção não atômica"),
     ("platform/macs.py", "        h = self.halted(user_id)  # revalida", "        h = None  # revalida", "tests/test_macs.py",
      "interrupção após a decisão ignorada"),
+    ("adapters.py", "**limit_field(True, max_tokens), **generation_kwargs", "**limit_field(False, max_tokens), **generation_kwargs", "tests/test_adapters.py", "adaptador OpenAI oficial com max_tokens (N-01)"),
+    ("openai_contract.py", 'return {"reasoning_effort": "none"}', 'return {"temperature": 0}', "tests/test_adapters.py", "raciocínio não desligado em modelo de raciocínio"),
+    ("adapters.py", '"openai" if (urlsplit(self.base_url).hostname or "").lower() == "api.openai.com"', '"openai" if "api.openai.com" in self.base_url', "tests/test_adapters.py", "detecção do host oficial por substring"),
 ]
 
 

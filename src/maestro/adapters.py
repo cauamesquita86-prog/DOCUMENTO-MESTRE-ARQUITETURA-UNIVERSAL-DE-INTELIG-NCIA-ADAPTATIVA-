@@ -29,6 +29,7 @@ import time
 import urllib.error
 import urllib.request
 
+from .openai_contract import generation_kwargs, limit_field
 from .netsafe import OPENER
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
@@ -97,16 +98,36 @@ def _api_key(env: str | None) -> str | None:
 
 
 class OpenAICompatibleBackend:
-    def __init__(self, model: str, base_url: str = "https://api.openai.com/v1", api_key_env: str | None = "OPENAI_API_KEY"):
+    """``dialect`` decide o contrato do corpo:
+
+    * ``"openai"`` — API oficial: ``max_completion_tokens`` (``max_tokens`` é obsoleto e recusado por modelos de
+      raciocínio); nos modelos de ``REASONING_NONE`` envia ``reasoning_effort: "none"`` e omite ``temperature``;
+    * ``"compatible"`` — servidores compatíveis (vLLM, llama.cpp, Ollama…): ``max_tokens`` e ``temperature: 0``;
+    * ``"auto"`` (padrão) — ``"openai"`` quando o host é ``api.openai.com``, senão ``"compatible"``.
+    """
+
+    def __init__(self, model: str, base_url: str = "https://api.openai.com/v1", api_key_env: str | None = "OPENAI_API_KEY",
+                 dialect: str = "auto"):
+        if dialect not in ("auto", "openai", "compatible"):
+            raise ValueError("dialect deve ser auto, openai ou compatible")
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.api_key_env = api_key_env
+        if dialect == "auto":
+            from urllib.parse import urlsplit
+            dialect = "openai" if (urlsplit(self.base_url).hostname or "").lower() == "api.openai.com" else "compatible"
+        self.dialect = dialect
+
+    def body(self, system: str, prompt: str, max_tokens: int) -> dict[str, Any]:
+        msgs = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+        if self.dialect == "compatible":
+            return {"model": self.model, **limit_field(False, max_tokens), "temperature": 0, "messages": msgs}
+        return {"model": self.model, **limit_field(True, max_tokens), **generation_kwargs(self.model), "messages": msgs}
 
     def complete(self, system: str, prompt: str, max_tokens: int, timeout: float) -> Completion:
         key = _api_key(self.api_key_env)
         headers = {"authorization": f"Bearer {key}"} if key else {}
-        body = {"model": self.model, "max_tokens": max_tokens, "temperature": 0,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
+        body = self.body(system, prompt, max_tokens)
         r = _post_json(f"{self.base_url}/chat/completions", headers, body, timeout)
         try:
             text = r["choices"][0]["message"]["content"] or ""

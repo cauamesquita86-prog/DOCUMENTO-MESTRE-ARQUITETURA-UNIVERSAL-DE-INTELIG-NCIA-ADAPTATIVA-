@@ -23,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ..openai_contract import limit_field
 from ..netsafe import OPENER as _OPENER  # 3xx nunca é seguido (ver maestro/netsafe.py)
 from ..netsafe import NoRedirect as _NoRedirect  # noqa: F401  (nome mantido por compatibilidade)
 from dataclasses import dataclass, field
@@ -336,14 +337,8 @@ class Provider:
         return sorted(out, key=lambda m: m.id)
 
     def _limit(self, max_tokens: int, reasoning_effort: str | None) -> dict[str, Any]:
-        """Campo de limite de saída. A OpenAI declara ``max_tokens`` obsoleto em favor de ``max_completion_tokens``
-        (incompatível com modelos de raciocínio); DeepSeek, xAI e Azure seguem com ``max_tokens``."""
-        if self.spec.id != "openai":
-            return {"max_tokens": max_tokens}
-        out: dict[str, Any] = {"max_completion_tokens": max_tokens}
-        if reasoning_effort is not None:
-            out["reasoning_effort"] = reasoning_effort
-        return out
+        """Campo de limite de saída (contrato em ``maestro.openai_contract``)."""
+        return limit_field(self.spec.id == "openai", max_tokens, reasoning_effort)
 
     def chat(self, model: str, system: str, prompt: str, max_tokens: int = 1024, timeout: float = 60.0,
              temperature: float | None = None, reasoning_effort: str | None = None) -> Reply:

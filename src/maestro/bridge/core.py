@@ -24,6 +24,8 @@ import urllib.parse
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .. import openai_contract as _contract
+
 from ..platform.providers import (
     PROVIDERS,
     _clean_id,
@@ -68,17 +70,13 @@ MODEL_STATUS = {
     "gpt-4.1-nano": "shut down",
 }
 
-# Modelos de raciocínio: os tokens de raciocínio contam dentro de max_completion_tokens. A ponte desliga o
-# raciocínio (reasoning_effort="none", aceito por gpt-6.1-terra segundo a página do modelo) para que o pequeno
-# teto de saída produza texto visível, e não envia temperature, cuja aceitação nesses modelos não está documentada.
-REASONING_NONE = frozenset({"gpt-6.1-terra"})
+# Contrato compartilhado (fonte única em ``maestro.openai_contract``); nomes mantidos por compatibilidade.
+REASONING_NONE = _contract.REASONING_NONE
 
 
 def chat_kwargs(model: str) -> dict:
     """Parâmetros de geração por modelo, usados por roundtrip, bateria e multi-IA."""
-    if model in REASONING_NONE:
-        return {"reasoning_effort": "none"}
-    return {"temperature": 0}
+    return _contract.generation_kwargs(model)
 
 
 STATES = ("CONFIGURADO", "CONECTADO", "RESPOSTA AUTÊNTICA", "ROUNDTRIP VALIDADO")
