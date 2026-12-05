@@ -353,7 +353,7 @@ Mais em [docs/EXECUCAO.md](docs/EXECUCAO.md).
 
 | Categoria | Comando | O que verifica |
 |---|---|---|
-| Todos | `pytest` | medido em 2026-11-29: `987 passed, 8 skipped` (≈ 3,5 min, Linux, com Chromium) |
+| Todos | `pytest` | medido em 2026-12-05: `1361 passed, 9 skipped` (≈ 5 min, Linux, com Chromium) |
 | Isolamento | `pytest -m isolation` | processos reais: exceção, morte, laço infinito, travamento, SIGTERM ignorado, memória, reinício, canal quebrado, mensagem inválida, paralelismo |
 | Concorrência | `pytest -m concurrency` | 2/10/50/100 threads na mesma instância; orçamento sob disputa; snapshots durante operação; estresse |
 | Recuperação | `pytest -m recovery` | processo morto (SIGKILL) durante gravações; arquivo e página corrompidos; restauração de backup |
@@ -365,7 +365,7 @@ Mais em [docs/EXECUCAO.md](docs/EXECUCAO.md).
 | Desempenho | `pytest -m performance -s` | vazão do núcleo e da memória (limites folgados) |
 | Benchmark | `pytest -m benchmark` | reprodutibilidade e oráculo como limite superior |
 | Navegador | `pytest -m e2e` | opcional; requer Playwright (e Pyodide local para a demonstração antiga); inclui os testes da interface em inglês e português |
-| Mutação | `python scripts/mutation_check.py` | controles críticos: 34/34 mutantes detectados (2026-11-29) |
+| Mutação | `python scripts/mutation_check.py` | controles críticos: 84/84 mutantes detectados (2026-12-05) |
 | Cobertura | `pytest --cov=maestro` | a CI exige ≥ 80%; medido 83% (Windows, Python 3.13, 2026-11-29) |
 | Estático | `ruff check src tests scripts examples` | — |
 
