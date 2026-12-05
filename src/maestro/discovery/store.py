@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
-from .engine import Finding, Report
+from .engine import Finding, Report, instant_key
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, generated_at TEXT NOT NULL, summary TEXT NOT NULL);
@@ -30,6 +31,10 @@ class Store:
         self.db = sqlite3.connect(str(path))
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(findings)")}
+        if "observed_instant" not in cols:  # bancos antigos: coluna nova, dados preservados (N-24)
+            self.db.execute("ALTER TABLE findings ADD COLUMN observed_instant TEXT")
+            self.db.commit()
 
     def close(self) -> None:
         self.db.close()
@@ -44,13 +49,20 @@ class Store:
         return rid
 
     def _upsert(self, f: Finding, rid: int) -> None:
-        row = (f.key, f.organization, f.problem, json.dumps(f.categories), f.sector, f.region, f.observed_at,
-               json.dumps(f.quality), int(f.stale), f.relevance, f.origin, rid, rid)
+        cur = self.db.execute("SELECT observed_at, observed_instant FROM findings WHERE key=?", (f.key,)).fetchone()
+        newer = cur is None or instant_key(f.observed_instant, f.observed_at) >= instant_key(cur[1], cur[0])
+        # observação e "desatualizado" andam JUNTOS: antes, observed_at ficava com o maior valor e stale vinha da
+        # execução mais recente, mesmo que ela trouxesse uma observação mais antiga
+        obs_at, obs_inst = (f.observed_at, f.observed_instant) if newer else (cur[0], cur[1])
+        row = (f.key, f.organization, f.problem, json.dumps(f.categories), f.sector, f.region, obs_at,
+               json.dumps(f.quality), int(f.stale), f.relevance, f.origin, rid, rid, obs_inst)
         self.db.execute(
-            "INSERT INTO findings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET "
+            "INSERT INTO findings(key, organization, problem, categories, sector, region, observed_at, quality, stale, "
+            "relevance, origin, first_run, last_run, observed_instant) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(key) DO UPDATE SET "
             "sector=COALESCE(findings.sector, excluded.sector), region=COALESCE(findings.region, excluded.region), "
-            "observed_at=MAX(COALESCE(findings.observed_at,''), COALESCE(excluded.observed_at,'')), "
-            "quality=excluded.quality, stale=excluded.stale, relevance=excluded.relevance, "
+            "observed_at=excluded.observed_at, observed_instant=excluded.observed_instant, "
+            "quality=excluded.quality, relevance=excluded.relevance, "
             # uma vez confirmado por fonte local, não volta a ser só fixture
             "origin=CASE WHEN findings.origin='local' THEN 'local' ELSE excluded.origin END, last_run=excluded.last_run",
             row)
@@ -58,17 +70,25 @@ class Store:
             self.db.execute("INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?)",
                             (f.key, e.source, e.origin, e.raw_hash, e.fetched_at, e.source_url))
 
-    def findings(self, include_fixture: bool = False) -> list[dict]:
-        q = "SELECT key, organization, problem, categories, relevance, origin, stale FROM findings"
+    def findings(self, include_fixture: bool = False, max_age_days: int = 365,
+                 now: datetime | None = None) -> list[dict]:
+        """``stale`` é recalculado AGORA a partir da observação guardada: antes, valia o que foi calculado na
+        ingestão e um achado nunca envelhecia depois de salvo."""
+        now = now or datetime.now(timezone.utc)
+        q = ("SELECT key, organization, problem, categories, relevance, origin, observed_at, observed_instant "
+             "FROM findings")
         if not include_fixture:
             q += " WHERE origin='local'"
         rows = self.db.execute(q + " ORDER BY relevance DESC, organization").fetchall()
         out = []
-        for k, org, prob, cats, rel, origin, stale in rows:
+        for k, org, prob, cats, rel, origin, obs_at, obs_inst in rows:
+            key = instant_key(obs_inst, obs_at)
+            stale = bool(key) and (now - datetime.fromisoformat(key)).days > max_age_days
             ev = self.db.execute("SELECT source, origin, raw_hash, fetched_at FROM evidence WHERE finding=?",
                                  (k,)).fetchall()
             out.append({"key": k, "organization": org, "problem": prob, "categories": json.loads(cats),
-                        "relevance": rel, "origin": origin, "stale": bool(stale),
+                        "relevance": rel, "origin": origin, "stale": stale, "observed_at": obs_at,
+                        "observed_instant": obs_inst,
                         "evidence": [dict(zip(("source", "origin", "raw_hash", "fetched_at"), e)) for e in ev]})
         return out
 

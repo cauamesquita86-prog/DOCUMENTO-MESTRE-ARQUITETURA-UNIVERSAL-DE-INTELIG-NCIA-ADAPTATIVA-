@@ -176,3 +176,61 @@ def test_offsets_are_compared_as_instants_not_local_dates():
         assert run([FixtureSource(order)]).findings[0].observed_at == "2024-01-01"
     same = [{"organization": "B", "problem": "estoque", "observed_at": "2024-01-01T23:30:00-03:00"}]
     assert run([FixtureSource(same)]).findings[0].observed_at == "2024-01-02"  # 02:30Z
+
+
+def _rec(obs, org="A"):
+    return {"organization": org, "problem": "faturamento manual com erros", "observed_at": obs}
+
+
+def test_same_day_records_keep_the_later_instant_in_any_order():  # N-24
+    recs = [_rec("2024-01-01T08:00:00Z"), _rec("2024-01-01T17:30:00.250Z")]
+    for order in (recs, recs[::-1]):
+        f = run([FixtureSource(order)], now=NOW).findings[0]
+        assert f.observed_instant == "2024-01-01T17:30:00.250000+00:00" and f.observed_precision == "instante"
+
+
+def test_same_instant_with_different_offsets_is_one_instant():
+    recs = [_rec("2024-01-01T12:00:00+02:00"), _rec("2024-01-01T10:00:00Z")]
+    f = run([FixtureSource(recs)], now=NOW).findings[0]
+    assert f.observed_instant == "2024-01-01T10:00:00.000000+00:00"
+
+
+def test_date_only_never_invents_a_time_and_loses_to_a_real_instant_of_that_day():
+    f = run([FixtureSource([_rec("2024-01-01")])], now=NOW).findings[0]
+    assert f.observed_instant is None and f.observed_precision == "dia"
+    recs = [_rec("2024-01-01"), _rec("2024-01-01T00:00:01Z")]
+    for order in (recs, recs[::-1]):
+        f = run([FixtureSource(order)], now=NOW).findings[0]
+        assert f.observed_precision == "instante" and f.observed_instant.startswith("2024-01-01T00:00:01")
+
+
+def test_tie_keeps_first_and_future_is_ignored():
+    recs = [_rec("2024-01-01T10:00:00Z"), _rec("2024-01-01T07:00:00-03:00"), _rec("2099-01-01T00:00:00Z")]
+    f = run([FixtureSource(recs)], now=NOW).findings[0]
+    assert f.observed_instant == "2024-01-01T10:00:00.000000+00:00"
+
+
+def test_store_keeps_latest_instant_and_stale_ages_after_persistence(tmp_path):
+    st = Store(tmp_path / "d.db")
+    st.save(run([FixtureSource([_rec("2026-12-01T18:00:00Z")])], now=NOW))
+    st.save(run([FixtureSource([_rec("2026-12-01T09:00:00Z")])], now=NOW))  # mais antiga, mesmo dia: não regride
+    row = st.findings(include_fixture=True, now=NOW)[0]
+    assert row["observed_instant"] == "2026-12-01T18:00:00.000000+00:00" and not row["stale"]
+    later = datetime(2028, 1, 1, tzinfo=timezone.utc)
+    assert st.findings(include_fixture=True, now=later)[0]["stale"]  # envelhece sem nova ingestão
+    st.close()
+
+
+def test_store_migrates_old_database_without_losing_rows(tmp_path):
+    import sqlite3
+    from maestro.discovery.store import SCHEMA
+    p = tmp_path / "old.db"
+    db = sqlite3.connect(p)
+    db.executescript(SCHEMA)
+    db.execute("INSERT INTO findings VALUES ('k','A','p','[]',NULL,NULL,'2020-01-01','[]',0,1.0,'local',1,1)")
+    db.commit()
+    db.close()
+    st = Store(p)
+    row = st.findings(now=NOW)[0]
+    assert row["key"] == "k" and row["observed_instant"] is None and row["stale"]
+    st.close()

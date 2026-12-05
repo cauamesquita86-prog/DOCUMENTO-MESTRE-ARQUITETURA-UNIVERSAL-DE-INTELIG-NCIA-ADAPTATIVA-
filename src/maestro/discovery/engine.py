@@ -201,6 +201,32 @@ _ISO = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2})[T ](?P<time>\d{2}:\d{2}:\d{2})(?
                   r"(?P<tz>[Zz]|[+-]\d{2}:\d{2})?")
 
 
+_DATE_ONLY = ("%Y-%m-%d", "%d/%m/%Y")
+
+
+def instant_key(observed_instant: str | None, observed_at: str | None) -> str:
+    """Chave cronológica comparável como texto: instante completo; data sem hora conta como o início do dia (UTC)."""
+    if observed_instant:
+        return observed_instant
+    return f"{observed_at}T00:00:00.000000+00:00" if observed_at else ""
+
+
+def _iso(d: datetime) -> str:
+    return d.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _precision(v: str | None) -> str | None:
+    if not v:
+        return None
+    for fmt in _DATE_ONLY:
+        try:
+            datetime.strptime(v, fmt)
+            return "dia"
+        except ValueError:
+            pass
+    return "instante"
+
+
 def _parse_date(v: str | None) -> datetime | None:
     if not v:
         return None
@@ -247,6 +273,9 @@ class Finding:
     relevance: float
     origin: str  # "local" se ALGUMA evidência for local; "fixture" se todas forem fixture
     evidence: list[Evidence] = field(default_factory=list)
+    # N-24: instante completo em UTC quando a fonte deu hora; com só a data, precisão "dia" (nenhuma hora inventada)
+    observed_instant: str | None = None
+    observed_precision: str | None = None  # "instante" | "dia" | None
 
     @property
     def label(self) -> str:
@@ -347,13 +376,16 @@ def run(sources: Iterable[Source], max_age_days: int = 365, now: datetime | None
             quality.append("data no futuro")
             obs = None
         stale = bool(obs and (now - obs).days > max_age_days)
+        prec = _precision(_clean(d.get("observed_at"))) if obs else None
+        inst = _iso(obs) if obs and prec == "instante" else None
         ev = Evidence(r.source, r.origin, r.raw_hash, r.fetched_at, _clean(d.get("source_url")))
         cats = classify(prob)
         key = hashlib.sha256(f"{org_key(org)}|{','.join(sorted(cats)) or org_key(prob)[:60]}".encode()).hexdigest()[:16]
         f = merged.get(key)
         if f is None:
             merged[key] = Finding(key, org, prob, cats, _clean(d.get("sector")), _clean(d.get("region")),
-                                  obs.date().isoformat() if obs else None, quality, stale, 0.0, r.origin, [ev])
+                                  obs.date().isoformat() if obs else None, quality, stale, 0.0, r.origin, [ev],
+                                  inst, prec)
             continue
         dup += 1
         if all(e.raw_hash != ev.raw_hash or e.source != ev.source for e in f.evidence):
@@ -362,8 +394,9 @@ def run(sources: Iterable[Source], max_age_days: int = 365, now: datetime | None
         for attr in ("sector", "region"):
             if not getattr(f, attr):
                 setattr(f, attr, _clean(d.get(attr)))
-        if obs and (not f.observed_at or obs.date().isoformat() > f.observed_at):
-            f.observed_at, f.stale = obs.date().isoformat(), stale
+        new_key = instant_key(inst, obs.date().isoformat() if obs else None)
+        if obs and new_key > instant_key(f.observed_instant, f.observed_at):  # instante real, não só a data
+            f.observed_at, f.stale, f.observed_instant, f.observed_precision = obs.date().isoformat(), stale, inst, prec
         if r.origin == "local":
             f.origin = "local"
     for f in merged.values():
