@@ -1,5 +1,6 @@
 """Métricas operacionais: valores corretos, Prometheus válido, cardinalidade limitada, sem conteúdo de tarefa."""
 
+import sys
 import re
 import threading
 
@@ -89,7 +90,9 @@ def test_process_store_queue_gauges(tmp_path):
     from maestro.workqueue import WorkQueue
     m = Metrics()
     process_gauges(m)
-    assert m.value("maestro_process_rss_bytes") > 0
+    assert m.value("maestro_process_cpu_seconds") >= 0
+    if sys.platform != "win32":  # sem /proc nem resource no Windows: RSS não é exportado
+        assert m.value("maestro_process_rss_bytes") > 0
     s = ExperienceStore(max_episodes=5)
     for i in range(20):
         s.record(Episode(f"t{i}", "a.b", "x", 1, True, 1.0, 0, 0, None, {}))

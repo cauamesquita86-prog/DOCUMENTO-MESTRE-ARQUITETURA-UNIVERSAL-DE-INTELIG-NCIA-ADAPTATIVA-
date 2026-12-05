@@ -141,7 +141,7 @@ import sys, os, time, json
 sys.path.insert(0, %(src)r)
 from maestro.workqueue import WorkQueue, run_worker
 q = WorkQueue(%(db)r, lease_seconds=%(lease)s, max_attempts=5)
-log = open(%(log)r, "a", buffering=1)
+log = open(%(log)r + "." + str(os.getpid()), "a", buffering=1)  # um arquivo por processo (append não é atômico no Windows)
 def h(p):
     log.write(json.dumps(p) + "\n")          # efeito colateral observável (execução)
     time.sleep(p.get("sleep", 0.002))
@@ -175,7 +175,7 @@ def test_multiprocess_workers_with_sigkill_and_duplicate_names(tmp_path):
     assert st["done"] == n and st["dead"] == 0 and st["pending"] == 0
     for i in range(n):
         assert q.result(f"k{i}")["result"] == i * 2
-    executed = [json.loads(line)["i"] for line in open(tmp_path / "exec.log")]
+    executed = [json.loads(line)["i"] for f in tmp_path.glob("exec.log.*") for line in open(f)]
     # pelo menos uma vez: tudo executado; duplicação limitada às tarefas do worker morto (no máx. 1 em curso)
     assert set(executed) == set(range(n))
     assert len(executed) - n <= 1
