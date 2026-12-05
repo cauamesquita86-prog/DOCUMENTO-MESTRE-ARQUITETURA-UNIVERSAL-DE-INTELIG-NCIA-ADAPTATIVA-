@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 import threading
+import time
 
 import pytest
 
@@ -504,3 +505,101 @@ def test_crash_between_recording_and_clearing_inflight_never_double_counts(tmp_p
     assert len(rows) == 1 and rows[0]["status"] == "interrompida" and rows[0]["cost_known"] == 0
     p2._reconcile_inflight()  # reconciliação repetida é idempotente
     assert p2.store.q("SELECT COUNT(*) AS n FROM calls")[0]["n"] == 1
+
+
+_PROC = r"""
+import sys, time
+from maestro.platform.orchestrator import Platform, PlatformError
+p = Platform(sys.argv[1])
+uid, hold, mode = int(sys.argv[2]), float(sys.argv[3]), sys.argv[4]
+with p._budget_scope():
+    try:
+        p._check_budget(uid, [("openai", "sim-gpt-a")], 10, 100, False)
+        print("OK", flush=True)
+    except PlatformError:
+        print("NO", flush=True)
+        sys.exit(0)
+    if mode == "die":
+        import os
+        os._exit(9)  # morte abrupta: nenhum finally roda
+    time.sleep(hold)
+"""
+
+
+def _spawn(tmp_path, uid, hold, mode="hold"):
+    import subprocess
+    import sys
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([os.path.join(os.path.dirname(__file__), "..", "src"),
+                                                        os.environ.get("PYTHONPATH", "")])}
+    return subprocess.Popen([sys.executable, "-c", _PROC, str(tmp_path), str(uid), str(hold), mode],
+                            stdout=subprocess.PIPE, text=True, env=env)
+
+
+def test_global_cap_holds_across_real_processes(tmp_path, monkeypatch):
+    """N-18: reservas no banco valem entre PROCESSOS que usam o mesmo arquivo (não só threads)."""
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    p = Platform(str(tmp_path))
+    uid = _user(p, "a@x.io")
+    p.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    one = p._estimate(uid, "openai", "sim-gpt-a", 10, 100)
+    monkeypatch.setenv("MAESTRO_GLOBAL_DAILY_USD", str(one * 3.5))  # cabem 3
+    procs = [_spawn(tmp_path, uid, 4.0) for _ in range(8)]
+    outs = [pr.communicate(timeout=60)[0].strip() for pr in procs]
+    assert outs.count("OK") == 3 and outs.count("NO") == 5, outs
+    assert not any(p._reserved.values())  # todos terminaram normalmente: reservas liberadas
+
+
+def test_reservation_of_dead_process_is_released_on_next_start(tmp_path, monkeypatch):
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    p = Platform(str(tmp_path))
+    uid = _user(p, "a@x.io")
+    p.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    pr = _spawn(tmp_path, uid, 0, "die")
+    assert pr.communicate(timeout=60)[0].strip() == "OK" and pr.returncode == 9
+    assert p._reserved  # ficou presa: o processo morreu sem liberar
+    Platform(str(tmp_path))  # próximo início libera a de processo morto nesta máquina
+    assert not p._reserved
+
+
+def test_unexpected_error_during_call_is_recorded_immediately(plat, two, monkeypatch):
+    """N-22: antes, um erro NÃO previsto deixava a chamada só em inflight_calls (fora do gasto) até reiniciar."""
+    uid, t = two
+    plat.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    plat.set_budget(uid, None, None, None, confirm_unknown=True)
+
+    def boom(*a, **k):
+        raise RuntimeError("bug no adaptador")
+    monkeypatch.setattr(Provider, "chat", boom)
+    with pytest.raises(RuntimeError, match="bug no adaptador"):
+        plat.run(uid, {"mode": "single", "prompt": "1+1", "targets": t[:1], "max_tokens": 64})
+    row = plat.store.q("SELECT status, cost_known, cost_est FROM calls")[0]
+    assert row["status"] == "erro interno" and row["cost_known"] == 0 and row["cost_est"] > 0
+    assert plat.store.q("SELECT COUNT(*) AS n FROM inflight_calls")[0]["n"] == 0
+    assert plat.store.spent_since(uid, 0) > 0 and not plat._reserved
+
+
+def test_budget_comparison_is_exact_at_the_limit(plat, two):
+    """N-23: 0,1 + 0,2 em float é 0,30000000000000004 e recusava um gasto exatamente igual ao limite de 0,3."""
+    uid, _ = two
+    plat.set_price(uid, "openai", "sim-gpt-a", 0, 200)  # estimativa = 1000 tokens * 200 / 1e6 = 0,2
+    plat.store.x("INSERT INTO calls(run_id, user_id, step, provider, model, status, cost_est, created, attempts, "
+                 "cost_known) VALUES (0,?,'resposta','openai','sim-gpt-a','ok',0.1,?,1,1)", (uid, time.time()))
+    plat.set_budget(uid, None, 0.3, None, confirm_unknown=True)
+    with plat._budget_scope():
+        plat._check_budget(uid, [("openai", "sim-gpt-a")], 0, 1000, False)  # 0,1 + 0,2 == 0,3: permitido
+    plat.set_budget(uid, None, 0.299999999, None, confirm_unknown=True)
+    with pytest.raises(PlatformError, match="orçamento daily"):
+        plat._check_budget(uid, [("openai", "sim-gpt-a")], 0, 1000, False)
+
+
+def test_duplicate_signup_pays_the_same_hash_cost(tmp_path, monkeypatch):
+    """N-17 (aceito como risco): a mensagem ainda revela o cadastro, mas o TEMPO não difere — o hash roda antes."""
+    from maestro.platform import store as st
+    s = st.Store(tmp_path / "s.db")
+    s.create_user("dup@x.io", "senha-forte-123")
+    calls = []
+    real = st.hash_password
+    monkeypatch.setattr(st, "hash_password", lambda pw: calls.append(1) or real(pw))
+    with pytest.raises(ValueError):
+        s.create_user("dup@x.io", "senha-forte-123")
+    assert calls == [1]

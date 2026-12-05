@@ -409,7 +409,9 @@ def test_v8_to_v9_migration_keeps_data_and_survives_interruption(tmp_path, monke
     db.execute("CREATE TABLE inflight_calls (id INTEGER PRIMARY KEY)")  # migração interrompida: nunca confirmada
     db.close()  # sem COMMIT: o SQLite descarta
     m2 = Maestro(str(tmp_path))
-    assert m2.store.q("SELECT value FROM meta WHERE key='schema'")[0]["value"] == "9"
+    from maestro.platform.store import SCHEMA_VERSION
+    assert m2.store.q("SELECT value FROM meta WHERE key='schema'")[0]["value"] == str(SCHEMA_VERSION)
+    assert m2.store.q("SELECT name FROM sqlite_master WHERE name='budget_reservations'")  # v10 também aplicada
     cols = {r["name"] for r in m2.store.q("PRAGMA table_info(inflight_calls)")}
     assert {"user_id", "provider", "model", "est_usd", "started"} <= cols
     assert m2.store.spent_since(uid, 0) == 0.5  # dado antigo intacto

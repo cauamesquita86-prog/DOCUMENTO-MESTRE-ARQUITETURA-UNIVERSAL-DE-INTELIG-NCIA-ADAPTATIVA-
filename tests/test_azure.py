@@ -283,3 +283,16 @@ def test_automatic_mode_catalog_refresh_adds_and_removes(m, sim, ms, monkeypatch
     FakeMicrosoft.polls = 5
     assert m.azure_device_poll(uid) == {"state": "conectado"}
     assert len(m.store.q("SELECT 1 FROM azure_links WHERE user_id=?", (uid,))) == 1
+
+
+def test_manual_verify_calls_are_capped_and_audited(m, sim):  # N-25
+    from maestro.platform.orchestrator import MAX_VERIFY_CALLS
+    uid = m.store.create_user("ver@x.io", "senha-forte-123")
+    many = ", ".join(f"d{i}" for i in range(MAX_VERIFY_CALLS + 1))
+    with pytest.raises(PlatformError, match="limitada"):
+        m.connect(uid, "azure-foundry", "v", "sim-key-az-0009", sim.base_url("azure-foundry"), trusted_base=True,
+                  deployments=many, verify=True)
+    m.connect(uid, "azure-foundry", "w", "sim-key-az-0009", sim.base_url("azure-foundry"), trusted_base=True,
+              deployments="sim-azure-gpt-a, inexistente", verify=True)
+    rows = m.store.q("SELECT detail FROM audit WHERE user_id = ? AND action = 'credential.verify_call'", (uid,))
+    assert len(rows) == 2 and all("desconhecido" in r["detail"] for r in rows)
