@@ -139,3 +139,13 @@ def test_cli_run_and_report(tmp_path, capsys):
     assert main(["discovery", "report", "--db", db]) == 0
     assert "Beta" in capsys.readouterr().out
     assert main(["discovery", "run", str(tmp_path / "x.txt"), "--db", db]) == 2
+
+
+def test_future_date_is_flagged_and_never_counts_as_freshest():
+    from maestro.discovery.engine import FixtureSource, run
+    recs = [{"organization": "A", "problem": "faturamento manual com erros", "observed_at": "2020-01-01"},
+            {"organization": "A", "problem": "faturamento manual com erros", "observed_at": "2099-01-01"}]
+    f = run([FixtureSource(recs)]).findings[0]
+    assert f.observed_at == "2020-01-01" and f.stale  # a data futura não "rejuvenesce" o achado
+    solo = run([FixtureSource(recs[1:])]).findings[0]
+    assert "data no futuro" in solo.quality and solo.observed_at is None

@@ -327,6 +327,10 @@ def run(sources: Iterable[Source], max_age_days: int = 365, now: datetime | None
         obs = _parse_date(_clean(d.get("observed_at")))
         if _clean(d.get("observed_at")) and obs is None:
             quality.append("data inválida")
+        elif obs is not None and (obs - now).days >= 1:
+            # data no futuro: não pode valer como "a mais recente" nem impedir que o achado envelheça
+            quality.append("data no futuro")
+            obs = None
         stale = bool(obs and (now - obs).days > max_age_days)
         ev = Evidence(r.source, r.origin, r.raw_hash, r.fetched_at, _clean(d.get("source_url")))
         cats = classify(prob)

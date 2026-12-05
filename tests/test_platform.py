@@ -194,6 +194,35 @@ def test_budget_unknown_price_confirmation_and_limits(plat, two):
         plat.run(uid, {"mode": "single", "prompt": "1+1", "targets": t[:1], "max_tokens": 64})
 
 
+def test_global_operator_cap_spans_users_and_refuses_unknown_price(plat, sim, two, monkeypatch):
+    uid, t = two
+    plat.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    plat.set_budget(uid, per_run=None, daily=None, monthly=None, confirm_unknown=True)
+    first = plat.run(uid, {"mode": "single", "prompt": "1+1", "targets": t[:1], "max_tokens": 64})
+    spent = first["cost"]["known_usd"]
+    assert spent > 0
+    # outro usuário, SEM limite próprio: o teto global do operador conta o gasto de todos
+    other = plat.store.create_user("b@x.io", "senha-forte-123")
+    c = plat.connect(other, "openai", "oa", "sim-key-cccccc", sim.base_url("openai"), trusted_base=True)
+    plat.set_price(other, "openai", "sim-gpt-a", 1000, 1000)
+    plat.set_budget(other, per_run=None, daily=None, monthly=None, confirm_unknown=True)
+    tgt = [{"credential_id": c["id"], "model": "sim-gpt-a"}]
+    monkeypatch.setenv("MAESTRO_GLOBAL_DAILY_USD", str(spent * 1.5))
+    with pytest.raises(PlatformError, match="teto GLOBAL daily"):
+        plat.run(other, {"mode": "single", "prompt": "1+1", "targets": tgt, "max_tokens": 64})
+    # custo desconhecido não é tratado como gratuito quando há teto global, mesmo com a confirmação do usuário
+    monkeypatch.setenv("MAESTRO_GLOBAL_DAILY_USD", "1000")
+    with pytest.raises(PlatformError, match="sem preço"):
+        plat.run(other, {"mode": "single", "prompt": "1+1", "confirm_unknown_cost": True,
+                         "targets": [{"credential_id": c["id"], "model": "sim-gpt-b"}]})
+    # valor inválido falha de forma segura (não é ignorado)
+    monkeypatch.setenv("MAESTRO_GLOBAL_DAILY_USD", "muito")
+    with pytest.raises(PlatformError, match="inválido"):
+        plat.run(other, {"mode": "single", "prompt": "1+1", "targets": tgt, "max_tokens": 64})
+    monkeypatch.delenv("MAESTRO_GLOBAL_DAILY_USD")
+    assert plat.run(other, {"mode": "single", "prompt": "1+1", "targets": tgt, "max_tokens": 64})["status"] == "concluída"
+
+
 @pytest.mark.parametrize("bad", [
     {"mode": "x"}, {"mode": "single", "prompt": ""}, {"mode": "single", "prompt": "a" * 20001},
     {"mode": "single", "prompt": "a", "targets": []}, {"mode": "single", "prompt": "a", "targets": [{"credential_id": "x"}]},

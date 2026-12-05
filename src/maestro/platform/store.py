@@ -322,6 +322,10 @@ class Store:
         return self.q("SELECT COALESCE(SUM(cost_est), 0) AS s FROM calls WHERE user_id = ? AND created >= ?",
                       (user_id, since))[0]["s"]
 
+    def spent_since_all(self, since: float) -> float:
+        """Gasto estimado de TODOS os usuários (teto global do operador)."""
+        return self.q("SELECT COALESCE(SUM(cost_est), 0) AS s FROM calls WHERE created >= ?", (since,))[0]["s"]
+
     def price(self, user_id: int, provider: str, model: str) -> dict[str, Any] | None:
         r = self.q("SELECT in_per_1m, out_per_1m, source, updated FROM prices WHERE user_id=? AND provider=? AND model=?",
                    (user_id, provider, model))
