@@ -154,7 +154,7 @@ def test_future_date_is_flagged_and_never_counts_as_freshest():
 @pytest.mark.parametrize("raw,iso", [
     ("2024-01-01T00:00:00.123Z", "2024-01-01T00:00:00.123000+00:00"),
     ("2024-01-01 10:00:00", "2024-01-01T10:00:00+00:00"),
-    ("2024-01-01T03:00:00.5-03:00", "2024-01-01T03:00:00.500000-03:00"),
+    ("2024-01-01T03:00:00.5-03:00", "2024-01-01T06:00:00.500000+00:00"),
     ("2024-01-01T00:00:00.123456789Z", "2024-01-01T00:00:00.123456+00:00")])
 def test_common_iso_timestamps_are_parsed(raw, iso):
     from maestro.discovery.engine import _parse_date
@@ -165,3 +165,14 @@ def test_common_iso_timestamps_are_parsed(raw, iso):
 def test_invalid_timestamps_are_still_refused(raw):
     from maestro.discovery.engine import _parse_date
     assert _parse_date(raw) is None
+
+
+def test_offsets_are_compared_as_instants_not_local_dates():
+    from maestro.discovery.engine import FixtureSource, run
+    # 01:00+05:00 = 20:00Z do dia 1 (mais ANTIGO); 22:00Z do dia 1 é o mais recente -> data UTC 2024-01-01
+    recs = [{"organization": "A", "problem": "faturamento manual", "observed_at": "2024-01-02T01:00:00+05:00"},
+            {"organization": "A", "problem": "faturamento manual", "observed_at": "2024-01-01T22:00:00Z"}]
+    for order in (recs, recs[::-1]):
+        assert run([FixtureSource(order)]).findings[0].observed_at == "2024-01-01"
+    same = [{"organization": "B", "problem": "estoque", "observed_at": "2024-01-01T23:30:00-03:00"}]
+    assert run([FixtureSource(same)]).findings[0].observed_at == "2024-01-02"  # 02:30Z

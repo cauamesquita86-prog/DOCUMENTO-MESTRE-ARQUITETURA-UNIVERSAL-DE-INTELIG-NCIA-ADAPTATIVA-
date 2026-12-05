@@ -144,11 +144,28 @@ class Platform:
         # execuções que estavam em andamento quando o processo terminou não ficam "executando" para sempre
         self.store.x("UPDATE runs SET status='interrompida (processo encerrado)', finished=? WHERE status IN "
                      "('executando', 'planejando')", (time.time(),))
+        self._reconcile_inflight()
         self._budget_lock = threading.Lock()
         self._reserved: dict[int, dict[int, float]] = {}
         self._local = threading.local()
         self.allow_custom_base_url = allow_custom_base_url
         self._run_lock = threading.Lock()
+
+    def _reconcile_inflight(self) -> int:
+        """Chamadas que estavam no ar quando o processo terminou: o provedor pode ter processado e cobrado. Viram
+        registro em ``calls`` com custo DESCONHECIDO (cost_known=0) e a estimativa conservadora no gasto (nunca zero
+        quando havia estimativa), para que orçamento e consumo não as ignorem."""
+        rows = self.store.q("SELECT * FROM inflight_calls")
+        with self.store.tx():
+            for r in rows:
+                self.store.x("INSERT INTO calls(run_id, user_id, step, provider, model, status, error, latency, tokens_in, "
+                             "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                             (r["run_id"], r["user_id"], r["step"], r["provider"], r["model"], "interrompida",
+                              "processo encerrado durante a chamada; o provedor pode ter cobrado — custo desconhecido",
+                              None, None, None, r["est_usd"] or 0.0, r["started"], 1, 0))
+                self.store.x("DELETE FROM inflight_calls WHERE id=?", (r["id"],))
+                self.store.audit(r["user_id"], "call.interrupted", {"provider": r["provider"], "model": r["model"]})
+        return len(rows)
 
     # -- conexões --------------------------------------------------------------
     def _provider(self, user_id: int, cred_id: int) -> tuple[Provider, dict[str, Any]]:
@@ -374,6 +391,11 @@ class Platform:
         job = self._jobs_by_run.get(run_id)
         t0 = time.time()
         attempts = 0
+        maybe_billed = False  # tentativa anterior expirou: o provedor pode ter processado (e cobrado) mesmo assim
+        est = self._estimate(user_id, c["provider"], target["model"], len(system) + len(prompt), max_tokens)
+        inflight = self.store.x("INSERT INTO inflight_calls(run_id, user_id, step, provider, model, est_usd, started) "
+                                "VALUES (?,?,?,?,?,?,?)", (run_id, user_id, step, c["provider"], target["model"], est,
+                                                           time.time()))
         try:
             while True:  # retentativa só para 429/5xx/timeout, no máximo RETRIES vezes, com espera crescente
                 if job is not None and job.cancel.is_set():
@@ -396,6 +418,8 @@ class Platform:
                     break
                 except (RateLimited, ProviderTimeout, ProviderError) as exc:
                     transient = isinstance(exc, (RateLimited, ProviderTimeout)) or " HTTP 5" in str(exc)
+                    if isinstance(exc, ProviderTimeout):
+                        maybe_billed = True
                     if not transient or isinstance(exc, AuthError) or attempts > RETRIES or time.time() - t0 > CALL_TIMEOUT:
                         raise
                     time.sleep(RETRY_BASE * 2 ** (attempts - 1))
@@ -411,6 +435,8 @@ class Platform:
                    "status": getattr(exc, "kind", "error"), "error": redact(str(exc), (prov.key,))[:400],
                    "latency_s": round(time.time() - t0, 3), "tokens_in": None, "tokens_out": None, "cost_usd": None,
                    "attempts": attempts}
+            if maybe_billed and not isinstance(exc, Cancelled):
+                res["error"] += "; uma tentativa expirou: o provedor pode ter cobrado — custo desconhecido, não zero"
             if isinstance(exc, Cancelled):
                 res["text"] = getattr(exc, "partial", "")
                 if attempts:
@@ -421,7 +447,10 @@ class Platform:
             "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (run_id, user_id, step, res["provider"], res["model"], res["status"], res.get("error"), res["latency_s"],
              res["tokens_in"], res["tokens_out"], res["cost_usd"] or 0.0, time.time(), attempts,
-             int(res["cost_usd"] is not None)))
+             int(res["cost_usd"] is not None and not maybe_billed)))
+        self.store.x("DELETE FROM inflight_calls WHERE id=?", (inflight,))
+        if maybe_billed and res["status"] == "ok":
+            res["cost_note"] = "uma tentativa anterior expirou e pode ter sido cobrada: custo registrado é parcial"
         res["step"] = step
         return res
 

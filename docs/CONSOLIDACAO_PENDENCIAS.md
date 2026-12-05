@@ -47,6 +47,20 @@ Nenhum item foi validado em ambiente real (nenhuma chamada a provedor foi feita)
 - **Gitleaks** (histórico completo): nenhum vazamento. Varredura de diretório acusa 2 tokens fictícios de teste em
   caches `.pyc` não versionados.
 
+## 0.2 Auditorias pós-push (commits locais `1341898`…, ainda sem CI remota)
+
+| Id | Defeito | Causa | Correção | Teste | Estado |
+|---|---|---|---|---|---|
+| N-10 | teste real disparava geração PAGA só com a chave | sem confirmação nem modelo explícito | exige `_MODEL` e `MAESTRO_LIVE_CONFIRM_PAID=1`; Azure exige `_ENDPOINT` | `test_live_*` | RESOLVIDA (local) |
+| N-11 | sem teto de custo do operador | só tetos por usuário | `MAESTRO_GLOBAL_DAILY_USD`/`_MONTHLY_USD`; preço desconhecido recusado; valor inválido bloqueia | `test_global_*` | RESOLVIDA (local; **um processo**) |
+| N-12 | data futura virava "a mais recente" no Discovery | sem limite superior | qualidade "data no futuro", ignorada | `test_future_date…` | RESOLVIDA (local) |
+| N-13 | ISO com fração de segundo marcado inválido | 4 formatos fixos | normalização compatível com 3.10 | `test_common_iso…` | RESOLVIDA (local; 3.10 aguarda CI) |
+| N-14 | fusos diferentes comparados pela data LOCAL | `date()` de datetime com offset | tudo normalizado para UTC | `test_offsets_are_compared…` | RESOLVIDA (local) |
+| N-15 | chamada interrompida por queda do processo sumia do consumo | `calls` gravada só após a resposta | `inflight_calls` (schema v9) gravada antes do envio; reconciliada no reinício como custo desconhecido com estimativa conservadora | `test_call_interrupted…` | RESOLVIDA (local) |
+| N-16 | retentativa após timeout registrada como custo conhecido | tentativa expirada pode ter sido cobrada | `cost_known=0` e `cost_note` | `test_successful_retry…` | RESOLVIDA (local) |
+| N-17 | cadastro revela se o e-mail existe | mensagem "e-mail já cadastrado" | **não corrigido**: sem envio de e-mail, não há como ocultar sem impedir o cadastro; mitigado pelo limite de requisições `auth` | — | ACEITO (risco baixo) |
+| N-18 | teto global não vale entre processos/servidores | reservas em memória | exige reservas em banco compartilhado (SQLite multi-processo numa máquina; PostgreSQL entre servidores) | — | BLOQUEADA POR INFRAESTRUTURA |
+
 ## 1. Matriz
 
 | ID | Componente | Prior. | Estado anterior | Ação realizada | Evidência | Estado final | Dependência | Responsável |

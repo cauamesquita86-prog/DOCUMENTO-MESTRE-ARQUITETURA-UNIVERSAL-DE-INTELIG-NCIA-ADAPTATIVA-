@@ -86,9 +86,13 @@ CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, owner_id INTEGER NOT 
 CREATE INDEX IF NOT EXISTS trials_owner ON trials(owner_id);
 CREATE INDEX IF NOT EXISTS trials_demo ON trials(demo_user);
 CREATE TABLE IF NOT EXISTS run_categories (run_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, category TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS inflight_calls (id INTEGER PRIMARY KEY, run_id INTEGER, user_id INTEGER NOT NULL, step TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, est_usd REAL, started REAL NOT NULL);
 """
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 MIGRATIONS = {
+    # v8 -> v9: chamadas em andamento gravadas ANTES do envio; se o processo cair, viram registro de custo
+    # desconhecido na próxima inicialização (o provedor pode ter cobrado)
+    9: ["CREATE TABLE IF NOT EXISTS inflight_calls (id INTEGER PRIMARY KEY, run_id INTEGER, user_id INTEGER NOT NULL, step TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, est_usd REAL, started REAL NOT NULL)"],
     # v7 -> v8: categoria declarada de cada execução (aprendizado do roteador adaptativo por categoria)
     8: ["CREATE TABLE IF NOT EXISTS run_categories (run_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, "
         "category TEXT NOT NULL)"],
@@ -278,7 +282,7 @@ class Store:
             for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
                       "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links", "mave_projects",
                       "mave_secrets", "mave_runs", "mave_knowledge", "macs_profiles", "macs_state", "macs_approvals",
-                      "macs_proposals", "macs_tasks", "macs_audit", "run_categories"):
+                      "macs_proposals", "macs_tasks", "macs_audit", "run_categories", "inflight_calls"):
                 self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
             for r in self._db.execute("SELECT demo_user FROM trials WHERE owner_id=? AND demo_user IS NOT NULL",
                                       (user_id,)).fetchall():

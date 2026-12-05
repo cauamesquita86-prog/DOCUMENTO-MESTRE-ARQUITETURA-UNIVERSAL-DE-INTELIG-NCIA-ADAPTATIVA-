@@ -425,3 +425,52 @@ def test_global_cap_is_atomic_under_concurrency_and_released_after_failure(plat,
             plat._check_budget(uid, [("openai", "sim-gpt-a")], 10, 100, False)
             raise RuntimeError("provedor caiu")
     assert not any(plat._reserved.values())
+
+
+def test_call_interrupted_by_process_death_is_reconciled_as_unknown_cost(tmp_path, sim, monkeypatch):
+    """Antes: a linha da chamada só era gravada DEPOIS da resposta; se o processo caísse durante o envio, a chamada
+    (possivelmente cobrada) sumia do consumo e do orçamento."""
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    p = Platform(str(tmp_path))
+    uid = _user(p, "a@x.io")
+    o = _connect(p, sim, uid, "openai", KEY_A, "oa")
+    p.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    p.set_budget(uid, None, None, None, confirm_unknown=True)
+
+    class Died(BaseException):  # simula a morte do processo no meio do envio (nada depois roda)
+        pass
+
+    def die(*a, **k):
+        raise Died()
+    monkeypatch.setattr(Provider, "chat", die)
+    with pytest.raises(Died):
+        p.run(uid, {"mode": "single", "prompt": "1+1", "targets": [{"credential_id": o["id"], "model": "sim-gpt-a"}],
+                    "max_tokens": 64})
+    assert p.store.q("SELECT COUNT(*) AS n FROM calls")[0]["n"] == 0  # nada foi registrado em calls...
+    assert p.store.q("SELECT COUNT(*) AS n FROM inflight_calls")[0]["n"] == 1  # ...mas o envio ficou anotado
+    p2 = Platform(str(tmp_path))  # reinício
+    row = p2.store.q("SELECT status, cost_known, cost_est FROM calls")[0]
+    assert row["status"] == "interrompida" and row["cost_known"] == 0 and row["cost_est"] > 0
+    assert p2.store.spent_since(uid, 0) > 0  # entra no orçamento: custo desconhecido nunca vira zero
+    assert p2.store.q("SELECT COUNT(*) AS n FROM inflight_calls")[0]["n"] == 0
+
+
+def test_successful_retry_after_timeout_is_not_reported_as_fully_known_cost(plat, two, monkeypatch):
+    uid, t = two
+    plat.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    plat.set_budget(uid, None, None, None, confirm_unknown=True)
+    import maestro.platform.orchestrator as O
+    monkeypatch.setattr(O, "RETRY_BASE", 0.0)
+    real, n = Provider.chat, {"i": 0}
+
+    def flaky(self, *a, **k):
+        n["i"] += 1
+        if n["i"] == 1:
+            raise ProviderTimeout("sem resposta")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Provider, "chat", flaky)
+    r = plat.run(uid, {"mode": "single", "prompt": "1+1", "targets": t[:1], "max_tokens": 64})
+    s = r["steps"][0]
+    assert s["status"] == "ok" and s["attempts"] == 2 and "cost_note" in s
+    assert plat.store.q("SELECT cost_known FROM calls WHERE id=?", (s["call_id"],))[0]["cost_known"] == 0
+    assert plat.store.q("SELECT COUNT(*) AS n FROM inflight_calls")[0]["n"] == 0

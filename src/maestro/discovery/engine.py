@@ -207,7 +207,7 @@ def _parse_date(v: str | None) -> datetime | None:
     for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S", "%d/%m/%Y"):
         try:
             d = datetime.strptime(v, fmt)
-            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+            return d.astimezone(timezone.utc) if d.tzinfo else d.replace(tzinfo=timezone.utc)  # sempre UTC: mesmo instante, mesma data
         except ValueError:
             continue
     # ISO 8601 com fração de segundo e/ou espaço (ex.: toISOString() do JavaScript: 2024-01-01T00:00:00.123Z).
@@ -220,7 +220,7 @@ def _parse_date(v: str | None) -> datetime | None:
             d = datetime.fromisoformat(f"{m['date']}T{m['time']}{'.' + frac if frac else ''}{tz}")
         except ValueError:
             return None
-        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        return d.astimezone(timezone.utc) if d.tzinfo else d.replace(tzinfo=timezone.utc)  # sempre UTC: mesmo instante, mesma data
     return None
 
 
