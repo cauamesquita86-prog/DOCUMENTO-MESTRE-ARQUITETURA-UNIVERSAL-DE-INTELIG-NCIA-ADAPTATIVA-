@@ -136,6 +136,11 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in [
              "com 90% de acerto e custo 0,1 por verificação, não do gabarito.", 900,
              [Event(300, "text_expert", "reliability", 0.30, key="text")], learn_from="verifier",
              window=(300, 900), window_filter="text"),
+    Scenario("adversarial_feedback", "ADVERSARIAL: deriva abrupta como em drift e, a partir do passo 300, o verificador "
+             "do qual o roteador adaptativo aprende é comprometido nas tarefas de texto (INVERTE o julgamento: chama erro "
+             "de acerto e vice-versa). Mede o dano de feedback malicioso; não há defesa específica contra isso.", 900,
+             [Event(300, "text_expert", "reliability", 0.30, key="text")], learn_from="verifier_adversarial",
+             window=(300, 900), window_filter="text"),
 ]}
 
 
@@ -159,6 +164,17 @@ def noisy_verifier(seed: int, accuracy: float = VERIFIER_ACCURACY) -> Callable[[
         correct = value == task.expected
         rng = stable_rng("verifier", seed, task.id, repr(value))
         return float(correct if rng.random() < accuracy else not correct)
+    return verify
+
+
+def adversarial_verifier(seed: int, clock: Callable[[], float], start: int = 300, prefix: str = "text") -> Callable[[Task, Any], float]:
+    """Verificador COMPROMETIDO (cenário adversarial): igual ao ruidoso até ``start``; depois inverte o julgamento
+    nas categorias ``prefix*``."""
+    honest = noisy_verifier(seed)
+
+    def verify(task: Task, value: Any) -> float:
+        v = honest(task, value)
+        return 1.0 - v if clock() >= start and task.category.startswith(prefix) else v
     return verify
 
 
@@ -229,10 +245,15 @@ def build_coordinator(scenario: Scenario, strategy: str, seed: int, roster, rout
     if scenario.budget_per_task is not None:
         kw["budget"] = scenario.budget_per_task * scenario.n_tasks
     if strategy == "cascade":
-        kw.update(retry_on="verifier", verifier=noisy_verifier(seed), verifier_cost=VERIFIER_COST,
+        ver = (adversarial_verifier(seed, clock or (lambda: 0.0)) if scenario.learn_from == "verifier_adversarial"
+               else noisy_verifier(seed))  # mesmo juiz (comprometido) para todos: comparação justa
+        kw.update(retry_on="verifier", verifier=ver, verifier_cost=VERIFIER_COST,
                   max_attempts=max(2, scenario.max_attempts))
     elif scenario.learn_from == "verifier" and strategy in LEARNING:
         kw.update(learn_from="verifier", verifier=noisy_verifier(seed), verifier_cost=VERIFIER_COST)
+    elif scenario.learn_from == "verifier_adversarial" and strategy in LEARNING:
+        kw.update(learn_from="verifier", verifier=adversarial_verifier(seed, clock or (lambda: 0.0)),
+                  verifier_cost=VERIFIER_COST)
     return Coordinator(roster, router, **kw)
 
 

@@ -86,3 +86,47 @@ pequenos especializados", mas os números são escolhas de projeto, não mediç�
 * Reprodutibilidade: mesma semente → mesmas métricas (teste automatizado).
 * O oráculo é limite superior de utilidade (teste automatizado).
 * Todos os números citados no README vêm de `RESULTS.md` gerado pelo comando acima.
+
+## Cenário adversarial (2026-12-05)
+
+`adversarial_feedback`: deriva abrupta (o `text_expert` cai de 0,95 para 0,30 no passo 300) e, a partir do mesmo
+passo, o verificador do qual as estratégias aprendem é **comprometido** nas tarefas de texto: inverte o julgamento.
+Todas as estratégias que usam verificador (adaptativas e cascata) recebem o MESMO juiz comprometido.
+
+10 sementes (0–9), média ± IC 95%; teste de permutação exato pareado + Holm:
+
+| estratégia | acerto na janela afetada (texto, passos 300–900) | utilidade total |
+|---|---|---|
+| single_model | 0,791 ± 0,013 | 0,566 ± 0,010 |
+| rule_based | 0,309 ± 0,022 | 0,724 ± 0,009 |
+| adaptive | 0,327 ± 0,023 | 0,713 ± 0,009 |
+| adaptive_cd | 0,326 ± 0,023 | 0,713 ± 0,009 |
+| cascade | 0,314 ± 0,020 | 0,685 ± 0,006 |
+| oracle | 0,791 ± 0,013 | 0,807 ± 0,003 |
+
+* adaptive − rule_based: **−0,0104 ± 0,0019** (p_Holm = 0,002). Com feedback honesto (`noisy_feedback`) a mesma
+  comparação é **+0,0386 ± 0,0085**.
+* **Resultado desfavorável, registrado como é:** com juiz malicioso o roteador adaptativo NÃO se recupera da deriva
+  (0,33 de acerto contra 0,79 possível) e perde para regras fixas, porque o aprendizado é o próprio vetor de ataque.
+  Não há defesa implementada (ex.: auditoria por amostragem com gabarito, juízes independentes, limite de variação).
+* Reproduzir: `python -c "from maestro import benchmark as B; import json; print(json.dumps(B.run_challenge(range(10), ['adversarial_feedback'])['tests'], indent=1))"`
+
+## Comparação com RouteLLM (análise, sem execução)
+
+RouteLLM (Ong et al., 2024) treina roteadores binários (modelo forte × fraco) a partir de **dados de preferência
+humana** (Chatbot Arena) e escolhe por limiar de custo. O Maestro aprende **online** (Thompson sampling descontado)
+a partir de resultado observado/verificador, entre N especialistas, sem treino prévio.
+
+| Aspecto | RouteLLM | Maestro |
+|---|---|---|
+| Sinal de aprendizado | preferências rotuladas, offline | resultado/verificador, online |
+| Nº de modelos | 2 (forte/fraco) | N |
+| Deriva de qualidade | exige retreino | adapta (ver `drift`, `drift_gradual`, `recovery`) |
+| Dependência de feedback | só no treino | contínua: vulnerável a feedback adversarial (tabela acima) |
+| Partida a frio | boa (já treinado) | explora no início |
+
+**Não comparado empiricamente:** executar RouteLLM exige baixar modelos/roteadores treinados (proibido nesta fase,
+custo zero, sem downloads pesados) e respostas reais de LLMs. Sem essa execução não há base para afirmar
+superioridade de nenhum dos dois. Interface preparada: qualquer roteador que implemente
+`maestro.routing.Router.select(task, candidates)` entra no `run_challenge` por `factory=`.
+Benchmark sintético de latência da decisão do roteador da plataforma: `scripts/bench_router.py` (p50/p95/p99).

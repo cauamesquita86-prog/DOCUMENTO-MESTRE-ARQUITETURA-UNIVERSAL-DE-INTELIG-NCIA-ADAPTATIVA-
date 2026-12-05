@@ -65,3 +65,38 @@ Os 15 achados do detect-secrets ficam em `public/data/build.json` e são SHA-256
 | pytest, Playwright, pip-audit | só desenvolvimento e testes | MIT, Apache-2.0, Apache-2.0 |
 
 Nenhuma é incompatível com as opções de licença em `docs/LICENCA.md`. **A licença do próprio Maestro continua pendente**, por decisão do proprietário.
+
+## Matriz de segurança — rodada de 2026-12-05
+
+Escopo auditado: servidor da plataforma (`maestro.platform.app`), vitrine pública (`maestro.server`), armazenamento,
+provedores, site estático (`site/`, `public/`), container. Auditoria por leitura de código + testes; **não** houve
+pentest externo nem varredura de dependências de terceiros (o pacote não tem dependências de execução).
+
+| Vulnerabilidade | Gravidade | Probabilidade | Impacto | Evidência | Correção | Teste de regressão | Risco residual |
+|---|---|---|---|---|---|---|---|
+| Limitador da plataforma "lavável": acima de 20 mil identidades fazia `clear()` de tudo, zerando contadores de força bruta | Média | Média (IPv6 dá muitas identidades) | força bruta de senha volta a ter tentativas ilimitadas | `Limiter.allow` | remove só janelas vencidas; se cheio, identidades novas esperam (falha fechada) | `test_limiter_cannot_be_flushed_by_many_identities` (falha sem a correção) | sob ataque massivo, usuários novos podem receber 429 |
+| Mesmo defeito na vitrine pública (`RateLimiter`, 10 mil) | Média | Média | limites de API/cenários contornáveis | `server.py` | idem | `test_public_demo_limiter_cannot_be_flushed` | idem |
+| Checagem de processo vivo com `os.kill(pid, 0)`: no Windows é `CTRL_C_EVENT` | **Alta** (Windows) | Certa ao haver reserva órfã | Ctrl+C enviado ao grupo de console (derrubou o pytest na CI) | CI do commit 56ab537, 4 jobs Windows | `OpenProcess`/`GetExitCodeProcess`, sem sinal | `test_liveness_check_never_signals_on_windows` (+ CI Windows) | nenhum conhecido |
+| `COMMIT` recusado deixava transação aberta | Média | Baixa (disco cheio, lock prolongado) | todo `tx()` seguinte falha; escritas pendentes poderiam ser confirmadas depois | `Store.tx` | `ROLLBACK` quando o `COMMIT` falha | `test_failed_commit_rolls_back_and_store_stays_usable` (falha sem a correção) | — |
+| Sem HSTS atrás de HTTPS | Baixa | Baixa | rebaixamento para HTTP na primeira visita | cabeçalhos | `Strict-Transport-Security` quando `--secure-cookie` | `test_hsts_only_when_operator_declares_https` | primeira visita sem preload |
+| Health check não detectava banco inacessível | Baixa | Baixa | container "saudável" sem funcionar | `/api/health` | `SELECT 1`; 503 sem detalhe interno | `test_health_reports_database_failure` | — |
+| Links markdown do site aceitavam `data:`/`vbscript:` | Baixa | Baixa (conteúdo do próprio repositório) | XSS por navegação | `site/assets/app.js` | só http(s)/relativo | conferido com node (rodada anterior) | — |
+
+Verificado **sem achado** (com o teste ou a evidência citada):
+
+| Área | Verificação | Evidência |
+|---|---|---|
+| Autorização / IDOR | varredura automática de TODAS as rotas com identificador (extraídas do código), GET e POST, IDs do outro usuário | `test_http_every_id_route_is_isolated_between_users`: nada vaza, nenhum 500, nenhuma linha alterada |
+| CSRF | cabeçalho `X-Maestro-Request`, `Origin` = `Host`, JSON obrigatório, cookie `SameSite=Strict` | `test_http_csrf_and_origin` |
+| Sessões | token aleatório 256 bits, guardado como SHA-256, expiração, logout, troca de senha derruba todas | `store.session_user`, `set_password` |
+| Timing no login/cadastro | hash scrypt também quando o usuário não existe / já existe | `test_duplicate_signup_pays_the_same_hash_cost` |
+| SQL injection | todas as consultas parametrizadas; nomes de tabela só de listas fixas | leitura de `store.py`, `services.py` |
+| Path traversal | estáticos por lista fixa; pastas locais do MAVE via `resolve()` dentro de raízes liberadas pelo operador | `STATIC`, `_mave_source_ok` |
+| SSRF | URL personalizada desligada por padrão; Azure só domínios oficiais, sem IP/porta; repositórios só github/gitlab/bitbucket https | `azure_endpoint`, `MAVE_GIT_HOSTS` |
+| XSS (plataforma) | CSP sem `unsafe-inline` para scripts; nenhum `innerHTML` em `platform.js`/`demo.js` | `SECURITY_HEADERS`, grep |
+| Desserialização | JSON em toda parte; nada de pickle/eval/shell | grep |
+| Container | usuário sem privilégio (uid 10001), `--read-only` documentado, sem dependências de execução | `Dockerfile` |
+
+Riscos residuais conhecidos: sem bloqueio por conta (força bruta distribuída em muitos IPs contra uma conta é limitada
+só pelo custo do scrypt); cadastro revela e-mail existente (N-17, aceito); imagem base do container não fixada por
+digest; não houve análise dinâmica (DAST) nem revisão por terceiros.
