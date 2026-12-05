@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 from . import memory as mem
@@ -757,6 +758,57 @@ class Maestro(Platform):
                 "trials": self.trials.list(user_id),
                 "exported": time.time()}
 
+    # -- motor de descoberta (N-04): dados do usuário → achados com evidência; nenhuma ação externa ------------------
+    def _discovery_path(self, user_id: int) -> Path:
+        d = Path(self.store_dir) / "discovery"
+        d.mkdir(parents=True, exist_ok=True)
+        return d / f"{int(user_id)}.sqlite3"
+
+    def discovery_ingest(self, user_id: int, records: Any, label: Any = "plataforma", max_age_days: Any = 365) -> dict:
+        """Processa registros enviados pelo usuário (origem 'local'). Coleta → normalização → classificação →
+        deduplicação → evidência (hash do registro bruto) → SQLite próprio por usuário (idempotente)."""
+        from ..discovery import DiscoveryError, RecordsSource
+        from ..discovery import Store as DStore
+        from ..discovery import run as drun
+        fence.check("discovery_ingest")
+        if not isinstance(label, str) or not LABEL_RE.fullmatch(label):
+            raise PlatformError("rótulo da fonte inválido")
+        try:
+            age = int(max_age_days)
+        except (TypeError, ValueError):
+            raise PlatformError("max_age_days inválido") from None
+        if not 1 <= age <= 3650:
+            raise PlatformError("max_age_days entre 1 e 3650")
+        try:
+            rep = drun([RecordsSource(records, label)], max_age_days=age)
+        except DiscoveryError as exc:
+            raise PlatformError(str(exc)) from None
+        if rep.errors:
+            raise PlatformError("; ".join(rep.errors)[:500])
+        st = DStore(self._discovery_path(user_id))
+        try:
+            run_id = st.save(rep)
+        finally:
+            st.close()
+        self.store.audit(user_id, "discovery.ingest", {"label": label, "collected": rep.collected,
+                                                       "findings": len(rep.findings), "run": run_id})
+        return {"run": run_id, "collected": rep.collected, "discarded": rep.discarded,
+                "duplicates_merged": rep.duplicates_merged, "findings": len(rep.findings)}
+
+    def discovery_findings(self, user_id: int, include_fixture: bool = False, limit: int = 200) -> list[dict]:
+        """Achados gravados, com evidências. Texto vem de terceiros: quem o passar a um modelo deve marcá-lo como dado
+        (``untrusted``), nunca como instrução."""
+        from ..discovery import Store as DStore
+        path = self._discovery_path(user_id)
+        if not path.exists():
+            return []
+        st = DStore(path)
+        try:
+            rows = st.findings(include_fixture=bool(include_fixture))
+        finally:
+            st.close()
+        return rows[:max(1, min(1000, int(limit)))]
+
     def delete_account(self, user_id: int, password: str) -> None:
         row = self.store.q("SELECT pw FROM users WHERE id=?", (user_id,))[0]
         if not isinstance(password, str) or not check_password(password, row["pw"]):
@@ -770,6 +822,9 @@ class Maestro(Platform):
             time.sleep(0.05)
         self.store.audit(user_id, "user.delete")
         self.store.delete_user(user_id)
+        dp = Path(self.store_dir) / "discovery" / f"{int(user_id)}.sqlite3"
+        for f in (dp, dp.with_name(dp.name + "-wal"), dp.with_name(dp.name + "-shm"), dp.with_name(dp.name + "-journal")):
+            f.unlink(missing_ok=True)
         with self._jobs_lock:
             for j in mine:
                 self._jobs.pop(j.id, None)

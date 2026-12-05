@@ -237,6 +237,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "routing": p._route_any(uid, {"strategy": q.get("strategy", "balanced"),
                                                                                    "tag": q.get("tag") or None,
                                                                                    "category": q.get("category") or None})})
+            if path == "/api/discovery":
+                return self._json(200, {"ok": True, "findings": p.discovery_findings(uid)})
             if path == "/api/projects":
                 return self._json(200, {"ok": True, "projects": p.projects(uid)})
             m = re.fullmatch(r"/api/projects/(\d{1,12})/memories", path)
@@ -339,6 +341,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                               body.get("api_key"), base, trusted_base=sim,
                                                                               deployments=body.get("deployments"),
                                                                               verify=bool(body.get("verify")))})
+            if path == "/api/discovery":
+                return self._json(200, {"ok": True, "report": p.discovery_ingest(uid, body.get("records"),
+                                                                                body.get("label", "plataforma"))})
             if path == "/api/mave/projects":
                 return self._json(200, {"ok": True, "project": p.mave_save_project(uid, body)})
             if path == "/api/mave/secrets":

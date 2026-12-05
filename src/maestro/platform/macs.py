@@ -335,6 +335,17 @@ def _t_mem_delete(m, uid, args, deps):
     return {"deleted": args.get("memory_id")}
 
 
+def _t_disc_ingest(m, uid, args, deps):
+    return m.discovery_ingest(uid, args.get("records"), str(args.get("label", "agente"))[:40])
+
+
+def _t_disc_query(m, uid, args, deps):
+    rows = m.discovery_findings(uid, include_fixture=False, limit=int(args.get("k", 20)))
+    # dado de terceiros: marcado como não confiável para qualquer modelo que o receba
+    return {"untrusted_data": True, "findings": [{k: r.get(k) for k in ("organization", "problem", "categories",
+                                                                         "relevance", "stale", "origin")} for r in rows]}
+
+
 TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("memoria.buscar", "read", "busca na memória de um projeto", _t_mem_search),
     Tool("memoria.anotar", "write_internal", "anota um item na memória de um projeto", _t_mem_note),
@@ -345,6 +356,8 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("email.preparar", "prepare", "prepara um rascunho de e-mail (não envia)", _t_email_draft),
     Tool("email.enviar", "send_external", "envia e-mail", _t_email_send, "e-mail", real=False),
     Tool("github.analisar", "read", "lê repositórios no GitHub", _t_github, "GitHub", real=False),
+    Tool("descoberta.processar", "write_internal", "processa registros do usuário no motor de descoberta", _t_disc_ingest),
+    Tool("descoberta.consultar", "read", "lista achados do motor de descoberta (dados do usuário)", _t_disc_query),
     Tool("llm.consultar", "external_call", "consulta um modelo pelas credenciais BYOK do usuário", _t_llm, "provedores BYOK"),
 ]}
 

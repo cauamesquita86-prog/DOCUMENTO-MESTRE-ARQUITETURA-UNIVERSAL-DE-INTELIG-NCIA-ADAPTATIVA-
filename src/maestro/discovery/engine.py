@@ -145,6 +145,28 @@ class FixtureSource:
         return [RawRecord(dict(r), self.name, "fixture", t) for r in self.records]
 
 
+@dataclass
+class RecordsSource:
+    """Registros enviados pelo próprio usuário pela plataforma (``origin='local'``: dado do usuário, não descoberta em
+    rede). Mesmos limites dos arquivos: até ``MAX_RECORDS_PER_SOURCE`` objetos; o que não for objeto é ignorado."""
+    records: list
+    label: str = "plataforma"
+
+    origin = "local"
+
+    @property
+    def name(self) -> str:
+        return f"usuario:{self.label}"
+
+    def fetch(self) -> list[RawRecord]:
+        if not isinstance(self.records, list):
+            raise DiscoveryError("registros devem ser uma lista de objetos")
+        if len(self.records) > MAX_RECORDS_PER_SOURCE:
+            raise DiscoveryError(f"mais de {MAX_RECORDS_PER_SOURCE} registros")
+        t = _now()
+        return [RawRecord(dict(r), self.name, "local", t) for r in self.records if isinstance(r, dict)]
+
+
 def source_from_path(path: str | Path) -> Source:
     p = Path(path)
     if p.suffix.lower() == ".json":
