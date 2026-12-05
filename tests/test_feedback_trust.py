@@ -251,3 +251,23 @@ def test_alternating_judge_is_caught():
     for block in range(10):
         ev += _stream(vt, 0.9 if block % 2 == 0 else 0.1, 20, rng)
     assert "quarantine" in ev
+
+
+def test_cusum_kill_switch_env_and_flag(monkeypatch):
+    """Desligado (ambiente ou flag) = exatamente a regra Beta sem CUSUM, na mesma sequência de auditorias."""
+    import random
+    from maestro.feedback import VerifierTrust
+    rng = random.Random(1)
+    seq = [rng.random() < 0.65 for _ in range(800)]  # juiz parcialmente desonesto
+    kw = dict(threshold=0.55, hysteresis=0.1, confidence=0.95)
+
+    def events(t):
+        return [(i, t.record("c", 1.0, x)) for i, x in enumerate(seq)]
+    beta_only = events(VerifierTrust(**kw))
+    with_cusum = events(VerifierTrust(cusum_h=6.0, suspect_frac=0.5, **kw))
+    assert with_cusum != beta_only  # o CUSUM muda o comportamento nesta sequência
+    monkeypatch.setenv("MAESTRO_CUSUM_KILL", "1")
+    t = VerifierTrust(cusum_h=6.0, suspect_frac=0.5, **kw)
+    assert not t.cusum_active() and events(t) == beta_only and not t.suspicious("c")
+    monkeypatch.delenv("MAESTRO_CUSUM_KILL")
+    assert events(VerifierTrust(cusum_h=6.0, suspect_frac=0.5, cusum_killed=True, **kw)) == beta_only

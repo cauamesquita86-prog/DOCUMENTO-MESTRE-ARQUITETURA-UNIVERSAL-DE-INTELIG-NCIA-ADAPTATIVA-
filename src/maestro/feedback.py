@@ -24,6 +24,7 @@ construção se o sorteio for previsível pelo atacante (aqui o sorteio usa uma 
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 
 from .specialists import stable_rng
@@ -72,6 +73,14 @@ class VerifierTrust:
     pool_domain: bool = False
     last_changes: list = field(default_factory=list)
     _cusum: dict[str, float] = field(default_factory=dict)
+    cusum_killed: bool = False
+
+    def cusum_active(self) -> bool:
+        """CUSUM configurado E não desligado. Desligamento imediato, sem reiniciar: ``MAESTRO_CUSUM_KILL=1`` no
+        ambiente (vale para todos os objetos do processo, lido a cada auditoria) ou ``self.cusum_killed = True``.
+        Desligado: não cria quarentena nem eleva a auditoria; quarentenas existentes seguem a regra Beta."""
+        return (self.cusum_h is not None and not self.cusum_killed
+                and os.environ.get("MAESTRO_CUSUM_KILL", "").strip() not in ("1", "true", "yes"))
 
     def _keys(self, category: str) -> list[str]:
         if self.pool_domain and "." in category:
@@ -110,7 +119,7 @@ class VerifierTrust:
         else:
             t = a / (a + b)
             enter, leave = t < self.threshold, t >= self.threshold + self.hysteresis
-        if self.cusum_h is not None:
+        if self.cusum_active():
             c = max(0.0, self._cusum.get(key, 0.0) + self._llr[0 if agree else 1])
             if c > self.cusum_h and key not in self.quarantined:
                 enter, c = True, 0.0
@@ -125,7 +134,7 @@ class VerifierTrust:
 
     def suspicious(self, category: str) -> bool:
         """Evidência parcial (CUSUM acima de ``suspect_frac`` do limiar): audita mais para decidir mais cedo."""
-        if self.cusum_h is None or self.suspect_frac is None:
+        if not self.cusum_active() or self.suspect_frac is None:
             return False
         return any(self._cusum.get(k, 0.0) > self.cusum_h * self.suspect_frac for k in self._keys(category))
 

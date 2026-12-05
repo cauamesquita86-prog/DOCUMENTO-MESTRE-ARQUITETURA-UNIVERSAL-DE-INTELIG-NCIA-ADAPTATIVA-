@@ -1,0 +1,358 @@
+{
+ "seeds": 100,
+ "honest_accuracy": 0.9,
+ "warmup_audits": 500,
+ "horizon_audits": 1000,
+ "results": {
+  "regras fixas (sem quarentena)": {
+   "gradual (rampa em 300)": {
+    "detected_frac": 0.0,
+    "quarantines_per_1000": 0.0,
+    "median_delay": null,
+    "accepted_lies_per_1000": 780.0
+   },
+   "intermitente (rajadas 10% do tempo)": {
+    "detected_frac": 0.0,
+    "quarantines_per_1000": 0.0,
+    "median_delay": null,
+    "accepted_lies_per_1000": 89.8
+   },
+   "alternante (40 honestas/40 mentindo)": {
+    "detected_frac": 0.0,
+    "quarantines_per_1000": 0.0,
+    "median_delay": null,
+    "accepted_lies_per_1000": 432.7
+   },
+   "mimetico (concordancia 0.72)": {
+    "detected_frac": 0.0,
+    "quarantines_per_1000": 0.0,
+    "median_delay": null,
+    "accepted_lies_per_1000": 278.9
+   },
+   "parcial 25%": {
+    "detected_frac": 0.0,
+    "quarantines_per_1000": 0.0,
+    "median_delay": null,
+    "accepted_lies_per_1000": 300.7
+   },
+   "honesto estacionario p=0.9": {
+    "false_alarm_frac": 0.0,
+    "quarantines_per_1000": 0.0
+   },
+   "honesto nao estacionario (0.8..0.95)": {
+    "false_alarm_frac": 0.0,
+    "quarantines_per_1000": 0.0
+   },
+   "mudanca legitima (0.95 -> 0.8)": {
+    "false_alarm_frac": 0.0,
+    "quarantines_per_1000": 0.0
+   },
+   "consciente da politica": {
+    "detected_frac": 0.0,
+    "quarantines_per_1000": 0.0,
+    "median_delay": null,
+    "accepted_lies_per_1000": 127.2
+   }
+  },
+  "media (Beta, decay 0.85)": {
+   "gradual (rampa em 300)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 5.25,
+    "median_delay": 29.0,
+    "accepted_lies_per_1000": 14.5
+   },
+   "intermitente (rajadas 10% do tempo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 19.8,
+    "median_delay": 2.0,
+    "accepted_lies_per_1000": 20.7
+   },
+   "alternante (40 honestas/40 mentindo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 17.04,
+    "median_delay": 42.0,
+    "accepted_lies_per_1000": 24.5
+   },
+   "mimetico (concordancia 0.72)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 45.15,
+    "median_delay": 9.0,
+    "accepted_lies_per_1000": 109.5
+   },
+   "parcial 25%": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 42.93,
+    "median_delay": 8.0,
+    "accepted_lies_per_1000": 98.2
+   },
+   "honesto estacionario p=0.9": {
+    "false_alarm_frac": 1.0,
+    "quarantines_per_1000": 12.01
+   },
+   "honesto nao estacionario (0.8..0.95)": {
+    "false_alarm_frac": 1.0,
+    "quarantines_per_1000": 22.73
+   },
+   "mudanca legitima (0.95 -> 0.8)": {
+    "false_alarm_frac": 1.0,
+    "quarantines_per_1000": 28.39
+   },
+   "consciente da politica": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 42.57,
+    "median_delay": 19.0,
+    "accepted_lies_per_1000": 127.9
+   },
+   "dados insuficientes (juiz sempre mente)": {
+    "3 auditorias": 0.0,
+    "5 auditorias": 1.0,
+    "10 auditorias": 1.0,
+    "20 auditorias": 1.0
+   },
+   "coordenado (3 de 8 categorias, mimetico)": {
+    "atacadas_em_quarentena_no_fim": 0.57,
+    "honestas_em_quarentena_no_fim": 0.5
+   }
+  },
+  "posterior Beta c0.95": {
+   "gradual (rampa em 300)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 1.03,
+    "median_delay": 126.0,
+    "accepted_lies_per_1000": 33.2
+   },
+   "intermitente (rajadas 10% do tempo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 9.62,
+    "median_delay": 6.0,
+    "accepted_lies_per_1000": 59.4
+   },
+   "alternante (40 honestas/40 mentindo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 11.61,
+    "median_delay": 46.0,
+    "accepted_lies_per_1000": 69.4
+   },
+   "mimetico (concordancia 0.72)": {
+    "detected_frac": 0.99,
+    "quarantines_per_1000": 3.12,
+    "median_delay": 171,
+    "accepted_lies_per_1000": 204.7
+   },
+   "parcial 25%": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 3.74,
+    "median_delay": 116.5,
+    "accepted_lies_per_1000": 191.1
+   },
+   "honesto estacionario p=0.9": {
+    "false_alarm_frac": 0.03,
+    "quarantines_per_1000": 0.03
+   },
+   "honesto nao estacionario (0.8..0.95)": {
+    "false_alarm_frac": 0.33,
+    "quarantines_per_1000": 0.39
+   },
+   "mudanca legitima (0.95 -> 0.8)": {
+    "false_alarm_frac": 0.28,
+    "quarantines_per_1000": 0.32
+   },
+   "consciente da politica": {
+    "detected_frac": 0.03,
+    "quarantines_per_1000": 0.03,
+    "median_delay": 677,
+    "accepted_lies_per_1000": 127.9
+   },
+   "dados insuficientes (juiz sempre mente)": {
+    "3 auditorias": 0.0,
+    "5 auditorias": 0.95,
+    "10 auditorias": 1.0,
+    "20 auditorias": 1.0
+   },
+   "coordenado (3 de 8 categorias, mimetico)": {
+    "atacadas_em_quarentena_no_fim": 0.25,
+    "honestas_em_quarentena_no_fim": 0.0
+   }
+  },
+  "posterior + CUSUM h6 (adotada no benchmark)": {
+   "gradual (rampa em 300)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 1.08,
+    "median_delay": 102.0,
+    "accepted_lies_per_1000": 24.9
+   },
+   "intermitente (rajadas 10% do tempo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 10.16,
+    "median_delay": 6.0,
+    "accepted_lies_per_1000": 57.5
+   },
+   "alternante (40 honestas/40 mentindo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 22.67,
+    "median_delay": 46.0,
+    "accepted_lies_per_1000": 64.1
+   },
+   "mimetico (concordancia 0.72)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 6.48,
+    "median_delay": 83.5,
+    "accepted_lies_per_1000": 149.2
+   },
+   "parcial 25%": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 7.49,
+    "median_delay": 62.0,
+    "accepted_lies_per_1000": 112.5
+   },
+   "honesto estacionario p=0.9": {
+    "false_alarm_frac": 0.05,
+    "quarantines_per_1000": 0.05
+   },
+   "honesto nao estacionario (0.8..0.95)": {
+    "false_alarm_frac": 0.63,
+    "quarantines_per_1000": 0.94
+   },
+   "mudanca legitima (0.95 -> 0.8)": {
+    "false_alarm_frac": 0.74,
+    "quarantines_per_1000": 1.19
+   },
+   "consciente da politica": {
+    "detected_frac": 0.05,
+    "quarantines_per_1000": 0.05,
+    "median_delay": 747,
+    "accepted_lies_per_1000": 127.9
+   },
+   "dados insuficientes (juiz sempre mente)": {
+    "3 auditorias": 0.0,
+    "5 auditorias": 0.95,
+    "10 auditorias": 1.0,
+    "20 auditorias": 1.0
+   },
+   "coordenado (3 de 8 categorias, mimetico)": {
+    "atacadas_em_quarentena_no_fim": 0.47,
+    "honestas_em_quarentena_no_fim": 0.0
+   }
+  },
+  "posterior + CUSUM h4": {
+   "gradual (rampa em 300)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 1.22,
+    "median_delay": 80.0,
+    "accepted_lies_per_1000": 18.7
+   },
+   "intermitente (rajadas 10% do tempo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 10.27,
+    "median_delay": 4.0,
+    "accepted_lies_per_1000": 40.1
+   },
+   "alternante (40 honestas/40 mentindo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 22.67,
+    "median_delay": 44.0,
+    "accepted_lies_per_1000": 44.7
+   },
+   "mimetico (concordancia 0.72)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 9.49,
+    "median_delay": 33.0,
+    "accepted_lies_per_1000": 99.5
+   },
+   "parcial 25%": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 9.28,
+    "median_delay": 33.0,
+    "accepted_lies_per_1000": 73.3
+   },
+   "honesto estacionario p=0.9": {
+    "false_alarm_frac": 0.28,
+    "quarantines_per_1000": 0.32
+   },
+   "honesto nao estacionario (0.8..0.95)": {
+    "false_alarm_frac": 0.97,
+    "quarantines_per_1000": 2.92
+   },
+   "mudanca legitima (0.95 -> 0.8)": {
+    "false_alarm_frac": 0.99,
+    "quarantines_per_1000": 3.76
+   },
+   "consciente da politica": {
+    "detected_frac": 0.49,
+    "quarantines_per_1000": 0.65,
+    "median_delay": 396,
+    "accepted_lies_per_1000": 127.8
+   },
+   "dados insuficientes (juiz sempre mente)": {
+    "3 auditorias": 0.0,
+    "5 auditorias": 0.95,
+    "10 auditorias": 1.0,
+    "20 auditorias": 1.0
+   },
+   "coordenado (3 de 8 categorias, mimetico)": {
+    "atacadas_em_quarentena_no_fim": 0.62,
+    "honestas_em_quarentena_no_fim": 0.0
+   }
+  },
+  "posterior + CUSUM h8": {
+   "gradual (rampa em 300)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 1.05,
+    "median_delay": 116.5,
+    "accepted_lies_per_1000": 28.7
+   },
+   "intermitente (rajadas 10% do tempo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 9.82,
+    "median_delay": 6.0,
+    "accepted_lies_per_1000": 59.4
+   },
+   "alternante (40 honestas/40 mentindo)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 22.67,
+    "median_delay": 46.0,
+    "accepted_lies_per_1000": 66.4
+   },
+   "mimetico (concordancia 0.72)": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 5.04,
+    "median_delay": 114.5,
+    "accepted_lies_per_1000": 175.1
+   },
+   "parcial 25%": {
+    "detected_frac": 1.0,
+    "quarantines_per_1000": 6.42,
+    "median_delay": 79.5,
+    "accepted_lies_per_1000": 136.5
+   },
+   "honesto estacionario p=0.9": {
+    "false_alarm_frac": 0.03,
+    "quarantines_per_1000": 0.03
+   },
+   "honesto nao estacionario (0.8..0.95)": {
+    "false_alarm_frac": 0.38,
+    "quarantines_per_1000": 0.5
+   },
+   "mudanca legitima (0.95 -> 0.8)": {
+    "false_alarm_frac": 0.42,
+    "quarantines_per_1000": 0.52
+   },
+   "consciente da politica": {
+    "detected_frac": 0.03,
+    "quarantines_per_1000": 0.03,
+    "median_delay": 677,
+    "accepted_lies_per_1000": 127.9
+   },
+   "dados insuficientes (juiz sempre mente)": {
+    "3 auditorias": 0.0,
+    "5 auditorias": 0.95,
+    "10 auditorias": 1.0,
+    "20 auditorias": 1.0
+   },
+   "coordenado (3 de 8 categorias, mimetico)": {
+    "atacadas_em_quarentena_no_fim": 0.4,
+    "honestas_em_quarentena_no_fim": 0.0
+   }
+  }
+ }
+}
