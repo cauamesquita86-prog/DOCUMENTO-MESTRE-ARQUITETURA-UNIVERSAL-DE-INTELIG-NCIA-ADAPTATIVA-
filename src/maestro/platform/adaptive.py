@@ -40,6 +40,10 @@ LEARNING_STEPS = ("resposta", "respostas")
 CIRCUIT_MIN = 3
 CIRCUIT_FAIL = 0.5
 CIRCUIT_WINDOW = 10
+# Custo do replay limitado (N-06): com desconto γ=0,98 por atualização no contexto, uma nota com mais de ~1000
+# atualizações depois pesa < 2·10⁻⁹ na posterior; 5000 notas mais recentes reproduzem o estado na prática e mantêm
+# a reconstrução em ~25 ms (medido: 20 000 notas ≈ 100 ms). O corte é informado em ``learning.truncated``.
+REPLAY_MAX = 5000
 _CAT = re.compile(r"[a-z][a-z0-9_]{0,30}(\.[a-z0-9_]{1,30})?")
 
 
@@ -74,11 +78,15 @@ def learning_rows(store, user_id: int, until: float | None = None) -> list[dict[
     if until is not None:
         sql += " AND r.created <= ?"
         args.append(float(until))
-    return store.q(sql + " ORDER BY r.created, r.call_id", tuple(args))
+    rows = store.q(sql + " ORDER BY r.created DESC, r.call_id DESC LIMIT ?", (*args, REPLAY_MAX + 1))
+    rows.reverse()  # replay em ordem cronológica
+    return rows
 
 
 def build(store, user_id: int, until: float | None = None, seed_extra: int = 0) -> tuple[AdaptiveRouter, dict[str, Any]]:
     rows = learning_rows(store, user_id, until)
+    truncated = len(rows) > REPLAY_MAX
+    rows = rows[1:] if truncated else rows
     max_cost = max([r["cost_est"] for r in rows if r["cost_known"] and r["cost_est"]] or [0.0])
     max_lat = max([r["latency"] for r in rows if r["latency"]] or [0.0])
     seed = int(hashlib.sha256(f"{user_id}:{len(rows)}:{seed_extra}".encode()).hexdigest()[:12], 16)
@@ -92,7 +100,7 @@ def build(store, user_id: int, until: float | None = None, seed_extra: int = 0) 
     learned = {k: v for k, v in ar.state_dict().items() if k != "rng_state"}
     state = json.dumps(learned, sort_keys=True, default=str)
     meta = {"observations": len(rows), "state_hash": hashlib.sha256(state.encode()).hexdigest(),
-            "regime_changes": list(ar.events), "max_cost": max_cost, "max_latency": max_lat}
+            "regime_changes": list(ar.events), "truncated": truncated, "max_cost": max_cost, "max_latency": max_lat}
     return ar, meta
 
 

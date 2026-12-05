@@ -153,3 +153,14 @@ def test_delete_user_removes_categories(m, ready):
     assert m.store.q("SELECT COUNT(*) AS n FROM run_categories WHERE user_id=?", (uid,))[0]["n"] == 1
     m.store.delete_user(uid)
     assert m.store.q("SELECT COUNT(*) AS n FROM run_categories WHERE user_id=?", (uid,))[0]["n"] == 0
+
+
+def test_replay_cost_is_bounded(m, ready, monkeypatch):
+    uid, *_ = ready
+    _teach(m, uid, 3)  # 6 notas
+    monkeypatch.setattr(adaptive, "REPLAY_MAX", 4)
+    _, meta = adaptive.build(m.store, uid)
+    assert meta["observations"] == 4 and meta["truncated"]
+    monkeypatch.setattr(adaptive, "REPLAY_MAX", 100)
+    _, meta = adaptive.build(m.store, uid)
+    assert meta["observations"] == 6 and not meta["truncated"]
