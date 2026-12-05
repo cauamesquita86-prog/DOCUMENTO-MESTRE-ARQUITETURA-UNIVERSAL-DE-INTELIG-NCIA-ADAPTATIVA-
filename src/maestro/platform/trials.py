@@ -155,24 +155,18 @@ class Trials:
         if not r or r[0]["status"] != "convite" or r[0]["invite_expires"] < now:
             raise PlatformError("convite inválido, já usado ou expirado")
         t = r[0]
-        # marca como usado ANTES de criar a conta: dois resgates simultâneos não abrem duas demonstrações
-        n = self.s.xc("UPDATE trials SET status='ativa', redeemed=?, ends=? WHERE id=? AND status='convite'",
-                     (now, now + t["minutes"] * 60, t["id"]))
-        if n != 1:
-            raise PlatformError("convite inválido, já usado ou expirado")
-        uid = None
-        try:
+        # tudo numa transação: dois resgates simultâneos não abrem duas demonstrações (troca de estado atômica) e uma
+        # falha ou queda do processo no meio não consome o convite nem deixa conta órfã (o SQLite desfaz o que não
+        # foi confirmado)
+        with self.s.tx():
+            n = self.s.xc("UPDATE trials SET status='ativa', redeemed=?, ends=? WHERE id=? AND status='convite'",
+                          (now, now + t["minutes"] * 60, t["id"]))
+            if n != 1:
+                raise PlatformError("convite inválido, já usado ou expirado")
             uid = self.s.create_user(f"demo-{t['id']}-{secrets.token_hex(6)}@demo.invalid", secrets.token_urlsafe(32))
             self.s.x("UPDATE users SET plan='trial' WHERE id=?", (uid,))
             self.s.x("UPDATE trials SET demo_user=? WHERE id=?", (uid, t["id"]))
-        except BaseException:
-            # compensação: falha depois de marcar o convite não pode consumi-lo nem deixar conta órfã
-            if uid is not None:
-                self.s.delete_user(uid)
-            self.s.xc("UPDATE trials SET status='convite', redeemed=NULL, ends=NULL, demo_user=NULL "
-                      "WHERE id=? AND status='ativa'", (t["id"],))
-            raise
-        self.s.audit(t["owner_id"], "trial.redeem", {"trial": t["id"]})
+            self.s.audit(t["owner_id"], "trial.redeem", {"trial": t["id"]})
         return uid, t["minutes"] * 60
 
     def is_trial_user(self, uid: int) -> bool:

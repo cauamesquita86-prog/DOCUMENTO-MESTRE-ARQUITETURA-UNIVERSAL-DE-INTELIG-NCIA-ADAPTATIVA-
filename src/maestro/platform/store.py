@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any
 
 SCHEMA = """
@@ -154,6 +155,7 @@ class Store:
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
+        self._tx_depth = 0
         with self._lock:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA foreign_keys=ON")
@@ -192,6 +194,31 @@ class Store:
                 self._db.backup(d)
             finally:
                 d.close()
+
+    @contextmanager
+    def tx(self):
+        """Transação atômica (BEGIN IMMEDIATE … COMMIT). Reentrante: a interna junta-se à externa.
+
+        Se o processo morrer antes do COMMIT, o SQLite descarta tudo na próxima abertura — protege contra
+        interrupção, não só contra exceção."""
+        with self._lock:
+            if self._tx_depth:
+                self._tx_depth += 1
+                try:
+                    yield
+                finally:
+                    self._tx_depth -= 1
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            self._tx_depth = 1
+            try:
+                yield
+            except BaseException:
+                self._tx_depth = 0
+                self._db.execute("ROLLBACK")
+                raise
+            self._tx_depth = 0
+            self._db.execute("COMMIT")
 
     def q(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
         with self._lock:
@@ -243,7 +270,7 @@ class Store:
         self.end_all_sessions(user_id)  # troca de senha derruba todas as sessões
 
     def delete_user(self, user_id: int) -> None:
-        with self._lock:
+        with self.tx():  # tudo ou nada: queda no meio não deixa conta meio apagada
             for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
                       "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links", "mave_projects",
                       "mave_secrets", "mave_runs", "mave_knowledge", "macs_profiles", "macs_state", "macs_approvals",
