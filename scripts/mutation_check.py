@@ -85,6 +85,10 @@ MUTANTS = [
     ("adapters.py", "**limit_field(True, max_tokens), **generation_kwargs", "**limit_field(False, max_tokens), **generation_kwargs", "tests/test_adapters.py", "adaptador OpenAI oficial com max_tokens (N-01)"),
     ("openai_contract.py", 'return {"reasoning_effort": "none"}', 'return {"temperature": 0}', "tests/test_adapters.py", "raciocínio não desligado em modelo de raciocínio"),
     ("adapters.py", '"openai" if (urlsplit(self.base_url).hostname or "").lower() == "api.openai.com"', '"openai" if "api.openai.com" in self.base_url', "tests/test_adapters.py", "detecção do host oficial por substring"),
+    ("platform/adaptive.py", "AND c.status = 'ok' AND c.step IN (?, ?)", "AND c.status = 'ok' AND c.step NOT IN (?, ?)", "tests/test_platform_adaptive.py", "adaptativo aprende com etapas contaminadas"),
+    ("platform/adaptive.py", "return n >= CIRCUIT_MIN and bad / n >= CIRCUIT_FAIL", "return False", "tests/test_platform_adaptive.py", "adaptativo sem circuito de falhas técnicas"),
+    ("platform/adaptive.py", "ordered = sorted(base, key=lambda r: (opened(r), -scores", "ordered = sorted(base, key=lambda r: (opened(r), scores", "tests/test_platform_adaptive.py", "adaptativo escolhe o pior"),
+    ("platform/services.py", 'base = self.route(user_id, dict(opts, strategy="balanced", weights=None), prompt_chars, max_tokens)', 'base = self.route(user_id, dict(opts, strategy="balanced", weights=None, tag=None), prompt_chars, max_tokens)\n        base["excluded"] = []', "tests/test_platform_adaptive.py", "adaptativo ignora exclusões"),
 ]
 
 

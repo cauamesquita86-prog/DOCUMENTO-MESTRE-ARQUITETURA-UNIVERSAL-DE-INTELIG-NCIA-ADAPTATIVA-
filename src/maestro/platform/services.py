@@ -17,7 +17,7 @@ import time
 from typing import Any
 
 from . import memory as mem
-from . import planner, router, totp, workflows
+from . import adaptive, planner, router, totp, workflows
 from .orchestrator import LABEL_RE, NeedsConfirmation, Platform, PlatformError, untrusted
 from .store import check_password
 from .vault import VaultError
@@ -845,6 +845,21 @@ class Maestro(Platform):
             raise PlatformError(str(exc)) from None
         return res
 
+    def _route_any(self, user_id: int, opts: dict[str, Any], prompt_chars: int = 0, max_tokens: int = 1024) -> dict[str, Any]:
+        """``strategy='adaptive'``: elegibilidade/limites do ranking 'balanced', ordem pelo roteador adaptativo do núcleo
+        (ver ``platform/adaptive.py``). Demais estratégias: ``route`` inalterado."""
+        if not isinstance(opts, dict) or opts.get("strategy") != "adaptive":
+            return self.route(user_id, opts, prompt_chars, max_tokens)
+        try:
+            cat = adaptive.category_of(opts)
+            until = opts.get("until")
+            until = None if until is None else float(until)
+        except (ValueError, TypeError) as exc:
+            raise PlatformError(str(exc)) from None
+        base = self.route(user_id, dict(opts, strategy="balanced", weights=None), prompt_chars, max_tokens)
+        n_runs = self.store.q("SELECT COUNT(*) AS n FROM runs WHERE user_id=?", (user_id,))[0]["n"]
+        return adaptive.rerank(self.store, user_id, base, cat, until, seed_extra=n_runs)
+
     # -- execução com roteamento automático e memória --------------------------------------------------
     def run(self, user_id: int, req: dict[str, Any]) -> dict[str, Any]:
         self._macs_guard(user_id)
@@ -865,7 +880,7 @@ class Maestro(Platform):
         if then == "single":
             n = 1
         prompt = req.get("prompt") if isinstance(req.get("prompt"), str) else ""
-        routing = self.route(user_id, a, len(prompt), int(req.get("max_tokens", 1024) or 1024))
+        routing = self._route_any(user_id, a, len(prompt), int(req.get("max_tokens", 1024) or 1024))
         chosen = router.pick(routing["ranking"], n, diverse=bool(a.get("diverse", True)))
         if len(chosen) < (2 if then != "single" else 1):
             raise PlatformError("modelos elegíveis insuficientes para o roteamento automático: "
@@ -874,10 +889,13 @@ class Maestro(Platform):
         if then == "consolidate" and not req.get("consolidator"):
             sub["consolidator"] = sub["targets"][0]
         res = super().run(user_id, sub)
+        if routing.get("category") and res.get("run_id"):
+            self.store.x("INSERT OR IGNORE INTO run_categories VALUES (?,?,?)", (res["run_id"], user_id, routing["category"]))
         res["routing"] = {"strategy": routing["strategy"], "weights": routing["weights"],
                           "chosen": [{k: c[k] for k in ("credential", "provider", "model", "score", "components", "sources")}
                                      for c in chosen],
-                          "excluded": routing["excluded"], "note": routing["note"]}
+                          "excluded": routing["excluded"], "note": routing["note"],
+                          **{k: routing[k] for k in ("category", "baseline", "learning", "fallback") if k in routing}}
         return res
 
     def _prepare_prompt(self, user_id: int, req: dict, prompt: str) -> tuple[str, dict]:
@@ -1029,7 +1047,7 @@ class Maestro(Platform):
         if req.get("targets"):
             pool = self._validate_targets(user_id, req["targets"])
         else:
-            chosen = router.pick(self.route(user_id, req.get("auto") or {"strategy": "balanced"})["ranking"],
+            chosen = router.pick(self._route_any(user_id, req.get("auto") or {"strategy": "balanced"})["ranking"],
                                  min(len(plan["subtasks"]), 6))
             pool = self._validate_targets(user_id, [{"credential_id": c["credential_id"], "model": c["model"]} for c in chosen])
         if not pool:
@@ -1255,7 +1273,7 @@ class Maestro(Platform):
             # etapa de modelo
             target = s["target"]
             if target == "auto":
-                chosen = router.pick(self.route(user_id, st["opts"].get("auto") or {"strategy": "balanced"})["ranking"], 1)
+                chosen = router.pick(self._route_any(user_id, st["opts"].get("auto") or {"strategy": "balanced"})["ranking"], 1)
                 if not chosen:
                     status = "falhou"
                     st["log"].append({"step": s["id"], "type": "model", "result": "nenhum modelo elegível", "t": time.time()})

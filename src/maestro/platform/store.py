@@ -85,9 +85,13 @@ CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, owner_id INTEGER NOT 
     ops_used INTEGER NOT NULL DEFAULT 0, demo_user INTEGER);
 CREATE INDEX IF NOT EXISTS trials_owner ON trials(owner_id);
 CREATE INDEX IF NOT EXISTS trials_demo ON trials(demo_user);
+CREATE TABLE IF NOT EXISTS run_categories (run_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, category TEXT NOT NULL);
 """
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 MIGRATIONS = {
+    # v7 -> v8: categoria declarada de cada execução (aprendizado do roteador adaptativo por categoria)
+    8: ["CREATE TABLE IF NOT EXISTS run_categories (run_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, "
+        "category TEXT NOT NULL)"],
     # v6 -> v7: demonstrações gratuitas com tempo limitado (trials)
     7: [t.strip() for t in """CREATE TABLE IF NOT EXISTS trials (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, organization TEXT NOT NULL,
     minutes INTEGER NOT NULL, max_ops INTEGER NOT NULL, package TEXT NOT NULL, token_hash TEXT UNIQUE NOT NULL,
@@ -274,7 +278,7 @@ class Store:
             for t in ("sessions", "credentials", "prices", "budgets", "runs", "calls", "teams", "ratings", "plans",
                       "workflows", "wf_runs", "projects", "memories", "model_prefs", "azure_links", "mave_projects",
                       "mave_secrets", "mave_runs", "mave_knowledge", "macs_profiles", "macs_state", "macs_approvals",
-                      "macs_proposals", "macs_tasks", "macs_audit"):
+                      "macs_proposals", "macs_tasks", "macs_audit", "run_categories"):
                 self._db.execute(f"DELETE FROM {t} WHERE user_id=?", (user_id,))  # noqa: S608 (nomes fixos)
             for r in self._db.execute("SELECT demo_user FROM trials WHERE owner_id=? AND demo_user IS NOT NULL",
                                       (user_id,)).fetchall():

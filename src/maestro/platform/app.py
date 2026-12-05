@@ -234,8 +234,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "ops": p.ops_status(uid)})
             if path == "/api/route":
                 q = dict(x.split("=", 1) for x in (self.path.split("?", 1)[1] if "?" in self.path else "").split("&") if "=" in x)
-                return self._json(200, {"ok": True, "routing": p.route(uid, {"strategy": q.get("strategy", "balanced"),
-                                                                              "tag": q.get("tag") or None})})
+                return self._json(200, {"ok": True, "routing": p._route_any(uid, {"strategy": q.get("strategy", "balanced"),
+                                                                                   "tag": q.get("tag") or None,
+                                                                                   "category": q.get("category") or None})})
             if path == "/api/projects":
                 return self._json(200, {"ok": True, "projects": p.projects(uid)})
             m = re.fullmatch(r"/api/projects/(\d{1,12})/memories", path)
