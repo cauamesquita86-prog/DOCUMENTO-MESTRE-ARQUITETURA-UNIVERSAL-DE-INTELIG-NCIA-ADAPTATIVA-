@@ -169,3 +169,53 @@ def test_router_events_bounded_and_coordinator_sees_all_new():
         c._collect_router_events()
     got = [e["update"] for e in c.events if e["type"] == "regime_change"]
     assert got == list(range(37)) and len(r.events) <= 10
+
+
+def test_multiprocess_concurrent_compaction_no_loss_no_double_count(tmp_path):
+    """4 processos gravam e compactam o MESMO arquivo ao mesmo tempo: total = soma exata, cadeia íntegra."""
+    p = str(tmp_path / "mp.db")
+    code = (
+        "import sys; sys.path.insert(0, %r)\n"
+        "from maestro.memory import ExperienceStore, Episode\n"
+        "s = ExperienceStore(%r, max_episodes=40, compact_slack=0.0)\n"
+        "w = sys.argv[1]\n"
+        "for i in range(600):\n"
+        "    s.record(Episode(f'{w}-{i}', 'd.c%%d' %% (i %% 3), 'sp' + w, 1, i %% 4 != 0, (i %% 10) / 10, 0.001, 0.01,"
+        " None, {}))\n"
+        "s.close()\n" % (SRC, p))
+    # SEM criar o esquema antes: a corrida de migração entre processos também é exercitada (antes virava
+    # CorruptDatabase falso) e a cadeia de hash não pode bifurcar (antes o "prev" era lido fora da transação)
+    procs = [subprocess.Popen([sys.executable, "-c", code, str(k)]) for k in range(8)]
+    for pr in procs:
+        assert pr.wait(timeout=120) == 0
+    with ExperienceStore(p) as s:
+        stats = s.stats()
+        assert sum(r["n"] for r in stats) == 4800
+        assert {r["specialist"] for r in stats} == {f"sp{k}" for k in range(8)}
+        for r in stats:  # cada especialista: 600 episódios, 1/4 falhos -> mesma média em qualquer intercalação
+            assert sum(x["n"] for x in stats if x["specialist"] == r["specialist"]) == 600
+        assert s.verify_chain() == (True, None) and s.check_integrity()["sqlite"]
+        assert s.size()["episodes"] <= 41 + 8  # cada processo pode ter gravado 1 antes da próxima compactação
+
+
+def test_multiprocess_hash_chain_never_forks_on_fresh_database(tmp_path):
+    """Sem compactação (que apagaria a evidência): 8 processos abrem um banco NOVO juntos e gravam; a cadeia de
+    hash tem de ser linear. Antes: migração concorrente dava CorruptDatabase falso e o 'prev' lido fora da
+    transação bifurcava a cadeia (verify_chain acusava adulteração inexistente)."""
+    p = str(tmp_path / "chain.db")
+    go = tmp_path / "go"
+    code = (
+        "import sys, os, time; sys.path.insert(0, %r)\n"
+        "while not os.path.exists(%r): time.sleep(0.001)\n"
+        "from maestro.memory import ExperienceStore, Episode\n"
+        "s = ExperienceStore(%r)\n"
+        "for i in range(60):\n"
+        "    s.record(Episode(f'{sys.argv[1]}-{i}', 'd.c', 'x', 1, True, 0.5, 0.0, 0.0, None, {}))\n" % (SRC, str(go), p))
+    procs = [subprocess.Popen([sys.executable, "-c", code, str(k)]) for k in range(8)]
+    time.sleep(1.0)  # todos importaram e esperam o sinal: largada simultânea
+    go.write_text("1")
+    for pr in procs:
+        assert pr.wait(timeout=120) == 0
+    with ExperienceStore(p) as s:
+        assert sum(r["n"] for r in s.stats()) == 480
+        assert s.verify_chain() == (True, None)

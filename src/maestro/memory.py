@@ -186,6 +186,22 @@ class ExperienceStore:
 
     # -- schema --------------------------------------------------------------
     def _migrate(self) -> None:
+        """Migra o esquema. Vários PROCESSOS abrindo um banco novo ao mesmo tempo: quem perder a corrida recebe
+        "duplicate column"/"already exists" — antes isso virava ``CorruptDatabase`` falso; agora relê a versão
+        (o outro processo já migrou, de forma atômica) e segue."""
+        for attempt in range(20):
+            try:
+                return self._migrate_once()
+            except sqlite3.OperationalError as exc:
+                msg = str(exc)
+                if "duplicate column" not in msg and "already exists" not in msg and "locked" not in msg:
+                    raise
+                if self._db.in_transaction:
+                    self._db.rollback()
+                time.sleep(0.01 * (attempt + 1))
+        return self._migrate_once()
+
+    def _migrate_once(self) -> None:
         with self._lock:
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
@@ -232,15 +248,26 @@ class ExperienceStore:
             ts = self.clock()
             success = None if ep.success is None else int(ep.success)
             scores = json.dumps(ep.scores, sort_keys=True)
-            prev = self._last_hash()
-            h = _row_digest(prev, self.namespace, ts, ep.run_id, ep.task_id, ep.category, ep.specialist, ep.attempt,
-                            success, ep.quality, ep.cost, ep.latency, ep.error, scores)
-            cur = self._db.execute(
-                "INSERT INTO episodes (ts, run_id, task_id, category, specialist, attempt, success, quality, cost,"
-                " latency, error, scores, namespace, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (ts, ep.run_id, ep.task_id, ep.category, ep.specialist, ep.attempt, success, ep.quality, ep.cost,
-                 ep.latency, ep.error, scores, self.namespace, prev, h))
-            self._db.commit()
+            # Ler o último hash e inserir na MESMA transação de escrita (BEGIN IMMEDIATE): antes a leitura ficava
+            # fora do bloqueio e dois PROCESSOS gravando no mesmo arquivo liam o mesmo "prev" — a cadeia bifurcava
+            # e verify_chain() acusava adulteração sem ter havido nenhuma.
+            if self._db.in_transaction:
+                self._db.commit()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                prev = self._last_hash()
+                h = _row_digest(prev, self.namespace, ts, ep.run_id, ep.task_id, ep.category, ep.specialist,
+                                ep.attempt, success, ep.quality, ep.cost, ep.latency, ep.error, scores)
+                cur = self._db.execute(
+                    "INSERT INTO episodes (ts, run_id, task_id, category, specialist, attempt, success, quality, cost,"
+                    " latency, error, scores, namespace, prev_hash, hash)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (ts, ep.run_id, ep.task_id, ep.category, ep.specialist, ep.attempt, success, ep.quality, ep.cost,
+                     ep.latency, ep.error, scores, self.namespace, prev, h))
+                self._db.commit()
+            except BaseException:
+                self._db.rollback()
+                raise
             rid = int(cur.lastrowid)
             if self.max_episodes is not None:
                 if self._n_eps is None:
