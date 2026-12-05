@@ -132,6 +132,10 @@ Every capability has an explicit classification:
 | Baseline strategies: single model, fixed rules, FrugalGPT-style cascade | IMPLEMENTED and tested | [`routing.py`](src/maestro/routing.py), [`benchmark.py`](src/maestro/benchmark.py) |
 | Persistent SQLite memory: schema migration, tamper-evident hash chain, namespaces, backup, expiry, concurrency | IMPLEMENTED and tested | [`memory.py`](src/maestro/memory.py) |
 | Policy validation gate with rollback | IMPLEMENTED and tested | [`policy.py`](src/maestro/policy.py) |
+| Durable work queue (SQLite, one host): leases with fencing, idempotent keys, dead-letter, external effects run at most once (`queue.effect`); delivery is at-least-once, **not** exactly-once execution | IMPLEMENTED and tested (real process kills) | [`workqueue.py`](src/maestro/workqueue.py) |
+| Multi-tenant isolation (tenant = account), complete export and deletion with no residual data | IMPLEMENTED and tested over HTTP (all ID routes, concurrency, restart) | [`platform/services.py`](src/maestro/platform/services.py), [`tests/test_tenant_isolation.py`](tests/test_tenant_isolation.py) |
+| Cost state on every provider call (`confirmed`, `possibly_billed`, `not_executed`); a call that may have been billed is never recorded as zero and never retried | IMPLEMENTED and tested (no real provider call) | [`platform/orchestrator.py`](src/maestro/platform/orchestrator.py), [`platform/providers.py`](src/maestro/platform/providers.py) |
+| Health endpoints `/metrics`, `/api/live`, `/api/ready` | IMPLEMENTED and tested (`/metrics` was unreachable before 2026-12-05) | [`server.py`](src/maestro/server.py) |
 | Real exact tools (arithmetic, sorting, text, logic) with input limits | IMPLEMENTED and tested | [`specialists.py`](src/maestro/specialists.py) |
 | Adapters for OpenAI-format and Anthropic APIs | PARTIAL: tested only against a local server that mimics the protocols | [`adapters.py`](src/maestro/adapters.py) |
 | Epistemic knowledge base (fact, hypothesis, inference) and interventional alarm test | EXPERIMENTAL: minimal scope | [`knowledge.py`](src/maestro/knowledge.py) |
@@ -366,7 +370,7 @@ More in [docs/EXECUCAO.md](docs/EXECUCAO.md) (Portuguese).
 
 | Category | Command | What it checks |
 |---|---|---|
-| All | `pytest` | measured on 2026-11-29: `987 passed, 8 skipped` (≈ 3.5 min, Linux, with Chromium) |
+| All | `pytest` | measured on 2026-12-05: `1361 passed, 9 skipped` (≈ 5 min, Linux, with Chromium) |
 | Isolation | `pytest -m isolation` | real processes: exception, death, infinite loop, hang, ignored SIGTERM, memory, restart, broken pipe, invalid message, parallelism |
 | Concurrency | `pytest -m concurrency` | 2/10/50/100 threads on the same instance; contended budget; snapshots during operation; stress |
 | Recovery | `pytest -m recovery` | process killed (SIGKILL) during writes; corrupted file and page; backup restore |
@@ -378,7 +382,7 @@ More in [docs/EXECUCAO.md](docs/EXECUCAO.md) (Portuguese).
 | Performance | `pytest -m performance -s` | core and memory throughput (loose thresholds) |
 | Benchmark | `pytest -m benchmark` | reproducibility and the oracle as an upper bound |
 | Browser | `pytest -m e2e` | optional; requires Playwright (and local Pyodide for the old demo); includes the English/Portuguese interface tests |
-| Mutation | `python scripts/mutation_check.py` | critical controls: 34/34 mutants detected (2026-11-29) |
+| Mutation | `python scripts/mutation_check.py` | critical controls: 84/84 mutants detected (2026-12-05) |
 | Coverage | `pytest --cov=maestro` | CI requires ≥ 80%; 83% measured (Windows, Python 3.13, 2026-11-29) |
 | Static | `ruff check src tests scripts examples` | — |
 
@@ -444,6 +448,8 @@ and 172.9 MiB before the optimization, with an identical result).
   fully synchronous writes.
 * **Page-Hinkley detector:** 0.16 false alarms per 1000 observations with p = 0.95, but 4.9/1000 with p = 0.80.
 * **Small scale:** 4 specialists and 6 categories in the benchmark.
+* **Single host:** the platform, memory and queue use local SQLite; there is no PostgreSQL backend and no horizontal scaling.
+* **Policy-aware verifier attack:** a judge that knows the release rule gets ~128 lies accepted per 1000 audits under every implemented policy (simulation, 100 seeds). The CUSUM detector is off by default; `MAESTRO_CUSUM_KILL=1` turns it off immediately.
 * **MAVE:** non-Python analyzers are textual (no AST); automatic fixes only through deterministic tools (ruff) — logic
   bugs are diagnosed as hypotheses, not fixed; an approval covers up to 50 files per proposal.
 * **Interface languages:** English and Brazilian Portuguese. Free-form text produced by the engine that is not in the
@@ -507,6 +513,7 @@ Version history (Portuguese): [CHANGELOG.md](CHANGELOG.md).
 | [docs/MODELOS_MATEMATICOS.md](docs/MODELOS_MATEMATICOS.md) · [docs/BENCHMARK.md](docs/BENCHMARK.md) · [docs/HIPOTESES.md](docs/HIPOTESES.md) | mathematics, benchmark methodology, hypotheses | Portuguese |
 | [docs/AUDITORIA.md](docs/AUDITORIA.md) · [docs/AUDITORIA_SEGURANCA.md](docs/AUDITORIA_SEGURANCA.md) · [docs/AUDITORIA_ENGENHARIA.md](docs/AUDITORIA_ENGENHARIA.md) | technical, credential and engineering audits | Portuguese |
 | [docs/pt-BR/README.md](docs/pt-BR/README.md) | index of the full Portuguese documentation | Portuguese |
+| [docs/maturidade/DOCUMENTO_EXECUTIVO.md](docs/maturidade/DOCUMENTO_EXECUTIVO.md) · [RELATORIO_FASE_FINAL.md](docs/maturidade/RELATORIO_FASE_FINAL.md) · [DEMONSTRACAO_B2B.md](docs/maturidade/DEMONSTRACAO_B2B.md) | executive summary (what is validated, simulated, blocked); final-phase report; B2B demo with 10 synthetic companies, including the 6 where Maestro loses to fixed rules | Portuguese |
 
 ## 16. License
 

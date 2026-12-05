@@ -382,7 +382,7 @@ More in [docs/EXECUCAO.md](docs/EXECUCAO.md) (Portuguese).
 | Performance | `pytest -m performance -s` | core and memory throughput (loose thresholds) |
 | Benchmark | `pytest -m benchmark` | reproducibility and the oracle as an upper bound |
 | Browser | `pytest -m e2e` | optional; requires Playwright (and local Pyodide for the old demo); includes the English/Portuguese interface tests |
-| Mutation | `python scripts/mutation_check.py` | critical controls: 34/34 mutants detected (2026-11-29) |
+| Mutation | `python scripts/mutation_check.py` | critical controls: 84/84 mutants detected (2026-12-05) |
 | Coverage | `pytest --cov=maestro` | CI requires ≥ 80%; 83% measured (Windows, Python 3.13, 2026-11-29) |
 | Static | `ruff check src tests scripts examples` | — |
 

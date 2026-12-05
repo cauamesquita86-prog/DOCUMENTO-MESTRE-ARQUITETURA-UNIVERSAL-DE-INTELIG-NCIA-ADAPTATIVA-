@@ -169,6 +169,18 @@ class ExperienceStore:
         self._n_evs: int | None = None
         self._lock = threading.RLock()
         self._db = None  # type: ignore[assignment]
+        for attempt in range(20):
+            try:
+                self._open(path, durable)
+                return
+            except sqlite3.OperationalError as exc:
+                # Vários PROCESSOS abrindo um banco novo juntos: "database is locked" na troca para WAL é transitório,
+                # não corrupção (antes virava CorruptDatabase falso). Espera e tenta de novo.
+                if "locked" not in str(exc) or attempt == 19:
+                    raise CorruptDatabase(f"{path}: banco ilegível ({exc}); restaure de um backup") from None
+                time.sleep(0.05 * (attempt + 1))
+
+    def _open(self, path: str, durable: bool) -> None:
         try:
             self._db = sqlite3.connect(path, check_same_thread=False, timeout=5.0)
             self._db.execute("PRAGMA busy_timeout = 5000")
@@ -182,6 +194,8 @@ class ExperienceStore:
             if self._db is not None:
                 self._db.close()
                 self._db = None  # type: ignore[assignment]
+            if isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc):
+                raise
             raise CorruptDatabase(f"{path}: banco ilegível ({exc}); restaure de um backup") from None
 
     # -- schema --------------------------------------------------------------
