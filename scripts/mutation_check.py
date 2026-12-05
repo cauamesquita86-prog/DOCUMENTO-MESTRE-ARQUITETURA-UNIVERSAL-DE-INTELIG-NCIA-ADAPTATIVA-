@@ -12,6 +12,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    # --- fase final: efeitos externos, custos, kill switch, cadeia multiprocesso, exclusão, prontidão ---
+    ("workqueue.py", "            if row is not None and not retry_uncertain:\n", "            if False:\n", "tests/test_workqueue.py", "efeito iniciado e não confirmado é repetido"),
+    ("workqueue.py", "            if row is not None and row[0] == \"done\":", "            if False:", "tests/test_workqueue.py", "efeito concluído executado de novo na reentrega"),
+    ("platform/orchestrator.py", "        return float(res[\"cost_usd\"]) if res.get(\"cost_usd\") is not None and st == \"estimated\" else (est or 0.0)", "        return float(res.get(\"cost_usd\") or 0.0)", "tests/test_platform.py", "possivelmente cobrado gravado como zero"),
+    ("platform/providers.py", "    return v if 0 <= v <= MAX_USAGE_TOKENS else None", "    return v", "tests/test_platform.py tests/test_ai_bridge.py", "tokens negativos/enormes aceitos"),
+    ("feedback.py", "                and os.environ.get(\"MAESTRO_CUSUM_KILL\", \"\").strip() not in (\"1\", \"true\", \"yes\"))", "                and True)", "tests/test_feedback_trust.py", "kill switch do CUSUM sem efeito"),
+    ("memory.py", "            self._db.execute(\"BEGIN IMMEDIATE\")\n            try:\n                prev = self._last_hash()", "            try:\n                prev = self._last_hash()", "tests/test_memory_retention.py", "cadeia de hash lida fora da transação (bifurca)"),
+    ("platform/services.py", "        for pid in mave_ids:\n            self._mave_wipe_workspace(pid)\n", "", "tests/test_tenant_isolation.py", "exclusão de conta deixa arquivos MAVE"),
+    ("server.py", "        if self.conn_slots._value <= 0:  # type: ignore[attr-defined]\n            return False", "        if False:\n            return False", "tests/test_server.py", "readiness ignora conexões esgotadas"),
     # --- fase de maturidade: fila, retenção, CUSUM, política de repetição segura ---
     ("workqueue.py", "WHERE id = ? AND token = ? AND status = 'leased'\",\n                             (json.dumps(", "WHERE id = ? AND status = 'leased'\",\n                             (json.dumps(", "tests/test_workqueue.py", "cerca ignorada: worker com lease vencido sobrescreve"),
     ("workqueue.py", "            if row:  # mensagem repetida: idempotente\n                return row[0]\n", "", "tests/test_workqueue.py", "mensagem repetida duplica tarefa"),

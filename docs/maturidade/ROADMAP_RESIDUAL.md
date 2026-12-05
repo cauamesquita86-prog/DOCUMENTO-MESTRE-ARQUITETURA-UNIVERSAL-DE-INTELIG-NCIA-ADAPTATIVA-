@@ -14,6 +14,6 @@
 | P3 | execução de horas | parcial | maior: 1 M episódios (~90 s) e 400 k tarefas (189 s) |
 
 Resolvido nesta fase (com evidência): memória limitada e agregada; sessão HTTP limitada; CUSUM + auditoria sob
-suspeita (ataque parcial tardio 1/10 → 7/10, 0 FP); fila durável entre processos com cerca, idempotência,
+suspeita (ataque parcial tardio 1/10 → 7/10, 0 FP nos cenários do benchmark; ver RELATORIO_FASE_FINAL.md para alarmes falsos em ambiente não estacionário); fila durável entre processos com cerca, idempotência,
 dead-letter e backpressure; métricas Prometheus; repetição segura e estado de custo; verificação real do erro de
 autenticação em 3 provedores; demonstração B2B.

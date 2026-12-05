@@ -42,6 +42,17 @@ Correção do diagnóstico anterior: o "RSS linear ~0,29 KB/episódio" medido na
 \* picos de máx. são checkpoints do WAL / primeira compactação. Custo da retenção: ~4% de vazão; disco constante.
 Limite operacional medido: ~11–12 mil episódios/s por processo (escritor único, `synchronous=NORMAL`).
 
+## Medições da fase final (2026-12-05, após a correção da cadeia multiprocesso; `mem_*.json`)
+
+| modo | episódios | RSS | disco | linhas | gravações/s | p50 | p95 | p99 | compactações (média/máx) | reabrir+verificar |
+|---|---|---|---|---|---|---|---|---|---|---|
+| limite 50 k | 100 k | 28,5 MB | 19,2 MB | 54 991 | 9 150 | 37 µs | 80 µs | 325 µs | 9 (15,6/20,5 ms) | 1,0 s |
+| limite 50 k | 1 M | 33,1 MB | 20,9 MB | 54 811 | 11 037 | 28 µs | 62 µs | 201 µs | 189 (14,7/35,1 ms) | 0,98 s |
+| sem limite | 1 M | 32,7 MB | 275,4 MB | 1 000 000 | 13 030 | 28 µs | 60 µs | 226 µs | 0 | 16,5 s |
+
+Correções: cadeia de hash bifurcava com vários processos (agora `BEGIN IMMEDIATE`; teste com 8 processos) e corrida
+de migração na primeira abertura simultânea. Detalhes em `RELATORIO_FASE_FINAL.md`.
+
 ## Testes (`tests/test_memory_retention.py`, 10 testes)
 
 estatísticas idênticas ao armazenamento sem limite após 5000 episódios (média, n, erros); limite respeitado em

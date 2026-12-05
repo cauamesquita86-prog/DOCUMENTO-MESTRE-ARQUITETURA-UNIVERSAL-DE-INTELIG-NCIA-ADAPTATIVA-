@@ -10,7 +10,7 @@
 * **Instrumentação do coordenador** (`Coordinator(metrics=...)`, desligada por padrão = custo zero).
 * Medidores de **processo** (RSS, CPU, threads), **memória de experiência** (linhas por tabela) e **fila**
   (pendentes, em lease, concluídas, dead-letter, idade da mais antiga, ociosidade e produção por worker).
-* Servidor HTTP: **`GET /metrics`** (Prometheus; agregado, sem dados de sessão nem conteúdo de tarefa).
+* Servidor HTTP: **`GET /metrics`** (até 68ee226 a rota estava atrás do filtro `/api/` e respondia 404 — documentada mas inacessível; corrigida e coberta por teste HTTP), `GET /api/live`, `GET /api/ready` (503 sem vaga) (Prometheus; agregado, sem dados de sessão nem conteúdo de tarefa).
 * Rastreamento de decisão: `Coordinator.decisions` guarda os escores que justificaram cada escolha (já existia).
 
 Não implementado: traces distribuídos (OpenTelemetry) — exigiria dependência; o id de correlação por execução cobre o
