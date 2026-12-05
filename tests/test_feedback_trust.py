@@ -178,3 +178,76 @@ def test_attacker_who_knows_the_audit_set_evades_detection_documented_limit():
 
 def test_benchmark_policy_is_the_calibrated_one():
     assert B.AUDIT_PARAMS["confidence"] == 0.95 and B.AUDIT_PARAMS["pool_domain"] is True
+
+
+# --- CUSUM + auditoria sob suspeita (ataques parciais, tardios, adaptativos) -----------------------------------
+import random as _random  # noqa: E402
+
+CUSUM = dict(threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, cusum_h=6.0)
+
+
+def _stream(vt, p_agree, n, rng, key="c"):
+    return [vt.record(key, 1.0, rng.random() < p_agree) for _ in range(n)]
+
+
+def test_cusum_validation():
+    with pytest.raises(ValueError):
+        VerifierTrust(cusum_h=0)
+    with pytest.raises(ValueError):
+        VerifierTrust(cusum_h=5, cusum_good=0.5, cusum_bad=0.6)
+
+
+def test_cusum_catches_late_partial_attack_that_posterior_alone_misses_more():
+    """Ataque parcial (mente em 40%) começando após 5000 auditorias honestas: com CUSUM, detecção mais rápida."""
+    def delay(params, seed):
+        rng, vt = _random.Random(seed), VerifierTrust(**params)
+        _stream(vt, 0.9, 5000, rng)
+        vt.quarantined.clear()
+        for k in range(400):
+            if vt.record("c", 1.0, rng.random() < 0.58) == "quarantine":
+                return k
+        return 400
+    base = {k: v for k, v in CUSUM.items() if k != "cusum_h"}
+    d_post = sorted(delay(base, s) for s in range(40))
+    d_cusum = sorted(delay(CUSUM, s) for s in range(40))
+    assert max(d_cusum) < 400
+    assert d_cusum[20] < d_post[20]
+
+
+def test_cusum_keeps_honest_false_alarms_near_zero():
+    rng = _random.Random(7)
+    q = 0
+    for s in range(20):
+        vt = VerifierTrust(**CUSUM)
+        q += sum(e == "quarantine" for e in _stream(vt, 0.9, 1000, _random.Random(s)))
+    assert q <= 1  # 20 000 auditorias honestas (p = 0,9)
+    del rng
+
+
+def test_mimicking_attacker_bound_is_documented():
+    """Limite real medido: um atacante que conhece a política e mente pouco (concordância 0,88, ~2% a mais que um
+    juiz honesto de 0,9) praticamente não é detectado; abaixo de ~0,72 é detectado rapidamente. O dano não detectável
+    é, portanto, limitado a alguns pontos percentuais de vereditos errados."""
+    quiet = sum(e == "quarantine" for s in range(10)
+                for e in _stream(VerifierTrust(**CUSUM), 0.88, 3000, _random.Random(s)))
+    assert quiet <= 3  # ≈ 0,1 por 3000 auditorias, mesma ordem do alarme falso honesto
+    assert "quarantine" in _stream(VerifierTrust(**CUSUM), 0.65, 400, _random.Random(4))
+
+
+def test_suspicion_raises_audit_rate_only_when_cusum_is_high():
+    vt = VerifierTrust(rate=0.1, boost=4.0, cusum_h=6.0, suspect_frac=0.5)
+    ids = [f"t{i}" for i in range(4000)]
+    assert 0.07 < sum(vt.should_audit(i, "c") for i in ids) / 4000 < 0.13
+    vt._cusum["c"] = 3.5
+    assert vt.suspicious("c") and 0.35 < sum(vt.should_audit(i, "c") for i in ids) / 4000 < 0.45
+    assert not vt.suspicious("d")
+
+
+def test_alternating_judge_is_caught():
+    rng = _random.Random(11)
+    vt = VerifierTrust(**CUSUM)
+    _stream(vt, 0.9, 500, rng)
+    ev = []
+    for block in range(10):
+        ev += _stream(vt, 0.9 if block % 2 == 0 else 0.1, 20, rng)
+    assert "quarantine" in ev

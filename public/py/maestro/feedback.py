@@ -42,6 +42,13 @@ class VerifierTrust:
     # P(acerto do juiz < threshold | auditorias) >= c — exige EVIDÊNCIA, não só média baixa (menos alarme falso);
     # liberação quando essa probabilidade cai abaixo de 1 - c.
     confidence: float | None = None
+    # CUSUM de Bernoulli (sem esquecimento, piso 0): acumula a razão de verossimilhança "juiz com acerto cusum_bad"
+    # contra "juiz com acerto cusum_good" a cada auditoria; quarentena quando passa de cusum_h. Pega ataques
+    # PARCIAIS e TARDIOS que a Beta com esquecimento (≈ 1/(1-decay) auditorias efetivas) não acumula. None = desligado.
+    cusum_h: float | None = None
+    cusum_good: float = 0.85
+    cusum_bad: float = 0.55
+    suspect_frac: float | None = None  # ex.: 0.5 — sob suspeita a auditoria sobe ``boost``x (só com cusum_h)
     _ab: dict[str, list[float]] = field(default_factory=dict)
     _n: dict[str, int] = field(default_factory=dict)
     quarantined: set[str] = field(default_factory=set)
@@ -55,11 +62,16 @@ class VerifierTrust:
             raise ValueError("decay em (0, 1]")
         if self.confidence is not None and not 0.5 < self.confidence < 1.0:
             raise ValueError("confidence em (0,5; 1)")
+        if self.cusum_h is not None and (not self.cusum_h > 0 or not 0.0 < self.cusum_bad < self.cusum_good < 1.0):
+            raise ValueError("cusum_h > 0 e 0 < cusum_bad < cusum_good < 1")
+        self._llr = (math.log(self.cusum_bad / self.cusum_good),
+                     math.log((1.0 - self.cusum_bad) / (1.0 - self.cusum_good)))
 
     # True: além da categoria ("text.reverse"), acumula evidência no DOMÍNIO ("text"). Categorias finas recebem poucas
     # auditorias; o domínio junta as irmãs e detecta antes. Quarentena do domínio vale para todas as suas categorias.
     pool_domain: bool = False
     last_changes: list = field(default_factory=list)
+    _cusum: dict[str, float] = field(default_factory=dict)
 
     def _keys(self, category: str) -> list[str]:
         if self.pool_domain and "." in category:
@@ -67,7 +79,7 @@ class VerifierTrust:
         return [category]
 
     def should_audit(self, task_id: str, category: str | None = None) -> bool:
-        hot = category is not None and not self.usable(category)
+        hot = category is not None and (not self.usable(category) or self.suspicious(category))
         r = min(1.0, self.rate * (self.boost if hot else 1.0))
         return r > 0 and stable_rng("audit", self.secret, task_id).random() < r
 
@@ -98,6 +110,11 @@ class VerifierTrust:
         else:
             t = a / (a + b)
             enter, leave = t < self.threshold, t >= self.threshold + self.hysteresis
+        if self.cusum_h is not None:
+            c = max(0.0, self._cusum.get(key, 0.0) + self._llr[0 if agree else 1])
+            if c > self.cusum_h and key not in self.quarantined:
+                enter, c = True, 0.0
+            self._cusum[key] = c
         if key not in self.quarantined and self._n[key] >= self.min_audits and enter:
             self.quarantined.add(key)
             return "quarantine"
@@ -105,6 +122,15 @@ class VerifierTrust:
             self.quarantined.discard(key)
             return "release"
         return None
+
+    def suspicious(self, category: str) -> bool:
+        """Evidência parcial (CUSUM acima de ``suspect_frac`` do limiar): audita mais para decidir mais cedo."""
+        if self.cusum_h is None or self.suspect_frac is None:
+            return False
+        return any(self._cusum.get(k, 0.0) > self.cusum_h * self.suspect_frac for k in self._keys(category))
+
+    def cusum(self, key: str) -> float:
+        return self._cusum.get(key, 0.0)
 
     def usable(self, category: str) -> bool:
         return not any(k in self.quarantined for k in self._keys(category))

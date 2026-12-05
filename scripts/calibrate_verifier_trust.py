@@ -25,9 +25,19 @@ POLICIES = {
     "post c0.99 d0.9": dict(threshold=0.7, decay=0.9, min_audits=4, confidence=0.99),
     "post c0.95 d0.95": dict(threshold=0.7, decay=0.95, min_audits=4, confidence=0.95),
     "post c0.9 d0.9": dict(threshold=0.7, decay=0.9, min_audits=4, confidence=0.9),
+    "post .95 + cusum h4": dict(threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, cusum_h=4.0),
+    "post .95 + cusum h5": dict(threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, cusum_h=5.0),
+    "post .95 + cusum h6": dict(threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, cusum_h=6.0),
+    "post .95 + cusum h8": dict(threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, cusum_h=8.0),
 }
 ATTACKS = {"inversao": lambda p, k: 1 - p, "contraditorio": lambda p, k: 0.5,
-           "rampa lenta": lambda p, k: p - (p - (1 - p)) * min(1.0, k / 100)}
+           "rampa lenta": lambda p, k: p - (p - (1 - p)) * min(1.0, k / 100),
+           # parcial: mente em 40% das tarefas (concordância 0,9·0,6+0,1·0,4 = 0,58)
+           "parcial 40%": lambda p, k: p * 0.6 + (1 - p) * 0.4,
+           # alternante: blocos de 20 auditorias honestas / 20 com inversão
+           "alternante": lambda p, k: p if (k // 20) % 2 == 0 else 1 - p,
+           # mimético: mente o mínimo para ficar logo acima do limiar 0,7 (concordância 0,72)
+           "mimetico 0.72": lambda p, k: 0.72}
 
 
 def false_alarms(params, p, seeds, n=1000):
@@ -38,7 +48,7 @@ def false_alarms(params, p, seeds, n=1000):
     return out
 
 
-def delay(params, p, attack, seeds, warm=200, horizon=600):
+def delay(params, p, attack, seeds, warm=2000, horizon=600):
     out, miss = [], 0
     for s in seeds:
         rng, vt = random.Random(10_000 + s), VerifierTrust(**params)

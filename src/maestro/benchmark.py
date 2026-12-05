@@ -53,7 +53,8 @@ ADAPTIVE_PARAMS = dict(cost_weight=COST_WEIGHT, latency_weight=LATENCY_WEIGHT, d
 CD_PARAMS = dict(ph_delta=0.05, ph_threshold=4.0, ph_min_samples=10, domain_reset_factor=0.5)
 # Defesa contra feedback comprometido (maestro.feedback): fixada ANTES de rodar os cenários de ataque; a auditoria
 # custa 5x o verificador (conferência de referência é cara). Mesmos parâmetros em todos os cenários.
-AUDIT_PARAMS = dict(rate=0.2, threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, pool_domain=True)  # calibrado: scripts/calibrate_verifier_trust.py
+AUDIT_PARAMS = dict(rate=0.2, threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, pool_domain=True,
+                    cusum_h=6.0, suspect_frac=0.5)  # calibrado: scripts/calibrate_verifier_trust.py
 AUDIT_COST = 0.5
 
 
