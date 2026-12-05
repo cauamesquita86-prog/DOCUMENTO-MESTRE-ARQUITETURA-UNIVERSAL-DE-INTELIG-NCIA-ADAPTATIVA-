@@ -107,6 +107,8 @@ class Coordinator:
         knowledge: Any = None,
         verifier_cost: float = 0.0,
         max_history: int | None = None,
+        verifier_trust: Any = None,
+        audit_cost: float = 0.0,
     ):
         if max_attempts < 1:
             raise ValueError("max_attempts deve ser >= 1")
@@ -138,6 +140,9 @@ class Coordinator:
         self.default_timeout = default_timeout
         self.knowledge = knowledge
         self.verifier_cost = verifier_cost
+        # defesa contra verificador comprometido (maestro.feedback.VerifierTrust); None = confia sempre (padrão)
+        self.verifier_trust = verifier_trust
+        self.audit_cost = audit_cost
         # None = guarda tudo (padrão, compatível); um inteiro limita decisions/events em processos longos
         self.max_history = max_history
         self.decisions: list[Decision] = []
@@ -324,6 +329,16 @@ class Coordinator:
             ver = None if error else self._verify(task, value)
             if ver is not None and self.verifier_cost:
                 cost += self.verifier_cost
+            audited = False
+            vt = self.verifier_trust
+            if vt is not None and ver is not None and ev is not None and vt.should_audit(f"{task.id}#{attempt}", task.category):
+                audited = True  # checagem de referência independente (custo próprio)
+                cost += self.audit_cost
+                with self._lock:
+                    change = vt.record(task.category, ver, ev.success)
+                if change:
+                    self._event({"type": f"verifier_{change}", "category": task.category, "task_id": task.id,
+                                 "trust": round(vt.trust(task.category), 3), "t": self.clock()})
             with self._lock:
                 self._reserved -= per_call
                 self.spent += cost
@@ -355,7 +370,11 @@ class Coordinator:
             elif self.learn_from == "evaluator" and ev is not None:
                 learn_q = q
             elif self.learn_from == "verifier" and ver is not None:
-                learn_q = ver
+                if audited:
+                    learn_q = q  # a referência auditada vale mais que o veredito
+                elif vt is None or vt.usable(task.category):
+                    learn_q = ver
+                # categoria em quarentena: feedback do verificador ignorado (nem invertido)
             if learn_q is not None:
                 self.router.update(task.category, spec.name, learn_q, cost, lat)
             self._collect_router_events()

@@ -108,8 +108,54 @@ Todas as estratégias que usam verificador (adaptativas e cascata) recebem o MES
   comparação é **+0,0386 ± 0,0085**.
 * **Resultado desfavorável, registrado como é:** com juiz malicioso o roteador adaptativo NÃO se recupera da deriva
   (0,33 de acerto contra 0,79 possível) e perde para regras fixas, porque o aprendizado é o próprio vetor de ataque.
-  Não há defesa implementada (ex.: auditoria por amostragem com gabarito, juízes independentes, limite de variação).
+  (Resultado anterior à defesa abaixo; mantido para comparação.)
 * Reproduzir: `python -c "from maestro import benchmark as B; import json; print(json.dumps(B.run_challenge(range(10), ['adversarial_feedback'])['tests'], indent=1))"`
+
+## Defesa contra feedback comprometido: `adaptive_audit` (2026-12-05)
+
+Mecanismo genérico (`src/maestro/feedback.py`, `VerifierTrust`) — não conhece o ataque, a categoria nem o momento:
+auditoria por amostragem (10% das tarefas, sorteio determinístico com segredo do operador; custo 0,5 por auditoria)
+compara o veredito do juiz com uma referência independente (no benchmark: o gabarito; em produção: conferência humana
+ou ferramenta exata). Confiança Beta por categoria com esquecimento (0,85); abaixo de 0,7 (mín. 4 auditorias) a
+categoria entra em **quarentena**: o feedback do juiz é ignorado (nunca invertido) e a auditoria sobe 4×; sai com
+confiança ≥ 0,8. Tarefas auditadas ensinam o roteador pela referência. Parâmetros fixos em todos os cenários (não
+ajustados por cenário). Cenários novos: `contradictory_feedback` (inverte ao acaso 50%), `intermittent_attack`
+(300–450 e 600–750), `attack_all_categories` (todas as categorias), `missing_feedback` (juiz se abstém em 60%).
+
+Utilidade total, 10 sementes, média ± IC 95% (entre parênteses: acerto na janela afetada):
+
+| cenário | rule_based | adaptive_cd | adaptive_audit | cascade |
+|---|---|---|---|---|
+| noisy_feedback (honesto) | 0,722 ± 0,008 (0,30) | 0,766 ± 0,008 (0,62) | 0,768 ± 0,005 (0,64) | 0,789 ± 0,006 (0,81) |
+| adversarial_feedback | 0,724 ± 0,009 (0,31) | 0,713 ± 0,009 (0,33) | 0,747 ± 0,011 (0,53) | 0,685 ± 0,006 (0,31) |
+| contradictory_feedback | 0,721 ± 0,006 (0,31) | 0,722 ± 0,007 (0,39) | 0,742 ± 0,013 (0,52) | 0,730 ± 0,007 (0,56) |
+| intermittent_attack | 0,714 ± 0,011 (0,30) | 0,719 ± 0,006 (0,39) | 0,736 ± 0,010 (0,50) | 0,731 ± 0,010 (0,56) |
+| attack_all_categories | 0,719 ± 0,011 (0,31) | 0,666 ± 0,018 (0,33) | 0,723 ± 0,014 (0,49) | 0,534 ± 0,008 (0,32) |
+| missing_feedback (honesto) | 0,722 ± 0,008 (0,29) | 0,746 ± 0,011 (0,53) | 0,752 ± 0,013 (0,55) | 0,749 ± 0,007 (0,50) |
+
+Testes pareados (permutação exata + Holm):
+
+* adaptive_audit − adaptive_cd: significativo nos 4 cenários de ataque (+0,034, +0,020, +0,017, +0,057; p_Holm ≤ 0,031);
+  não significativo em noisy_feedback (+0,002) e missing_feedback (+0,006); idêntico em stationary (sem juiz, a
+  defesa não é instalada).
+* adaptive_audit − rule_based: positivo e significativo em noisy, adversarial, contradictory, intermittent e missing
+  (+0,021 a +0,046); **empate** em attack_all_categories (+0,004, p = 0,43); **perde** em stationary
+  (−0,0036, p_Holm = 0,027 — custo de aprender, já presente no adaptive_cd).
+
+Detecção (quarentena de categoria de texto após o início do ataque), 10 sementes: detectado em 10/10 sementes em
+todos os cenários de ataque (falsos negativos por semente: 0). Atraso até a 1ª quarentena (passos, mediana / máx.):
+adversarial 28,5 / 90; contradictory 88,5 / 467; intermittent 51 / 143; attack_all 17,5 / 39.
+
+**Falsos positivos (limitação real):** com juiz HONESTO de 90% de acerto, a quarentena dispara por ruído: 23
+quarentenas em 10 sementes em noisy_feedback e 8 em missing_feedback (mais 13–19 por cenário de ataque fora da
+categoria/período atacado). O custo é pequeno (a utilidade não cai: 0,768 vs 0,766) porque em quarentena o roteador
+continua aprendendo pela auditoria, mas um operador veria alarmes falsos. Reduzir exige menos esquecimento ou
+limiar mais baixo, o que atrasa a detecção — compromisso não otimizado aqui.
+
+Outros limites: (1) a cascata ainda é melhor com juiz honesto (noisy 0,789) e no contradictory/intermittent em acerto
+da janela; (2) a defesa depende de uma referência confiável e paga; com `rate` = 0 não há defesa; (3) um atacante que
+conheça o segredo do sorteio pode mentir só fora das auditorias; (4) simulado — nenhum juiz real foi avaliado.
+Testes: `tests/test_feedback_trust.py`.
 
 ## Comparação com RouteLLM (análise, sem execução)
 

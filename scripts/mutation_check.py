@@ -97,6 +97,10 @@ MUTANTS = [
     ("platform/orchestrator.py", "ex.submit(fence.bind(self._call), user_id", "ex.submit(self._call, user_id", "tests/test_macs.py", "barreira não propagada às threads do modo paralelo"),
     ("platform/services.py", '        fence.check("add_memory")\n', "", "tests/test_macs.py", "escrita de memória sem barreira"),
     ("platform/mave.py", "return bool(shown) and h == shown and ev.output_bytes > len(ev.output_tail)", 'return "[… trecho omitido …]" in ev.output_tail', "tests/test_mave.py", "MAVE aceita marcador de truncamento forjado"),
+    ("feedback.py", "and t < self.threshold:", "and t < 0.0:", "tests/test_feedback_trust.py", "juiz mentiroso nunca entra em quarentena"),
+    ("feedback.py", "self._n[category] >= self.min_audits", "self._n[category] >= 0", "tests/test_feedback_trust.py", "quarentena sem mínimo de auditorias"),
+    ("feedback.py", "(self.boost if category in self.quarantined else 1.0)", "1.0", "tests/test_feedback_trust.py", "quarentena sem reforço de auditoria"),
+    ("coordinator.py", "elif vt is None or vt.usable(", "elif True or vt.usable(", "tests/test_feedback_trust.py", "aprende do juiz em quarentena"),
 ]
 
 
