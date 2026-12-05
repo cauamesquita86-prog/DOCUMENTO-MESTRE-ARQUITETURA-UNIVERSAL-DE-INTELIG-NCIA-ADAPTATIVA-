@@ -283,3 +283,75 @@ def test_automatic_mode_catalog_refresh_adds_and_removes(m, sim, ms, monkeypatch
     FakeMicrosoft.polls = 5
     assert m.azure_device_poll(uid) == {"state": "conectado"}
     assert len(m.store.q("SELECT 1 FROM azure_links WHERE user_id=?", (uid,))) == 1
+
+
+def test_manual_verify_calls_are_capped_and_audited(m, sim):  # N-25
+    from maestro.platform.orchestrator import MAX_VERIFY_CALLS
+    uid = m.store.create_user("ver@x.io", "senha-forte-123")
+    many = ", ".join(f"d{i}" for i in range(MAX_VERIFY_CALLS + 1))
+    with pytest.raises(PlatformError, match="limitada"):
+        m.connect(uid, "azure-foundry", "v", "sim-key-az-0009", sim.base_url("azure-foundry"), trusted_base=True,
+                  deployments=many, verify=True)
+    m.connect(uid, "azure-foundry", "w", "sim-key-az-0009", sim.base_url("azure-foundry"), trusted_base=True,
+              deployments="sim-azure-gpt-a, inexistente", verify=True)
+    rows = m.store.q("SELECT detail FROM audit WHERE user_id = ? AND action = 'credential.verify_call'", (uid,))
+    assert len(rows) == 2 and all("desconhecido" in r["detail"] for r in rows)
+
+
+# -- contrato: max_tokens x max_completion_tokens (Azure OpenAI) -------------------------------------------------
+class _AzureReasoningStub(BaseHTTPRequestHandler):
+    """Imita o contrato documentado: implantação de modelo de raciocínio recusa max_tokens com HTTP 400."""
+    seen: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        type(self).seen.append((self.path.split("/")[3], sorted(k for k in body if "tokens" in k)))
+        if "o-dep" in self.path and "max_tokens" in body:
+            out, code = {"error": {"code": "unsupported_parameter", "param": "max_tokens", "message": "Unsupported "
+                         "parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."}}, 400
+        else:
+            out, code = {"id": "x", "model": "m", "choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}],
+                         "usage": {"prompt_tokens": 3, "completion_tokens": 1}}, 200
+        raw = json.dumps(out).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+def test_azure_reasoning_deployment_gets_max_completion_tokens_once_then_remembered(monkeypatch):
+    from maestro.platform import providers as pv
+    monkeypatch.setattr(pv, "_AZURE_MCT", set())
+    _AzureReasoningStub.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _AzureReasoningStub)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        p = Provider(PROVIDERS["azure-openai"], "sim-key-az-0009", f"http://127.0.0.1:{srv.server_address[1]}")
+        assert p.chat("o-dep", "s", "p", max_tokens=5).text == "OK"
+        assert p.chat("o-dep", "s", "p", max_tokens=5).text == "OK"   # memorizado: sem nova recusa
+        assert p.chat("gpt-dep", "s", "p", max_tokens=5).text == "OK"  # outra implantação: segue max_tokens
+        assert _AzureReasoningStub.seen == [("o-dep", ["max_tokens"]), ("o-dep", ["max_completion_tokens"]),
+                                            ("o-dep", ["max_completion_tokens"]), ("gpt-dep", ["max_tokens"])]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_azure_other_400_is_not_retried(monkeypatch):
+    from maestro.platform import providers as pv
+    monkeypatch.setattr(pv, "_AZURE_MCT", set())
+    calls = []
+
+    def fake(*a, **k):
+        calls.append(1)
+        e = ProviderError("HTTP 400 content_filter")
+        e.status = 400
+        raise e
+    p = Provider(PROVIDERS["azure-openai"], "sim-key-az-0009", "http://127.0.0.1:9")
+    with pytest.raises(ProviderError):
+        p._send_chat(fake, "d", {"max_tokens": 5}, 5)
+    assert calls == [1]

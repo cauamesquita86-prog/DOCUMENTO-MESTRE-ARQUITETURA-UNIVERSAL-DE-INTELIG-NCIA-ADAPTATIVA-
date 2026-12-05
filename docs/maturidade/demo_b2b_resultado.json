@@ -1,0 +1,614 @@
+{
+ "aviso": "empresas fictícias; dados sintéticos; especialistas e juízes simulados; nenhum provedor real; custo zero",
+ "sementes": 5,
+ "baselines": [
+  "rule_based",
+  "single_model",
+  "adaptive",
+  "oracle"
+ ],
+ "empresas": {
+  "01_alto_volume": {
+   "problema": "atendimento com alto volume e ambiente estável",
+   "cenario": "stationary",
+   "tarefas": 2400,
+   "maestro": {
+    "utilidade": 0.8925,
+    "acerto": 0.9607,
+    "custo_por_tarefa": 0.9673,
+    "latencia_media_s": 0.198,
+    "taxa_erro": 0.0,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 2811.24
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.8932,
+    "single_model": 0.5676,
+    "adaptive": 0.8925,
+    "oracle": 0.8932
+   },
+   "baselines_acerto": {
+    "rule_based": 0.9607,
+    "single_model": 0.8001,
+    "adaptive": 0.9607,
+    "oracle": 0.9607
+   },
+   "ganho_vs_regras_fixas": {
+    "media": -0.0007,
+    "min": -0.0014,
+    "max": 0.0001,
+    "sementes_com_ganho": 1
+   },
+   "fracao_do_teto_oracle": 0.9992,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro NÃO supera regras fixas de forma consistente"
+  },
+  "02_baixo_volume": {
+   "problema": "escritório pequeno: 60 tarefas (pouco para aprender)",
+   "cenario": "stationary",
+   "tarefas": 60,
+   "maestro": {
+    "utilidade": 0.8718,
+    "acerto": 0.9533,
+    "custo_por_tarefa": 1.1373,
+    "latencia_media_s": 0.2469,
+    "taxa_erro": 0.0,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 3662.0
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.8893,
+    "single_model": 0.5707,
+    "adaptive": 0.8718,
+    "oracle": 0.8893
+   },
+   "baselines_acerto": {
+    "rule_based": 0.9567,
+    "single_model": 0.8033,
+    "adaptive": 0.9533,
+    "oracle": 0.9567
+   },
+   "ganho_vs_regras_fixas": {
+    "media": -0.0175,
+    "min": -0.029,
+    "max": -0.0074,
+    "sementes_com_ganho": 0
+   },
+   "fracao_do_teto_oracle": 0.9803,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro NÃO supera regras fixas de forma consistente"
+  },
+  "03_provedor_indisponivel": {
+   "problema": "o especialista de cálculo fica fora do ar entre 300 e 450",
+   "cenario": "outage",
+   "tarefas": 900,
+   "maestro": {
+    "utilidade": 0.8656,
+    "acerto": 0.9471,
+    "custo_por_tarefa": 1.1339,
+    "latencia_media_s": 0.248,
+    "taxa_erro": 0.0,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 2418.34
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.8694,
+    "single_model": 0.5655,
+    "adaptive": 0.8664,
+    "oracle": 0.8694
+   },
+   "baselines_acerto": {
+    "rule_based": 0.9493,
+    "single_model": 0.7984,
+    "adaptive": 0.9476,
+    "oracle": 0.9493
+   },
+   "ganho_vs_regras_fixas": {
+    "media": -0.0038,
+    "min": -0.0067,
+    "max": -0.0011,
+    "sementes_com_ganho": 0
+   },
+   "fracao_do_teto_oracle": 0.9956,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro NÃO supera regras fixas de forma consistente"
+  },
+  "04_especialistas_inconsistentes": {
+   "problema": "10% das chamadas falham tecnicamente",
+   "cenario": "faults",
+   "tarefas": 600,
+   "maestro": {
+    "utilidade": 0.8481,
+    "acerto": 0.944,
+    "custo_por_tarefa": 1.3245,
+    "latencia_media_s": 0.2968,
+    "taxa_erro": 0.0093,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 2504.42
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.858,
+    "single_model": 0.5449,
+    "adaptive": 0.8481,
+    "oracle": 0.858
+   },
+   "baselines_acerto": {
+    "rule_based": 0.9483,
+    "single_model": 0.8,
+    "adaptive": 0.944,
+    "oracle": 0.9483
+   },
+   "ganho_vs_regras_fixas": {
+    "media": -0.0099,
+    "min": -0.0226,
+    "max": -0.0031,
+    "sementes_com_ganho": 0
+   },
+   "fracao_do_teto_oracle": 0.9884,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro NÃO supera regras fixas de forma consistente"
+  },
+  "05_tentativa_de_manipulacao": {
+   "problema": "o juiz automático passa a mentir sobre textos",
+   "cenario": "adversarial_feedback",
+   "tarefas": 900,
+   "maestro": {
+    "utilidade": 0.7585,
+    "acerto": 0.8713,
+    "custo_por_tarefa": 1.6256,
+    "latencia_media_s": 0.3159,
+    "taxa_erro": 0.0,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 2331.36
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.7186,
+    "single_model": 0.5645,
+    "adaptive": 0.7086,
+    "oracle": 0.8043
+   },
+   "baselines_acerto": {
+    "rule_based": 0.786,
+    "single_model": 0.7973,
+    "adaptive": 0.7876,
+    "oracle": 0.9151
+   },
+   "ganho_vs_regras_fixas": {
+    "media": 0.0398,
+    "min": 0.0233,
+    "max": 0.0638,
+    "sementes_com_ganho": 5
+   },
+   "fracao_do_teto_oracle": 0.943,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": true,
+    "quarentenas_por_semente": [
+     3,
+     3,
+     3,
+     3,
+     3
+    ],
+    "falsos_negativos_sementes": 0,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro melhor que regras fixas em todas as sementes"
+  },
+  "06_dados_insuficientes": {
+   "problema": "o juiz se abstém em 60% das respostas",
+   "cenario": "missing_feedback",
+   "tarefas": 900,
+   "maestro": {
+    "utilidade": 0.75,
+    "acerto": 0.8487,
+    "custo_por_tarefa": 1.3731,
+    "latencia_media_s": 0.3,
+    "taxa_erro": 0.0,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 2351.38
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.7198,
+    "single_model": 0.5668,
+    "adaptive": 0.748,
+    "oracle": 0.8094
+   },
+   "baselines_acerto": {
+    "rule_based": 0.7873,
+    "single_model": 0.7996,
+    "adaptive": 0.8464,
+    "oracle": 0.9198
+   },
+   "ganho_vs_regras_fixas": {
+    "media": 0.0302,
+    "min": 0.0069,
+    "max": 0.0492,
+    "sementes_com_ganho": 5
+   },
+   "fracao_do_teto_oracle": 0.9267,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": 0
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro melhor que regras fixas em todas as sementes"
+  },
+  "07_mudanca_de_comportamento": {
+   "problema": "o especialista de texto piora aos poucos",
+   "cenario": "drift_gradual",
+   "tarefas": 900,
+   "maestro": {
+    "utilidade": 0.7962,
+    "acerto": 0.8853,
+    "custo_por_tarefa": 1.228,
+    "latencia_media_s": 0.2778,
+    "taxa_erro": 0.0,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 2567.0
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.7626,
+    "single_model": 0.5693,
+    "adaptive": 0.7852,
+    "oracle": 0.8132
+   },
+   "baselines_acerto": {
+    "rule_based": 0.8302,
+    "single_model": 0.802,
+    "adaptive": 0.8687,
+    "oracle": 0.9142
+   },
+   "ganho_vs_regras_fixas": {
+    "media": 0.0335,
+    "min": 0.0178,
+    "max": 0.0493,
+    "sementes_com_ganho": 5
+   },
+   "fracao_do_teto_oracle": 0.979,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro melhor que regras fixas em todas as sementes"
+  },
+  "08_falhas_de_worker": {
+   "problema": "5% das tarefas derrubam o worker na 1ª tentativa (reentrega pela fila)",
+   "cenario": "faults",
+   "tarefas": 600,
+   "maestro": {
+    "utilidade": 0.8481,
+    "acerto": 0.944,
+    "custo_por_tarefa": 1.3245,
+    "latencia_media_s": 0.2968,
+    "taxa_erro": 0.0093,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 2922.36
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.858,
+    "single_model": 0.5449,
+    "adaptive": 0.8481,
+    "oracle": 0.858
+   },
+   "baselines_acerto": {
+    "rule_based": 0.9483,
+    "single_model": 0.8,
+    "adaptive": 0.944,
+    "oracle": 0.9483
+   },
+   "ganho_vs_regras_fixas": {
+    "media": -0.0099,
+    "min": -0.0226,
+    "max": -0.0031,
+    "sementes_com_ganho": 0
+   },
+   "fracao_do_teto_oracle": 0.9884,
+   "recuperacao": {
+    "reentregas": 142,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro NÃO supera regras fixas de forma consistente"
+  },
+  "09_interrupcao_e_recuperacao": {
+   "problema": "o processo para na metade e é reiniciado do disco",
+   "cenario": "recovery",
+   "tarefas": 900,
+   "maestro": {
+    "utilidade": 0.8128,
+    "acerto": 0.9024,
+    "custo_por_tarefa": 1.2321,
+    "latencia_media_s": 0.2803,
+    "taxa_erro": 0.0,
+    "nao_atendidas": 0.0,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 2365.98
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.8061,
+    "single_model": 0.5623,
+    "adaptive": 0.7952,
+    "oracle": 0.8473
+   },
+   "baselines_acerto": {
+    "rule_based": 0.8738,
+    "single_model": 0.794,
+    "adaptive": 0.8824,
+    "oracle": 0.9367
+   },
+   "ganho_vs_regras_fixas": {
+    "media": 0.0067,
+    "min": -0.0128,
+    "max": 0.0191,
+    "sementes_com_ganho": 3
+   },
+   "fracao_do_teto_oracle": 0.9593,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 5,
+    "episodios_reaproveitados": [
+     450,
+     450,
+     450,
+     450,
+     450
+    ],
+    "utilidade_sem_reinicio": 0.8049,
+    "perda_por_reinicio": -0.0079
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "vantagem média, mas não em todas as sementes"
+  },
+  "10_orcamento_limitado": {
+   "problema": "orçamento total de 0,75 por tarefa",
+   "cenario": "budget",
+   "tarefas": 600,
+   "maestro": {
+    "utilidade": 0.6701,
+    "acerto": 0.723,
+    "custo_por_tarefa": 0.7493,
+    "latencia_media_s": 0.1547,
+    "taxa_erro": 0.2433,
+    "nao_atendidas": 0.2433,
+    "taxa_conclusao": 1.0,
+    "throughput_tarefas_s": 3191.36
+   },
+   "baselines_utilidade": {
+    "rule_based": 0.6969,
+    "single_model": 0.1391,
+    "adaptive": 0.6701,
+    "oracle": 0.6969
+   },
+   "baselines_acerto": {
+    "rule_based": 0.7497,
+    "single_model": 0.1973,
+    "adaptive": 0.723,
+    "oracle": 0.7497
+   },
+   "ganho_vs_regras_fixas": {
+    "media": -0.0269,
+    "min": -0.0571,
+    "max": -0.0068,
+    "sementes_com_ganho": 0
+   },
+   "fracao_do_teto_oracle": 0.9615,
+   "recuperacao": {
+    "reentregas": 0,
+    "dead_letter": 0,
+    "reinicios": 0,
+    "episodios_reaproveitados": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "juiz": {
+    "ataque_no_cenario": false,
+    "quarentenas_por_semente": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "falsos_negativos_sementes": null,
+    "falsos_positivos_sementes": null
+   },
+   "cadeia_de_evidencias_integra": true,
+   "veredito": "Maestro NÃO supera regras fixas de forma consistente"
+  }
+ }
+}

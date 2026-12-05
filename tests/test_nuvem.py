@@ -83,8 +83,14 @@ def test_codespace_start_script_is_idempotent_and_accepts_forwarded_host(tmp_pat
             assert resp.status == 200 and "Secure" in resp.headers["Set-Cookie"]
         assert oct(os.stat(tmp_path / "dados").st_mode)[-3:] == "700"
     finally:
-        subprocess.run(["pkill", "-f", f"--port {port}"], check=False)
-        time.sleep(0.3)
+        # "--" antes do padrão: sem ele o pkill lia "--port N" como opção, falhava e deixava o servidor órfão
+        subprocess.run(["pkill", "-f", "--", f"--port {port}"], check=False)
+        for _ in range(50):
+            if subprocess.run(["pgrep", "-f", "--", f"--port {port}"], capture_output=True).returncode != 0:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError(f"servidor da porta {port} continua rodando depois do teste")
 
 
 def test_ui_has_operations_panel_wired_to_api():

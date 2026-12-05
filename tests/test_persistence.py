@@ -1,6 +1,4 @@
 """Persistência sob interrupção abrupta e corrupção — processos e arquivos REAIS."""
-import os
-import signal
 import sqlite3
 import subprocess
 import sys
@@ -36,10 +34,7 @@ def test_abrupt_kill_during_writes_leaves_consistent_database(tmp_path, round_):
     p = subprocess.Popen([sys.executable, "-c", WRITER, db, SRC], stdout=subprocess.PIPE, text=True)
     assert p.stdout.readline().strip() == "pronto"
     time.sleep(0.3 + 0.2 * round_)
-    if os.name == "posix":
-        os.kill(p.pid, signal.SIGKILL)  # sem chance de limpeza
-    else:
-        p.kill()
+    p.kill()  # SIGKILL no POSIX (sem chance de limpeza), TerminateProcess no Windows
     p.wait(10)
     with ExperienceStore(db) as m:
         integ = m.check_integrity()

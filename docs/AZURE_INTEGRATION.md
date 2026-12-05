@@ -91,8 +91,8 @@ recursos e listar implantações não gera custo de inferência.
 ## Limitações conhecidas
 
 * Não validado com conta Azure real (falta credencial).
-* Modelos de raciocínio (série o) exigem `max_completion_tokens`; o MAESTRO envia `max_tokens` → essas implantações
-  podem responder erro 400.
+* Modelos de raciocínio (série o) exigem `max_completion_tokens`; para o Azure o MAESTRO ainda envia `max_tokens`
+  (só a OpenAI direta recebe `max_completion_tokens`) → essas implantações podem responder erro 400.
 * Endpoints serverless por modelo (`*.models.ai.azure.com`, `*.inference.ai.azure.com`) e nuvens soberanas
   (Azure Government/China) ainda não estão na lista de domínios aceitos.
 * Na interface, a execução usa a chave do recurso; execução só com Entra ID (sem chave) está disponível no Actions (OIDC).

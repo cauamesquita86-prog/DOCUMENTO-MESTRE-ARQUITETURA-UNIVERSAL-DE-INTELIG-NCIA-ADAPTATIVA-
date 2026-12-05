@@ -64,7 +64,7 @@ for (const id of ["login", "register"]) {
 }
 $("#logout").addEventListener("click", async () => { await api("/api/auth/logout", {}); show(null); });
 
-async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure(), loadMave(), loadMaveDash()]); kpis(); }
+async function refreshAll() { await Promise.all([loadCreds(), loadModels(), loadTeams(), loadUsage(), loadRuns(), loadProjects(), loadWorkflows(), loadAccount(), loadOps(), loadAzure(), loadMave(), loadMaveDash(), loadAutonomy(), loadTrials()]); kpis(); }
 
 async function loadOps() {
   const d = await api("/api/ops"); if (!d.ok) return;
@@ -558,3 +558,84 @@ $("#delform").addEventListener("submit", async (ev) => { ev.preventDefault();
   if (!confirm("Excluir a conta e TODOS os dados? Não há como desfazer.")) return;
   const d = await api("/api/account/delete", form(ev.target)); msg(ev.target.querySelector(".msg"), d, "Conta excluída."); if (d.ok) show(null); });
 boot();
+
+// -- Centro de Autonomia (MACS) ------------------------------------------------------------------------------------
+// Cada botão chama uma rota real de /api/autonomy; nada aqui decide permissões: o servidor decide e audita.
+const AC_STATUS = { pendente: "pendente", aprovada: "aprovada", negada: "negada", usada: "usada", revogada: "revogada", expirada: "expirada" };
+async function loadAutonomy() {
+  const d = await api("/api/autonomy"); if (!d.ok) return;
+  const a = d.autonomy, p = a.profile;
+  $("#acstate").className = "msg " + (a.halted ? "err" : "okmsg");
+  $("#acstate").textContent = a.halted ? `Interrupção de emergência ATIVA: ${a.halted.reason}` : `Nível ${p.level} — ${a.levels[p.level]}`;
+  $("#acresume").hidden = !a.halted;
+  $("#aclevelsel").replaceChildren(...Object.entries(a.levels).map(([k, v]) => el("option", { value: k, textContent: `${k} — ${v}`, selected: Number(k) === p.level })));
+  const cats = Object.entries(a.categories).map(([c, v]) => ({ c, ...v, forbidden: p.forbid.includes(c), rule: p.approval[c] || "" }));
+  $("#acprofile").replaceChildren(table(cats, [["c", "categoria"], ["min_level", "nível mínimo"],
+    [(r) => r.forbidden ? "PROIBIDA" : r.mandatory ? "aprovação obrigatória" : r.rule === "always" ? "sempre pedir aprovação" : r.rule === "auto" ? "sem aprovação" : r.approval ? "aprovação (padrão)" : "conforme o nível", "regra"]]));
+  $("#actools").replaceChildren(table(Object.entries(a.tools).map(([n, t]) => ({ n, ...t, scopes: p.tools[n] })), [["n", "ferramenta"], ["category", "categoria"], ["description", "o que faz"],
+    [(t) => t.real ? t.integration : `${t.integration} (sem conector)`, "integração"],
+    [(t) => t.always_allowed ? "interna" : t.scopes ? t.scopes.join(", ") : "não autorizada", "escopo"],
+    [(t) => t.always_allowed ? "" : t.scopes ? btn("Revogar", async () => { const q = structuredClone(p); delete q.tools[t.n]; await api("/api/autonomy/profile", { profile: q }); loadAutonomy(); })
+      : (t.real ? btn("Autorizar", async () => { const q = structuredClone(p); q.tools[t.n] = ["*"]; const r = await api("/api/autonomy/profile", { profile: q }); if (!r.ok) alert(r.error); loadAutonomy(); }) : ""), "ações"]]));
+  $("#acapprovals").replaceChildren(table(a.approvals, [["tool", "ferramenta"], ["resource", "recurso"], [(x) => JSON.stringify(x.args).slice(0, 200), "argumentos"],
+    [(x) => new Date(x.expires * 1000).toLocaleString(), "vale até"],
+    [(x) => el("span", {}, btn("Aprovar", () => acDecide(x.id, "approve")), " ", btn("Negar", () => acDecide(x.id, "deny"))), "ações"]]));
+  $("#actasks").replaceChildren(table(a.tasks, [["id", "#"], ["objective", "objetivo"], ["status", "estado"],
+    [(t) => el("span", {}, btn("Ver", () => acTask(t.id)), " ", btn("Executar", async () => { const r = await api(`/api/autonomy/tasks/${t.id}/run`, {}); if (!r.ok) alert(r.error); setTimeout(() => acTask(t.id), 800); }),
+      " ", btn("Cancelar", async () => { await api(`/api/autonomy/tasks/${t.id}/cancel`, {}); loadAutonomy(); })), "ações"]]));
+  $("#actaskproj").replaceChildren(el("option", { value: "", textContent: "nenhum" }), ...PROJS.map((x) => el("option", { value: String(x.id), textContent: x.name })));
+  $("#acintegrity").textContent = a.audit.ok ? `Registro íntegro (${a.audit.entries} eventos encadeados).` : `REGISTRO ADULTERADO a partir do evento ${a.audit.broken_at}.`;
+  const h = await api("/api/autonomy/history");
+  $("#achistory").replaceChildren(table(h.ok ? h.history.slice(0, 50) : [], [[(x) => new Date(x.created * 1000).toLocaleString(), "quando"], ["action", "evento"],
+    [(x) => JSON.stringify(x.detail).slice(0, 240), "detalhe"]]));
+}
+async function acDecide(id, how) { const r = await api(`/api/autonomy/approvals/${id}/${how}`, {}); if (!r.ok) alert(r.error); loadAutonomy(); }
+async function acTask(id) {
+  const d = await api(`/api/autonomy/tasks/${id}`); if (!d.ok) return;
+  $("#actaskdetail").replaceChildren(el("h4", { textContent: `Tarefa #${id}: ${d.task.status}` }),
+    table(d.task.steps, [["id", "etapa"], ["tool", "ferramenta"], ["status", "estado"], ["attempts", "tentativas"], [(s) => s.error || "", "motivo"]]),
+    el("pre", { textContent: JSON.stringify(d.task.report || d.task.steps.map((s) => s.result), null, 2).slice(0, 20000) }));
+  loadAutonomy();
+}
+$("#acrefresh").addEventListener("click", loadAutonomy);
+$("#achalt").addEventListener("click", async () => { if (!confirm("Parar todas as operações autônomas agora?")) return; const r = await api("/api/autonomy/halt", { reason: "botão de emergência" }); if (!r.ok) alert(r.error); loadAutonomy(); });
+$("#accmd").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  const d = await api("/api/autonomy/command", { text: f.text }); msg(ev.target.querySelector(".msg"), d, "Comando interpretado.");
+  if (!d.ok) return;
+  const i = d.interpretation, box = $("#acinterp");
+  box.replaceChildren(
+    el("p", {}, `Aplicado agora (restrições): ${i.restrict.length ? i.restrict.map((c) => JSON.stringify(c)).join("; ") : "nenhuma"}`),
+    el("p", {}, `Dúvidas: ${i.ambiguities.length ? i.ambiguities.join(" | ") : "nenhuma"}`),
+    d.proposal ? el("div", {}, el("p", {}, `Ampliação proposta (precisa da sua confirmação): ${d.proposal.changes.map((c) => c.note || JSON.stringify(c)).join("; ")}`),
+      btn("Confirmar ampliação", async () => { const r = await api(`/api/autonomy/proposals/${d.proposal.id}/confirm`, {}); msg(box.querySelector(".msg") || box.appendChild(el("p", { class: "msg" })), r, "Ampliação aplicada."); loadAutonomy(); })) : null);
+  loadAutonomy(); });
+$("#aclevel").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  const cur = await api("/api/autonomy"); const q = structuredClone(cur.autonomy.profile); q.level = Number(f.level);
+  const d = await api("/api/autonomy/profile", { profile: q }); msg(ev.target.querySelector(".msg"), d, "Nível salvo."); loadAutonomy(); });
+$("#actask").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  const d = await api("/api/autonomy/tasks", { objective: f.objective, project_id: f.project_id || null }); msg(ev.target.querySelector(".msg"), d, "Plano criado: revise e execute.");
+  if (d.ok) acTask(d.task.id); loadAutonomy(); });
+$("#acresume").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target);
+  const d = await api("/api/autonomy/resume", { password: f.password }); msg(ev.target.querySelector(".msg"), d, "Operação retomada."); ev.target.password.value = ""; loadAutonomy(); });
+
+
+// -- Demonstrações gratuitas -----------------------------------------------------------------------------------------
+const TR_EXAMPLE = { title: "Título da demonstração", summary: "O que a organização vai experimentar.",
+  items: [{ kind: "problema", status: "declaração", text: "Problema relatado", source: "quem relatou e quando" },
+    { kind: "funcionalidade", status: "simulado", text: "O que a demonstração mostra" },
+    { kind: "benefício", status: "estimado", text: "Benefício esperado (a medir)" }],
+  offer: { text: "O que a versão completa inclui", expansions: ["integração", "relatórios"], contact: "" } };
+async function loadTrials() {
+  const f = $("#trform"); if (!f.package.value) f.package.value = JSON.stringify(TR_EXAMPLE, null, 2);
+  const d = await api("/api/trials"); if (!d.ok) return;
+  $("#trlist").replaceChildren(table(d.trials, [["id", "#"], ["organization", "organização"], ["title", "título"], ["status", "estado"],
+    ["minutes", "minutos"], [(t) => `${t.ops_used}/${t.max_ops}`, "operações"],
+    [(t) => t.ends ? new Date(t.ends * 1000).toLocaleString() : "", "termina"],
+    [(t) => ["convite", "ativa"].includes(t.status) ? btn("Revogar", async () => { await api(`/api/trials/${t.id}/revoke`, {}); loadTrials(); }) : "", "ações"]]));
+}
+$("#trform").addEventListener("submit", async (ev) => { ev.preventDefault(); const f = form(ev.target); let pkg;
+  try { pkg = JSON.parse(f.package); } catch { msg(ev.target.querySelector(".msg"), { ok: false, error: "JSON inválido" }); return; }
+  const d = await api("/api/trials", { organization: f.organization, minutes: Number(f.minutes), max_ops: Number(f.max_ops), package: pkg });
+  msg(ev.target.querySelector(".msg"), d, "Demonstração criada.");
+  $("#trinvite").textContent = d.ok ? `Link de convite (uso único, mostrado só agora): ${location.origin}/demo#${d.invite}` : "";
+  loadTrials(); });

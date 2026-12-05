@@ -39,6 +39,7 @@ from .benchmark import default_roster
 from .coordinator import Coordinator
 from .demo import USER_CATEGORIES, parse_user_payload
 from .memory import ExperienceStore
+from .observability import REGISTRY, process_gauges
 from .redact import redact
 from .routing import AdaptiveRouter
 from .specialists import InvalidInput, ToolSpecialist
@@ -55,6 +56,7 @@ MAX_SESSIONS_PER_CLIENT = 20  # por IP; folga para redes com NAT (escritórios, 
 MAX_CONNECTIONS = 64
 CONNECTION_TIMEOUT = 10.0  # s sem receber dados: conexão ociosa é fechada (contra slowloris)
 CORE_HISTORY = 500
+SESSION_MAX_EPISODES = 2000
 RATE = {"api": (60, 60.0), "scenario": (8, 60.0)}  # (requisições, janela em s) por cliente
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -75,6 +77,8 @@ NATURE = {
 
 
 class RateLimiter:
+    MAX_KEYS = 10000
+
     def __init__(self) -> None:
         self._hits: dict[tuple[str, str], deque[float]] = {}
         self._lock = threading.Lock()
@@ -83,8 +87,13 @@ class RateLimiter:
         limit, window = RATE[bucket]
         now = time.monotonic() if now is None else now
         with self._lock:
-            if len(self._hits) > 10000:  # contenção de memória sob abuso
-                self._hits.clear()
+            if (client, bucket) not in self._hits and len(self._hits) >= self.MAX_KEYS:
+                # contenção de memória SEM zerar contadores ativos (antes: clear() permitia "lavar" os limites
+                # gerando muitas identidades); sai só o que venceu, e identidades novas esperam se ainda cheio
+                for k in [k for k, d in self._hits.items() if not d or now - d[-1] > RATE[k[1]][1]]:
+                    del self._hits[k]
+                if len(self._hits) >= self.MAX_KEYS:
+                    return False
             q = self._hits.setdefault((client, bucket), deque())
             while q and now - q[0] > window:
                 q.popleft()
@@ -98,11 +107,13 @@ class Session:
     def __init__(self, owner: str = "") -> None:
         self.owner = owner
         self.created = self.seen = time.monotonic()
-        self.memory = ExperienceStore(":memory:", namespace="visitante")
+        # limitada: uma sessão longa não cresce a RAM sem fim (episódios antigos viram agregados)
+        self.memory = ExperienceStore(":memory:", namespace="visitante", max_episodes=SESSION_MAX_EPISODES,
+                                      max_events=SESSION_MAX_EPISODES)
         self.router = AdaptiveRouter(seed=secrets.randbelow(10**6))
         self.specialists = default_roster(secrets.randbelow(10**6)) + [ToolSpecialist("ferramenta_exata")]
         self.core = Coordinator(self.specialists, self.router, memory=self.memory, max_attempts=2,
-                                max_history=CORE_HISTORY)
+                                max_history=CORE_HISTORY, metrics=REGISTRY)
         self.history: deque[dict[str, Any]] = deque(maxlen=MAX_HISTORY)
         self.lock = threading.Lock()
 
@@ -322,13 +333,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name, ctype = STATIC[path]
             self._send(200, resources.files("maestro.web").joinpath(name).read_bytes(), ctype)
             return
+        if path == "/metrics":
+            # exportação Prometheus (agregada, sem dados de sessão nem conteúdo). Antes ficava DEPOIS do filtro
+            # "/api/" e nunca era alcançada (sempre 404) — agora tem teste HTTP real.
+            if self._limited("api"):
+                return
+            process_gauges(REGISTRY)
+            REGISTRY.set("maestro_sessions", len(self.server.sessions))  # type: ignore[attr-defined]
+            REGISTRY.set("maestro_rejected_connections", self.server.rejected_connections)  # type: ignore[attr-defined]
+            self._send(200, REGISTRY.prometheus().encode(), "text/plain; version=0.0.4; charset=utf-8", None)
+            return
         if not path.startswith("/api/"):
             self._json(404, {"ok": False, "error": "não encontrado"})
             return
         if self._limited("api"):
             return
-        if path == "/api/health":
+        if path in ("/api/health", "/api/live"):  # liveness: o processo responde
             self._json(200, {"ok": True, "version": __version__})
+        elif path == "/api/ready":  # readiness: há capacidade para aceitar trabalho agora
+            ready, why = self.server.readiness()  # type: ignore[attr-defined]
+            self._json(200 if ready else 503, {"ok": ready, "reason": why})
         elif path == "/api/info":
             self._json(200, info())
         elif path == "/api/metrics":
@@ -429,6 +453,14 @@ class MaestroServer(http.server.ThreadingHTTPServer):
         self.secure_cookie = secure_cookie
         self.conn_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.rejected_connections = 0
+
+    def readiness(self) -> tuple[bool, str]:
+        """Pronto = há vaga de conexão e de cenário. Não revela contagens nem dados de sessão."""
+        if self.conn_slots._value <= 0:  # type: ignore[attr-defined]
+            return False, "conexões no limite"
+        if self.scenario_slots._value <= 0:  # type: ignore[attr-defined]
+            return False, "cenários no limite"
+        return True, "ok"
 
     def process_request(self, request, client_address):
         if not self.conn_slots.acquire(blocking=False):

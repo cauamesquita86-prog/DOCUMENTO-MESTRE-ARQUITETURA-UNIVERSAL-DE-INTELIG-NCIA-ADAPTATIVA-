@@ -11,7 +11,7 @@ Interface: **Validação** (celular ou computador). Linha de comando: `python sc
 | Capacidade | Como funciona | Limite honesto |
 |---|---|---|
 | **Modelo arquitetural** (`mave_arch.py`) | grafo de imports Python a partir do AST; cada dependência guarda `arquivo:linha`; distingue import tardio (dentro de função) de import na carga; ciclos (Tarjan), dependentes diretos/transitivos, testes que exercitam cada módulo, dependências externas, pontos de entrada, risco de alteração | só Python e só importações estáticas; chamadas e importações dinâmicas não são vistas |
-| **Diagnóstico causal** (`mave_diag.py`) | extrai falhas da saída **completa**; agrupa falhas com a mesma assinatura como causa comum provável; liga ao componente pelo modelo; cada problema tem evidência, alternativas, confiança, riscos de correção e como comprovar | tudo nasce **HIPÓTESE**; sem mensagem explicativa → **INCONCLUSIVO**; heurístico, sem IA |
+| **Diagnóstico de causa provável** (`mave_diag.py`; agrupamento por assinatura, não é inferência causal) | extrai falhas da saída **completa**; agrupa falhas com a mesma assinatura como causa comum provável; liga ao componente pelo modelo; cada problema tem evidência, alternativas, confiança, riscos de correção e como comprovar | tudo nasce **HIPÓTESE**; sem mensagem explicativa → **INCONCLUSIVO**; heurístico, sem IA |
 | **Plano explicado** | requisito, nível de prova, critério de aceitação, dependências, autorizações e risco por passo; **incerteza declarada** quando o objetivo não é reconhecido | interpretação ainda por vocabulário (português e inglês) |
 | **Correção proporcional e reversível** | alvo = só arquivos apontados, **menos** testes, **menos** arquivos já alterados por terceiros, **menos** arquivos que nenhum teste exercita; acima de `max_fix_files` vira **proposta AGUARDANDO AUTORIZAÇÃO** com análise de impacto; depois da correção: reverificação + regressão; regressão falhou → **reverte só os arquivos da correção** | correções só por ferramenta determinística; falhas de lógica são diagnosticadas, não corrigidas |
 | **Verificação independente da correção** | `verify_fix` compara antes × depois × regressão: APROVADA · PARCIALMENTE VALIDADA · REPROVADA → REVERTIDA · INCONCLUSIVA · AGUARDANDO AUTORIZAÇÃO · NÃO EXECUTADA | — |
@@ -59,7 +59,7 @@ módulos, só leitura) **6,44 s → 3,50 s**. As arestas, os imports tardios, as
 **idênticos** antes e depois nos dois projetos. Única diferença: a evidência de 2 arestas agora é a **primeira linha**
 do arquivo que cria a dependência (antes dependia da ordem de travessia).
 
-Correção automática de **lógica** continua **não implementada de propósito**: o diagnóstico causal já gera hipóteses,
+Correção automática de **lógica** continua **não implementada de propósito**: o diagnóstico de causa provável já gera hipóteses,
 reprodução e prova necessária, mas gerar o patch exigiria um modelo de IA (provedor real, hoje bloqueado). Quando
 existir, entra no mesmo fluxo já validado: alvo proporcional → diff → regressão → `verify_fix` → reversão seletiva.
 

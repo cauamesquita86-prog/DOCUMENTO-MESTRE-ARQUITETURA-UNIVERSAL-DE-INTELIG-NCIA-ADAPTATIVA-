@@ -143,3 +143,61 @@ def test_parsers():
     for f, bad in ((_parse_int, "none"), (_parse_bool, "maybe"), (_parse_list, "[1, 'a']")):
         with pytest.raises(InvalidInput):
             f(bad)
+
+
+# --- N-01: contrato do corpo para a API oficial da OpenAI (fonte única em maestro.openai_contract) ---
+
+def test_official_openai_dialect_sends_max_completion_tokens_on_the_wire(server):
+    llm = LLMSpecialist("gpt", ("math",), OpenAICompatibleBackend("gpt-6.1-terra", server, "FAKE_KEY", dialect="openai"))
+    out = llm.solve(Task("t", "math.arith", "2+3"))
+    assert out.value == 5
+    body = FakeLLM.seen[-1][2]
+    assert "max_tokens" not in body and isinstance(body["max_completion_tokens"], int)
+    assert body["reasoning_effort"] == "none" and "temperature" not in body
+
+
+def test_official_openai_conventional_model_keeps_temperature_but_not_max_tokens(server):
+    b = OpenAICompatibleBackend("gpt-4o-mini", server, "FAKE_KEY", dialect="openai")
+    b.complete("s", "Compute the integer value of: 1+1", 16, 5.0)
+    body = FakeLLM.seen[-1][2]
+    assert body["max_completion_tokens"] == 16 and body["temperature"] == 0
+    assert "max_tokens" not in body and "reasoning_effort" not in body
+
+
+def test_compatible_servers_keep_max_tokens(server):
+    b = OpenAICompatibleBackend("local", server, "FAKE_KEY")
+    assert b.dialect == "compatible"
+    b.complete("s", "Compute the integer value of: 1+1", 16, 5.0)
+    body = FakeLLM.seen[-1][2]
+    assert body["max_tokens"] == 16 and "max_completion_tokens" not in body
+
+
+@pytest.mark.parametrize("url,expected", [("https://api.openai.com/v1", "openai"),
+                                          ("https://API.OPENAI.COM/v1/", "openai"),
+                                          ("https://api.openai.com.evil.example/v1", "compatible"),
+                                          ("http://127.0.0.1:8000/v1", "compatible")])
+def test_dialect_auto_detects_only_the_official_host(url, expected):
+    assert OpenAICompatibleBackend("m", url).dialect == expected
+
+
+@pytest.mark.parametrize("bad", [0, -1, True, 1.5, "8"])
+def test_invalid_token_limit_is_refused_before_any_request(bad, server):
+    with pytest.raises(ValueError):
+        OpenAICompatibleBackend("m", server, "FAKE_KEY", dialect="openai").complete("s", "p", bad, 5.0)
+    assert FakeLLM.seen == []
+
+
+def test_unknown_dialect_is_refused():
+    with pytest.raises(ValueError):
+        OpenAICompatibleBackend("m", dialect="anthropic")
+
+
+def test_all_three_clients_share_one_contract():
+    from maestro import openai_contract
+    from maestro.bridge import core
+    from maestro.platform.providers import PROVIDERS, Provider
+    assert core.REASONING_NONE is openai_contract.REASONING_NONE
+    p = Provider(PROVIDERS["openai"], "sk-x")
+    assert p._limit(32, "none") == openai_contract.limit_field(True, 32, "none")
+    for pid in ("deepseek", "xai"):
+        assert Provider(PROVIDERS[pid], "k")._limit(32, None) == {"max_tokens": 32}

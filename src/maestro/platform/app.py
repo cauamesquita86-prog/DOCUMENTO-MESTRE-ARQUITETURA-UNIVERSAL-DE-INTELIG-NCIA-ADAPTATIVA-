@@ -33,11 +33,15 @@ EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 STATIC = {"/": ("platform.html", "text/html; charset=utf-8"),
           "/static/platform.js": ("platform.js", "text/javascript; charset=utf-8"),
           "/static/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
+          "/demo": ("demo.html", "text/html; charset=utf-8"),
+          "/static/demo.js": ("demo.js", "text/javascript; charset=utf-8"),
           "/static/app.css": ("app.css", "text/css; charset=utf-8")}
 COOKIE = "maestro_auth"
 
 
 class Limiter:
+    MAX_KEYS = 20000
+
     def __init__(self):
         from collections import deque
         self._d, self._q, self._lock = {}, deque, threading.Lock()
@@ -47,8 +51,14 @@ class Limiter:
         limit, win = RATE[bucket]
         now = time.monotonic()
         with self._lock:
-            if len(self._d) > 20000:
-                self._d.clear()
+            if (who, bucket) not in self._d and len(self._d) >= self.MAX_KEYS:
+                # antes: clear() de TUDO — quem gerasse 20 mil identidades (IPs) zerava os contadores e voltava a tentar
+                # senhas. Agora só saem as janelas já vencidas; se ainda estiver cheio, identidades NOVAS esperam
+                # (falha fechada: protege contra força bruta às custas de disponibilidade sob ataque)
+                for k in [k for k, d in self._d.items() if not d or now - d[-1] > RATE[k[1]][1]]:
+                    del self._d[k]
+                if len(self._d) >= self.MAX_KEYS:
+                    return False
             q = self._d.setdefault((who, bucket), self._q())
             while q and now - q[0] > win:
                 q.popleft()
@@ -83,6 +93,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         for k, v in SECURITY_HEADERS.items():
             self.send_header(k, v)
+        if self.server.secure_cookie:  # só atrás de HTTPS (o operador declarou com --secure-cookie): fixa o HTTPS
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Request-Id", getattr(self, "rid", "-"))
@@ -112,6 +124,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _user(self) -> int | None:
         return self.server.platform.store.session_user(self._token())
+
+    def _trial_blocked(self, p, uid: int, method: str, path: str) -> bool:
+        """Conta de demonstração: só rotas permitidas, dentro do tempo e do teto de operações."""
+        g = p.trials.gate(uid, method, path)
+        if g is None:
+            return False
+        self._json(*g)
+        return True
 
     def _limited(self, bucket: str) -> bool:
         if not self.server.limiter.allow(_client_hash(self.client_address[0]), bucket):
@@ -176,6 +196,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         p: Maestro = self.server.platform
         if path == "/api/health":
+            try:  # vivo E com banco utilizável (o healthcheck do container não pode passar com o banco inacessível)
+                p.store.q("SELECT 1")
+            except Exception as exc:
+                log.error("health: banco indisponível (%s)", type(exc).__name__)
+                return self._json(503, {"ok": False, "error": "banco de dados indisponível", "version": __version__})
             return self._json(200, {"ok": True, "version": __version__})
         if path == "/api/meta":
             return self._json(200, {"ok": True, "version": __version__, "simulator": self.server.simulator is not None,
@@ -186,7 +211,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         uid = self._user()
         if uid is None:
             return self._json(401, {"ok": False, "error": "faça login"})
+        if self._trial_blocked(p, uid, "GET", path):
+            return
         try:
+            if path == "/api/trial/demo":
+                return self._json(200, {"ok": True, "demo": p.trials.demo(uid)})
+            if path == "/api/trials":
+                return self._json(200, {"ok": True, "trials": p.trials.list(uid)})
             if path == "/api/me":
                 return self._json(200, {"ok": True, "user": p.store.user(uid)})
             if path == "/api/credentials":
@@ -218,8 +249,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "ops": p.ops_status(uid)})
             if path == "/api/route":
                 q = dict(x.split("=", 1) for x in (self.path.split("?", 1)[1] if "?" in self.path else "").split("&") if "=" in x)
-                return self._json(200, {"ok": True, "routing": p.route(uid, {"strategy": q.get("strategy", "balanced"),
-                                                                              "tag": q.get("tag") or None})})
+                return self._json(200, {"ok": True, "routing": p._route_any(uid, {"strategy": q.get("strategy", "balanced"),
+                                                                                   "tag": q.get("tag") or None,
+                                                                                   "category": q.get("category") or None})})
+            if path == "/api/discovery":
+                return self._json(200, {"ok": True, "findings": p.discovery_findings(uid)})
             if path == "/api/projects":
                 return self._json(200, {"ok": True, "projects": p.projects(uid)})
             m = re.fullmatch(r"/api/projects/(\d{1,12})/memories", path)
@@ -239,11 +273,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/api/jobs/([0-9a-f]{16})", path)
             if m:
                 return self._json(200, {"ok": True, "job": p.job(uid, m.group(1)).view()})
+            if path == "/api/autonomy":
+                return self._json(200, {"ok": True, "autonomy": p.macs.overview(uid)})
+            if path == "/api/autonomy/history":
+                return self._json(200, {"ok": True, "history": p.macs.history(uid, 200),
+                                        "integrity": p.macs.verify_audit(uid)})
+            if path == "/api/autonomy/approvals":
+                return self._json(200, {"ok": True, "approvals": p.macs.approvals(uid)})
+            m = re.fullmatch(r"/api/autonomy/tasks/(\d{1,12})", path)
+            if m:
+                return self._json(200, {"ok": True, "task": p.macs.task(uid, m.group(1))})
             if path == "/api/account/export":
                 return self._json(200, {"ok": True, "export": p.export_data(uid)})
         except PlatformError as exc:
             return self._json(404, {"ok": False, "error": str(exc)})
         self._json(404, {"ok": False, "error": "não encontrado"})
+
+    def _autonomy(self, p, uid, path, body):
+        return _autonomy_routes(self, p, uid, path, body)
 
     def do_POST(self):
         if not self._host_ok():
@@ -251,7 +298,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if not path.startswith("/api/"):
             return self._json(404, {"ok": False, "error": "não encontrado"})
-        bucket = "auth" if path.startswith("/api/auth/") else ("run" if path == "/api/run" else "api")
+        bucket = "auth" if path.startswith("/api/auth/") or path == "/api/trial/redeem" else ("run" if path == "/api/run" else "api")
         body = self._body()
         if body is None or self._limited(bucket):
             return
@@ -281,9 +328,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if tok:
                     p.store.end_session(tok)
                 return self._json(200, {"ok": True}, [self._cookie("", 0)])
+            if path == "/api/trial/redeem":  # convite de demonstração → conta descartável (sem login)
+                uid, secs = p.trials.redeem(body.get("token"))
+                return self._json(200, {"ok": True, "demo": p.trials.demo(uid)},
+                                  [self._cookie(p.store.new_session(uid), int(secs) + 3600)])
             uid = self._user()
             if uid is None:
                 return self._json(401, {"ok": False, "error": "faça login"})
+            if self._trial_blocked(p, uid, "POST", path):
+                return
+            if path == "/api/trials":
+                return self._json(200, {"ok": True, **p.trials.create(uid, body.get("organization"), body.get("minutes"),
+                                                                      body.get("max_ops"), body.get("package"))})
+            m = re.fullmatch(r"/api/trials/(\d{1,12})/revoke", path)
+            if m:
+                return self._json(200, {"ok": True, "trial": p.trials.revoke(uid, m.group(1))})
             if path == "/api/credentials":
                 base, label, sim = None, body.get("label"), bool(body.get("use_simulator"))
                 if sim:
@@ -297,6 +356,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                               body.get("api_key"), base, trusted_base=sim,
                                                                               deployments=body.get("deployments"),
                                                                               verify=bool(body.get("verify")))})
+            if path == "/api/discovery":
+                return self._json(200, {"ok": True, "report": p.discovery_ingest(uid, body.get("records"),
+                                                                                body.get("label", "plataforma"))})
             if path == "/api/mave/projects":
                 return self._json(200, {"ok": True, "project": p.mave_save_project(uid, body)})
             if path == "/api/mave/secrets":
@@ -424,6 +486,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/account/logout-all":
                 p.store.end_all_sessions(uid)
                 return self._json(200, {"ok": True}, [self._cookie("", 0)])
+            if path.startswith("/api/autonomy/"):
+                return self._autonomy(p, uid, path, body)
             if path == "/api/account/delete":
                 p.delete_account(uid, body.get("password"))
                 return self._json(200, {"ok": True}, [self._cookie("", 0)])
@@ -435,6 +499,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:
             log.exception("erro interno req=%s", self.rid)
             return self._json(500, {"ok": False, "error": "erro interno"})
+
+
+def _autonomy_routes(h, p: Maestro, uid: int, path: str, body: dict):
+    """Centro de Autonomia (MACS). Toda rota aqui é ação do PROPRIETÁRIO autenticado (cookie de sessão)."""
+    mx = p.macs
+    if path == "/api/autonomy/profile":
+        return h._json(200, {"ok": True, "profile": mx.set_profile(uid, body.get("profile"))})
+    if path == "/api/autonomy/command":
+        return h._json(200, {"ok": True, **mx.command(uid, body.get("text"))})
+    if path == "/api/autonomy/preferences":
+        return h._json(200, {"ok": True, "profile": mx.set_preference(uid, str(body.get("key", ""))[:40],
+                                                                       str(body.get("value", ""))[:300], body.get("ttl_s"))})
+    if path == "/api/autonomy/halt":
+        return h._json(200, {"ok": True, **mx.halt(uid, str(body.get("reason") or "botão de emergência")[:300])})
+    if path == "/api/autonomy/resume":
+        return h._json(200, {"ok": True, **mx.resume(uid, body.get("password"))})
+    if path == "/api/autonomy/tasks":
+        return h._json(200, {"ok": True, "task": mx.create_task(uid, body.get("objective"), body.get("project_id"),
+                                                                 body.get("mave_project_id"))})
+    m = re.fullmatch(r"/api/autonomy/proposals/([0-9a-f]{20})/confirm", path)
+    if m:
+        return h._json(200, {"ok": True, "profile": mx.confirm_proposal(uid, m.group(1))})
+    m = re.fullmatch(r"/api/autonomy/approvals/([0-9a-f]{24})/(approve|deny|revoke)", path)
+    if m:
+        a = (mx.revoke_approval(uid, m.group(1)) if m.group(2) == "revoke"
+             else mx.decide_approval(uid, m.group(1), m.group(2) == "approve"))
+        return h._json(200, {"ok": True, "approval": a})
+    m = re.fullmatch(r"/api/autonomy/tasks/(\d{1,12})/(run|cancel)", path)
+    if m:
+        if m.group(2) == "cancel":
+            return h._json(200, {"ok": True, "task": mx.cancel_task(uid, m.group(1))})
+        mx.task(uid, m.group(1))  # 404 antes de enfileirar
+        return h._json(200, {"ok": True, "job": p.submit(uid, "autonomia", lambda job: mx.run_task(uid, m.group(1)))})
+    return h._json(404, {"ok": False, "error": "não encontrado"})
 
 
 class PlatformServer(http.server.ThreadingHTTPServer):

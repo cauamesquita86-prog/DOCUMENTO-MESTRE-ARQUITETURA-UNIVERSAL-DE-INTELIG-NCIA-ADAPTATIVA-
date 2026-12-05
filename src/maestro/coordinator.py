@@ -106,7 +106,10 @@ class Coordinator:
         clock: Callable[[], float] = time.monotonic,
         knowledge: Any = None,
         verifier_cost: float = 0.0,
-        max_history: int | None = None,
+        max_history: int | None = 100_000,  # decisões e eventos em memória (None = sem limite, só p/ análises curtas)
+        verifier_trust: Any = None,
+        audit_cost: float = 0.0,
+        metrics: Any = None,
     ):
         if max_attempts < 1:
             raise ValueError("max_attempts deve ser >= 1")
@@ -138,8 +141,13 @@ class Coordinator:
         self.default_timeout = default_timeout
         self.knowledge = knowledge
         self.verifier_cost = verifier_cost
+        # defesa contra verificador comprometido (maestro.feedback.VerifierTrust); None = confia sempre (padrão)
+        self.verifier_trust = verifier_trust
+        self.audit_cost = audit_cost
         # None = guarda tudo (padrão, compatível); um inteiro limita decisions/events em processos longos
         self.max_history = max_history
+        # maestro.observability.Metrics (None = sem custo de instrumentação)
+        self.metrics = metrics
         self.decisions: list[Decision] = []
         self.events: list[dict[str, Any]] = []
         self._observed_cost: dict[str, float] = {}
@@ -252,6 +260,21 @@ class Coordinator:
             }
 
     def run(self, task: Task) -> Outcome:
+        t_run = time.perf_counter()
+        out = self._run(task)
+        m = self.metrics
+        if m is not None:
+            dom = task.category.split(".", 1)[0]
+            res = "success" if out.success else (out.error_kind or "failure")
+            m.inc("maestro_tasks_total", domain=dom, outcome=res)
+            m.observe("maestro_task_seconds", time.perf_counter() - t_run, domain=dom)
+            m.observe("maestro_routing_overhead_seconds", out.routing_overhead_s)
+            m.inc("maestro_cost_total", out.cost, domain=dom)
+            if out.attempts > 1:
+                m.inc("maestro_retries_total", out.attempts - 1, domain=dom)
+        return out
+
+    def _run(self, task: Task) -> Outcome:
         execution = f"{self.run_id or 'exec'}-{next(self._seq)}"
         with self._lock:
             self.counters["runs"] += 1
@@ -287,6 +310,8 @@ class Coordinator:
             with self._lock:  # reserva atômica: threads concorrentes não ultrapassam o orçamento estimado
                 if self.budget is not None and self.spent + self._reserved + per_call > self.budget:
                     self.counters["budget_refusals"] += 1
+                    if self.metrics is not None:
+                        self.metrics.inc("maestro_budget_refusals_total")
                     last_error, last_kind = "budget_exhausted", "budget"
                     break
                 self._reserved += per_call
@@ -297,6 +322,9 @@ class Coordinator:
 
             attempts += 1
             tried.add(spec.name)
+            if self.metrics is not None:
+                self.metrics.inc("maestro_selected_total", specialist=spec.name,
+                                 domain=task.category.split(".", 1)[0], attempt=str(min(attempt, 3)))
             last_spec = spec.name
 
             timeout = spec.timeout if spec.timeout is not None else self.default_timeout
@@ -316,6 +344,9 @@ class Coordinator:
                 cost = 0.0 if kind == "busy" else spec.nominal_cost
                 lat = timeout if kind == "timeout" and timeout else max(spec.nominal_latency, time.perf_counter() - t_call)
                 value = None
+            if self.metrics is not None:
+                self.metrics.inc("maestro_attempts_total", specialist=spec.name, result=kind or "ok")
+                self.metrics.observe("maestro_specialist_seconds", lat, specialist=spec.name)
             if error is not None:
                 logger.warning("falha técnica", extra={"maestro_execution": execution, "specialist": spec.name,
                                                        "error_kind": kind, "task_id": task.id})
@@ -324,6 +355,17 @@ class Coordinator:
             ver = None if error else self._verify(task, value)
             if ver is not None and self.verifier_cost:
                 cost += self.verifier_cost
+            audited = False
+            vt = self.verifier_trust
+            if vt is not None and ver is not None and ev is not None and vt.should_audit(f"{task.id}#{attempt}", task.category):
+                audited = True  # checagem de referência independente (custo próprio)
+                cost += self.audit_cost
+                with self._lock:
+                    change = vt.record(task.category, ver, ev.success)
+                    changes = list(getattr(vt, "last_changes", None) or ([(task.category, change)] if change else []))
+                for key, state in changes:  # key: categoria ou domínio (VerifierTrust.pool_domain)
+                    self._event({"type": f"verifier_{state}", "category": key, "task_category": task.category,
+                                 "task_id": task.id, "trust": round(vt.trust(key), 3), "t": self.clock()})
             with self._lock:
                 self._reserved -= per_call
                 self.spent += cost
@@ -355,7 +397,11 @@ class Coordinator:
             elif self.learn_from == "evaluator" and ev is not None:
                 learn_q = q
             elif self.learn_from == "verifier" and ver is not None:
-                learn_q = ver
+                if audited:
+                    learn_q = q  # a referência auditada vale mais que o veredito
+                elif vt is None or vt.usable(task.category):
+                    learn_q = ver
+                # categoria em quarentena: feedback do verificador ignorado (nem invertido)
             if learn_q is not None:
                 self.router.update(task.category, spec.name, learn_q, cost, lat)
             self._collect_router_events()
@@ -400,8 +446,9 @@ class Coordinator:
         if not evs:
             return
         with self._lock:
-            new = list(evs[self._router_events_seen:])
-            self._router_events_seen += len(new)
+            dropped = getattr(self.router, "events_dropped", 0)  # posição absoluta (o roteador poda o início)
+            new = list(evs[max(0, self._router_events_seen - dropped):])
+            self._router_events_seen = dropped + len(evs)
         for e in new:
             self._event(dict(e))
 
@@ -412,6 +459,10 @@ class Coordinator:
             if self.max_history is not None and len(self.events) > self.max_history:
                 del self.events[: len(self.events) - self.max_history]
         logger.info("evento %s", ev.get("type"), extra={"maestro_event": ev})
+        if self.metrics is not None:  # adaptação, quarentena, circuito: quando ocorreu e onde
+            typ = str(ev.get("type", "event"))
+            self.metrics.inc("maestro_events_total", type=typ)
+            self.metrics.set("maestro_last_event_timestamp_seconds", time.time(), type=typ)
         if self.memory is not None:
             self.memory.record_event(ev.get("type", "event"), ev)
         if self.knowledge is not None and ev.get("type") == "regime_change":

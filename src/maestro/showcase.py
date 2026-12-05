@@ -99,7 +99,7 @@ def _finish(name: str, title: str, tl: _Timeline, workers: list[IsolatedSpeciali
             metrics: dict[str, Any], results: list[dict[str, Any]], explanation: str) -> dict[str, Any]:
     before = [_public_status(w) for w in workers]
     _close(workers)  # estado relatado é o final: processos encerrados (PID mantido para referência)
-    for b, w in zip(before, workers):
+    for b, w in zip(before, workers, strict=True):
         b["alive"] = w.status()["alive"]
     out = {
         "ok": True, "scenario": name, "title": title, "version": __version__,

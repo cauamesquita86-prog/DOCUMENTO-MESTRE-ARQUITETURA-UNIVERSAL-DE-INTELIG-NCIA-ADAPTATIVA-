@@ -50,7 +50,42 @@ Os `scores` de todos os candidatos são registrados (auditabilidade).
 quando a tarefa não tem referência — a tarefa é executada, mas **nada é
 aprendido** dela (`Outcome.evaluated = False`).
 
+## Integração núcleo ↔ plataforma (2026-12-05)
+
+Até esta revisão, o núcleo adaptativo (`coordinator`, `routing`, `memory`) e a plataforma de produto
+(`platform/`, `bridge/`, `discovery/`) não se importavam: o roteador adaptativo só operava sobre especialistas
+simulados. O grafo de dependências agora inclui estas ligações (todas cobertas por testes e mutantes):
+
+```
+Maestro.run(mode=auto, strategy=adaptive, category=c)
+  │ _macs_guard (kill switch / MACS)                          ← inalterado: nenhum caminho novo contorna o MACS
+  │ router.rank(strategy=balanced)  → elegíveis + exclusões + teto de custo por chamada (orçamento)
+  │ platform/adaptive.rerank        → AdaptiveRouter (núcleo) reordena SÓ os elegíveis
+  │     estado = replay determinístico das notas do usuário (ratings) em respostas independentes da categoria c
+  │     falha técnica → circuito (vai para o fim); nunca vira nota
+  │ Platform.run → provedores (BYOK)  → calls (custo, latência, status) + run_categories(run_id → c)
+  └ Maestro.rate(call, nota) → próxima decisão (sem estado escondido; rollback = `until`)
+
+MACS.execute(ferramenta) ── barreira de tempo (platform/fence.py) ── orquestrador / memória / MAVE / descoberta
+descoberta.processar|consultar (ferramentas MACS, negadas por padrão) ── Maestro.discovery_* ── discovery/ (SQLite por usuário)
+adapters.py · platform/providers.py · bridge/ ── maestro/openai_contract.py (forma única do corpo /chat/completions)
+```
+
+O que **não** existe (para evitar leituras exageradas):
+
+- **Aprendizado contínuo / esquecimento catastrófico.** O aprendizado é estatística por (categoria, modelo) com
+  desconto exponencial (γ = 0,98): esquecer o passado distante é proposital, para acompanhar mudanças. Não há
+  rede neural nem retreino, logo o problema de esquecimento catastrófico (perda de habilidades de um modelo
+  treinado) não se aplica; o que se mede é a readaptação após mudança (cenários `drift`, `recovery` do benchmark).
+- **Raciocínio causal.** `knowledge.py` impede apresentar hipótese como fato sem teste controlado; não faz
+  inferência causal. O "diagnóstico" do MAVE agrupa falhas por assinatura (causa comum provável), não é inferência
+  causal.
+- **Classificação automática de categoria.** A categoria do roteamento adaptativo é declarada no pedido.
+
 ## Mapeamento para os cinco pilares
+
+> A tabela abaixo é o retrato da v0.1, mantido como histórico. Estado atual: seção anterior e
+> `docs/CONSOLIDACAO_PENDENCIAS.md`.
 
 | Pilar (documento-mestre) | Situação na v0.1 |
 |---|---|

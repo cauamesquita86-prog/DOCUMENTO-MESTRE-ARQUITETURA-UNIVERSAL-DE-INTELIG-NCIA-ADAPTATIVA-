@@ -74,3 +74,14 @@ def test_regression_cli_works_without_platform_extra():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-800:]
     assert 'extra "platform"' in r.stdout
+
+
+def test_doctor_detects_broken_integrity_even_with_python_O(tmp_path):
+    # Com assert, "python -O" pularia a verificação e o doctor diria OK. Força falha de integridade e roda com -O.
+    import subprocess
+    import sys
+    code = ("import sys; from maestro import memory; "
+            "memory.ExperienceStore.check_integrity = lambda self: {'sqlite': True, 'chain': False}; "
+            "from maestro.__main__ import main; sys.exit(main(['doctor']))")
+    r = subprocess.run([sys.executable, "-O", "-c", code], capture_output=True, text=True, timeout=120)
+    assert r.returncode != 0 and "integridade falhou" in r.stdout, r.stdout + r.stderr

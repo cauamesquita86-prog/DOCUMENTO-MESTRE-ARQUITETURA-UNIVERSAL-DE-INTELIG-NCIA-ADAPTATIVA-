@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 from . import memory as mem
-from . import planner, router, totp, workflows
+from . import adaptive, fence, planner, router, totp, workflows
 from .orchestrator import LABEL_RE, NeedsConfirmation, Platform, PlatformError, untrusted
 from .store import check_password
 from .vault import VaultError
@@ -74,6 +75,17 @@ class Maestro(Platform):
         self.store.x("UPDATE mave_runs SET status='interrompida (processo encerrado)' WHERE status IN ('na fila','executando')")
         # execuções de workflow que estavam em andamento quando o processo parou: marcadas para retomada explícita
         self.store.x("UPDATE wf_runs SET status='interrompida' WHERE status='executando'")
+        from .macs import Macs
+        from .trials import Trials
+        self.trials = Trials(self)  # demonstrações gratuitas com tempo limitado
+        self.macs = Macs(self)  # controle de autonomia: perfis, permissões, aprovações, kill switch, tarefas
+
+    def _macs_guard(self, user_id: int) -> None:
+        from .macs import MacsError
+        try:
+            self.macs.guard(user_id)
+        except MacsError as exc:
+            raise PlatformError(str(exc)) from None
 
     # -- execução em segundo plano -------------------------------------------------------------------
     def submit(self, user_id: int, kind: str, fn) -> dict:
@@ -535,6 +547,8 @@ class Maestro(Platform):
         return str(ws), False
 
     def mave_start(self, user_id: int, pid: Any, objective: Any, approved_fix: dict | None = None) -> dict:
+        fence.check("mave_start")
+        self._macs_guard(user_id)
         from . import mave
         p = self._mave_project(user_id, pid)
         if approved_fix:  # escopo aprovado explicitamente pela pessoa (mave_decide_fix); só vale para esta execução
@@ -738,7 +752,62 @@ class Maestro(Platform):
         return {"user": self.store.user(user_id), "credentials": self.credentials(user_id), "teams": self.teams(user_id),
                 "runs": [self.run_detail(user_id, r["id"]) for r in self.runs(user_id, limit=10_000)],
                 "projects": self.projects(user_id), "memories": self.memories(user_id, None),
-                "workflows": self.workflows(user_id), "usage": self.usage(user_id), "exported": time.time()}
+                "workflows": self.workflows(user_id), "usage": self.usage(user_id),
+                "autonomy": {"profile": self.macs.profile(user_id), "tasks": self.macs.tasks(user_id),
+                             "approvals": self.macs.approvals(user_id), "history": self.macs.history(user_id, 500)},
+                "trials": self.trials.list(user_id),
+                "exported": time.time()}
+
+    # -- motor de descoberta (N-04): dados do usuário → achados com evidência; nenhuma ação externa ------------------
+    def _discovery_path(self, user_id: int) -> Path:
+        d = Path(self.store_dir) / "discovery"
+        d.mkdir(parents=True, exist_ok=True)
+        return d / f"{int(user_id)}.sqlite3"
+
+    def discovery_ingest(self, user_id: int, records: Any, label: Any = "plataforma", max_age_days: Any = 365) -> dict:
+        """Processa registros enviados pelo usuário (origem 'local'). Coleta → normalização → classificação →
+        deduplicação → evidência (hash do registro bruto) → SQLite próprio por usuário (idempotente)."""
+        from ..discovery import DiscoveryError, RecordsSource
+        from ..discovery import Store as DStore
+        from ..discovery import run as drun
+        fence.check("discovery_ingest")
+        if not isinstance(label, str) or not LABEL_RE.fullmatch(label):
+            raise PlatformError("rótulo da fonte inválido")
+        try:
+            age = int(max_age_days)
+        except (TypeError, ValueError):
+            raise PlatformError("max_age_days inválido") from None
+        if not 1 <= age <= 3650:
+            raise PlatformError("max_age_days entre 1 e 3650")
+        try:
+            rep = drun([RecordsSource(records, label)], max_age_days=age)
+        except DiscoveryError as exc:
+            raise PlatformError(str(exc)) from None
+        if rep.errors:
+            raise PlatformError("; ".join(rep.errors)[:500])
+        st = DStore(self._discovery_path(user_id))
+        try:
+            run_id = st.save(rep)
+        finally:
+            st.close()
+        self.store.audit(user_id, "discovery.ingest", {"label": label, "collected": rep.collected,
+                                                       "findings": len(rep.findings), "run": run_id})
+        return {"run": run_id, "collected": rep.collected, "discarded": rep.discarded,
+                "duplicates_merged": rep.duplicates_merged, "findings": len(rep.findings)}
+
+    def discovery_findings(self, user_id: int, include_fixture: bool = False, limit: int = 200) -> list[dict]:
+        """Achados gravados, com evidências. Texto vem de terceiros: quem o passar a um modelo deve marcá-lo como dado
+        (``untrusted``), nunca como instrução."""
+        from ..discovery import Store as DStore
+        path = self._discovery_path(user_id)
+        if not path.exists():
+            return []
+        st = DStore(path)
+        try:
+            rows = st.findings(include_fixture=bool(include_fixture))
+        finally:
+            st.close()
+        return rows[:max(1, min(1000, int(limit)))]
 
     def delete_account(self, user_id: int, password: str) -> None:
         row = self.store.q("SELECT pw FROM users WHERE id=?", (user_id,))[0]
@@ -753,6 +822,9 @@ class Maestro(Platform):
             time.sleep(0.05)
         self.store.audit(user_id, "user.delete")
         self.store.delete_user(user_id)
+        dp = Path(self.store_dir) / "discovery" / f"{int(user_id)}.sqlite3"
+        for f in (dp, dp.with_name(dp.name + "-wal"), dp.with_name(dp.name + "-shm"), dp.with_name(dp.name + "-journal")):
+            f.unlink(missing_ok=True)
         with self._jobs_lock:
             for j in mine:
                 self._jobs.pop(j.id, None)
@@ -829,8 +901,24 @@ class Maestro(Platform):
             raise PlatformError(str(exc)) from None
         return res
 
+    def _route_any(self, user_id: int, opts: dict[str, Any], prompt_chars: int = 0, max_tokens: int = 1024) -> dict[str, Any]:
+        """``strategy='adaptive'``: elegibilidade/limites do ranking 'balanced', ordem pelo roteador adaptativo do núcleo
+        (ver ``platform/adaptive.py``). Demais estratégias: ``route`` inalterado."""
+        if not isinstance(opts, dict) or opts.get("strategy") != "adaptive":
+            return self.route(user_id, opts, prompt_chars, max_tokens)
+        try:
+            cat = adaptive.category_of(opts)
+            until = opts.get("until")
+            until = None if until is None else float(until)
+        except (ValueError, TypeError) as exc:
+            raise PlatformError(str(exc)) from None
+        base = self.route(user_id, dict(opts, strategy="balanced", weights=None), prompt_chars, max_tokens)
+        n_runs = self.store.q("SELECT COUNT(*) AS n FROM runs WHERE user_id=?", (user_id,))[0]["n"]
+        return adaptive.rerank(self.store, user_id, base, cat, until, seed_extra=n_runs)
+
     # -- execução com roteamento automático e memória --------------------------------------------------
     def run(self, user_id: int, req: dict[str, Any]) -> dict[str, Any]:
+        self._macs_guard(user_id)
         if req.get("mode") == "plan":
             return self.plan_and_execute(user_id, req)
         if req.get("mode") != "auto":
@@ -848,7 +936,7 @@ class Maestro(Platform):
         if then == "single":
             n = 1
         prompt = req.get("prompt") if isinstance(req.get("prompt"), str) else ""
-        routing = self.route(user_id, a, len(prompt), int(req.get("max_tokens", 1024) or 1024))
+        routing = self._route_any(user_id, a, len(prompt), int(req.get("max_tokens", 1024) or 1024))
         chosen = router.pick(routing["ranking"], n, diverse=bool(a.get("diverse", True)))
         if len(chosen) < (2 if then != "single" else 1):
             raise PlatformError("modelos elegíveis insuficientes para o roteamento automático: "
@@ -857,10 +945,13 @@ class Maestro(Platform):
         if then == "consolidate" and not req.get("consolidator"):
             sub["consolidator"] = sub["targets"][0]
         res = super().run(user_id, sub)
+        if routing.get("category") and res.get("run_id"):
+            self.store.x("INSERT OR IGNORE INTO run_categories VALUES (?,?,?)", (res["run_id"], user_id, routing["category"]))
         res["routing"] = {"strategy": routing["strategy"], "weights": routing["weights"],
                           "chosen": [{k: c[k] for k in ("credential", "provider", "model", "score", "components", "sources")}
                                      for c in chosen],
-                          "excluded": routing["excluded"], "note": routing["note"]}
+                          "excluded": routing["excluded"], "note": routing["note"],
+                          **{k: routing[k] for k in ("category", "baseline", "learning", "fallback") if k in routing}}
         return res
 
     def _prepare_prompt(self, user_id: int, req: dict, prompt: str) -> tuple[str, dict]:
@@ -926,6 +1017,7 @@ class Maestro(Platform):
         self.store.x("DELETE FROM projects WHERE id=? AND user_id=?", (p, user_id))
 
     def add_memory(self, user_id: int, pid: Any, text: Any, source: str = "nota manual", run_id: int | None = None) -> dict:
+        fence.check("add_memory")
         p = self.project(user_id, pid)
         if not isinstance(text, str) or not text.strip():
             raise PlatformError("texto vazio")
@@ -943,6 +1035,7 @@ class Maestro(Platform):
         return self.store.q("SELECT * FROM memories WHERE user_id=? AND project_id=? ORDER BY id DESC LIMIT 500", (user_id, p))
 
     def delete_memory(self, user_id: int, mid: Any) -> None:
+        fence.check("delete_memory")
         try:
             m = int(mid)
         except (TypeError, ValueError):
@@ -991,6 +1084,7 @@ class Maestro(Platform):
                 "levels": [[s["id"] for s in lv] for lv in planner.levels(plan["subtasks"])]}
 
     def execute_plan(self, user_id: int, plan_id: Any, req: dict[str, Any]) -> dict:
+        self._macs_guard(user_id)
         with self._budget_scope():
             return self._execute_plan_impl(user_id, plan_id, req)
 
@@ -1011,7 +1105,7 @@ class Maestro(Platform):
         if req.get("targets"):
             pool = self._validate_targets(user_id, req["targets"])
         else:
-            chosen = router.pick(self.route(user_id, req.get("auto") or {"strategy": "balanced"})["ranking"],
+            chosen = router.pick(self._route_any(user_id, req.get("auto") or {"strategy": "balanced"})["ranking"],
                                  min(len(plan["subtasks"]), 6))
             pool = self._validate_targets(user_id, [{"credential_id": c["credential_id"], "model": c["model"]} for c in chosen])
         if not pool:
@@ -1038,7 +1132,7 @@ class Maestro(Platform):
                      + (f"\n\nResultados das subtarefas de que você depende:\n{deps}" if deps else ""))
                 return s["id"], self._call(user_id, run_id, f"subtarefa {s['id']} · {s['title']}", t, self._role_system(t), p, mt)
             with ThreadPoolExecutor(max_workers=len(level)) as ex:
-                for sid, res in ex.map(lambda s: do(s, idx[s["id"]]), level):
+                for sid, res in ex.map(fence.bind(lambda s: do(s, idx[s["id"]])), level):
                     outputs[sid] = res
                     steps.append(res)
         cons_t = pool[0]
@@ -1120,6 +1214,7 @@ class Maestro(Platform):
         self.store.x("DELETE FROM workflows WHERE id=? AND user_id=?", (w["id"], user_id))
 
     def start_workflow(self, user_id: int, wf_id: Any, inp: Any, opts: dict | None = None) -> dict:
+        self._macs_guard(user_id)
         w = self.workflow(user_id, wf_id)
         if not isinstance(inp, str) or not inp.strip() or len(inp) > 20000:
             raise PlatformError("entrada: 1 a 20000 caracteres")
@@ -1236,7 +1331,7 @@ class Maestro(Platform):
             # etapa de modelo
             target = s["target"]
             if target == "auto":
-                chosen = router.pick(self.route(user_id, st["opts"].get("auto") or {"strategy": "balanced"})["ranking"], 1)
+                chosen = router.pick(self._route_any(user_id, st["opts"].get("auto") or {"strategy": "balanced"})["ranking"], 1)
                 if not chosen:
                     status = "falhou"
                     st["log"].append({"step": s["id"], "type": "model", "result": "nenhum modelo elegível", "t": time.time()})

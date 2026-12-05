@@ -58,7 +58,8 @@ def doctor() -> int:
                 from .memory import Episode
                 m.record(Episode("t", "c", "s", 0, True, 1.0, 1.0, 0.1, None, {}))
                 i = m.check_integrity()
-                assert i["sqlite"] and i["chain"], i
+                if not (i["sqlite"] and i["chain"]):  # if explícito: assert some sob python -O
+                    raise RuntimeError(f"integridade falhou: {i}")
         return "gravação, WAL e cadeia de hash funcionando"
     check("memória persistente", mem)
 
@@ -67,7 +68,9 @@ def doctor() -> int:
         from .types import Task
         t0 = time.perf_counter()
         with IsolatedSpecialist("maestro.faults:exact", timeout=10) as w:
-            assert w.solve(Task("t", "math.arith", "2 + 2", 4)).value == 4
+            v = w.solve(Task("t", "math.arith", "2 + 2", 4)).value
+            if v != 4:
+                raise RuntimeError(f"processo isolado respondeu {v!r}, esperado 4")
         return f"processo isolado (spawn) iniciado e encerrado em {time.perf_counter() - t0:.2f}s"
     check("isolamento por processo", iso)
 
@@ -203,13 +206,37 @@ def main(argv=None) -> int:
     pa = sub.add_parser("platform-admin", help="administração local da plataforma: senha, backup, restauração, verificação")
     from .platform.cli import add_admin_arguments
     add_admin_arguments(pa)
+    ab = sub.add_parser("ai-bridge", help="ponte verificável com a API oficial da OpenAI (sem chamada paga por padrão)")
+    from .bridge.cli import add_arguments as bridge_args
+    bridge_args(ab)
+    ma = sub.add_parser("multi-ai", help="MULTI_AI_BRIDGE: conecta, testa e compara várias IAs pelas APIs oficiais")
+    from .bridge.multi_cli import add_arguments as multi_args
+    multi_args(ma)
+    dv = sub.add_parser("discovery", help="motor de descoberta: arquivos locais .json/.csv (sem rede, sem custo)")
+    from .discovery.cli import add_arguments as disc_args
+    disc_args(dv)
     b = sub.add_parser("bench", help="benchmark (argumentos de maestro-bench)", add_help=False)
     b.add_argument("rest", nargs=argparse.REMAINDER)
-    a = ap.parse_args(argv)
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["bench"]:
+        # argparse.REMAINDER não captura argumentos que começam com "-" logo após o subcomando
+        # ("bench --seeds 3" falhava com "unrecognized arguments"): o restante vai direto para maestro-bench
+        from .benchmark import main as bench_main
+        return bench_main(args[1:])
+    a = ap.parse_args(args)
     if a.cmd == "demo":
         if not 1 <= a.tasks <= 10000:
             ap.error("--tasks deve estar entre 1 e 10000")
         return demo(a.tasks, a.seed)
+    if a.cmd == "discovery":
+        from .discovery.cli import run as disc_run
+        return disc_run(a)
+    if a.cmd == "multi-ai":
+        from .bridge.multi_cli import run as multi_run
+        return multi_run(a)
+    if a.cmd == "ai-bridge":
+        from .bridge.cli import run as bridge_run
+        return bridge_run(a)
     if a.cmd == "doctor":
         return doctor()
     if a.cmd == "scenario":

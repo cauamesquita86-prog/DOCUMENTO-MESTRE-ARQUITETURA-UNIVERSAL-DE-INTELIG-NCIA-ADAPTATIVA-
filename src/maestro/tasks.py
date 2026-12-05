@@ -20,14 +20,14 @@ def _arith(rng: random.Random) -> tuple[str, int]:
     # Constrói a expressão e calcula o valor respeitando a precedência de *.
     terms: list[int] = [nums[0]]
     signs: list[int] = [1]
-    for op, n in zip(ops, nums[1:]):
+    for op, n in zip(ops, nums[1:], strict=True):
         if op == "*":
             terms[-1] *= n
         else:
             terms.append(n)
             signs.append(1 if op == "+" else -1)
-    value = sum(s * t for s, t in zip(signs, terms))
-    expr = str(nums[0]) + "".join(f" {op} ({n})" if n < 0 else f" {op} {n}" for op, n in zip(ops, nums[1:]))
+    value = sum(s * t for s, t in zip(signs, terms, strict=True))
+    expr = str(nums[0]) + "".join(f" {op} ({n})" if n < 0 else f" {op} {n}" for op, n in zip(ops, nums[1:], strict=True))
     if nums[0] < 0:
         expr = f"({nums[0]})" + expr[len(str(nums[0])):]
     return expr, value
