@@ -14,6 +14,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    # Evita a matriz macOS arm64 em dobro: num push para uma branch que JÁ tem PR aberto, o evento pull_request
+    # roda a mesma matriz no mesmo commit. Só nesse caso o push dispensa macos-latest. Branch sem PR, push na main,
+    # pull_request e execução manual mantêm a matriz completa; se a consulta falhar, também (nunca perde cobertura).
+    name: Planejamento da matriz
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      os: ${{ steps.m.outputs.os }}
+    steps:
+      - id: m
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BRANCH: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          full='["ubuntu-latest","windows-latest","macos-latest"]'
+          os="$full"
+          if [ "$EVENT" = "push" ] && [ "$REF" != "refs/heads/main" ]; then
+            n=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="$OWNER:$BRANCH" --jq length 2>/dev/null || echo err)
+            if [ "$n" != "err" ] && [ "$n" -gt 0 ] 2>/dev/null; then
+              os='["ubuntu-latest","windows-latest"]'
+              echo "PR aberto para $BRANCH: macOS arm64 fica com o evento pull_request" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "os=$os" >> "$GITHUB_OUTPUT"
+          echo "matriz: $os" >> "$GITHUB_STEP_SUMMARY"
+
   secrets:
     name: Varredura de segredos (histórico completo)
     runs-on: ubuntu-latest
@@ -43,11 +76,12 @@ jobs:
 
   test:
     name: Testes (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    needs: plan
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
         python-version: ["3.10", "3.13"]
         include:
           - os: ubuntu-latest
@@ -149,11 +183,12 @@ jobs:
 
   clean-install:
     name: Instalação limpa (wheel, fora do repositório)
+    needs: plan
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -185,11 +220,12 @@ jobs:
 
   start-scripts:
     name: Scripts de partida (${{ matrix.os }})
+    needs: plan
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.os) }}
     env:
       MAESTRO_START_CHECK_ONLY: "1"
     steps:

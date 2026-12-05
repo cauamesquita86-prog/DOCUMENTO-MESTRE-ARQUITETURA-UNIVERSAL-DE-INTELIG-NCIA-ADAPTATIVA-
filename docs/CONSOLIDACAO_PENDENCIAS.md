@@ -20,16 +20,21 @@ como commits/documentos do repositório; nada aqui afirma exame de material alé
 | P-08 | Licença | P4 | nenhuma | — | — | BLOQUEADA | decisão | Usuário |
 | P-09 | Deploy | P4 | proibido | — | — | BLOQUEADA | decisão | Usuário |
 | P-10 | Ponte OpenAI — modelo padrão descontinuado | P1 | `gpt-4o-mini` "Deprecated" | padrão → `gpt-6.1-terra` (página oficial: Model ID `gpt-6.1-terra`, Chat Completions suportado) | `test_default_model_has_price_and_is_not_refused` | PARCIAL | uma chamada real confirma que o modelo responde com o limite de 32 | Usuário (autorização) |
-| P-11 | CI — execução dupla (push + pull_request) | P3 | dobra demanda arm64 | analisado; **não aplicado** (ver §4) | — | BLOQUEADA | decisão sobre troca cobertura × fila | Usuário |
+| P-11 | CI — execução dupla (push + pull_request) | P3 | dobrava a demanda arm64 | job `plan`: em push para branch COM PR aberto a matriz dispensa macos-latest (o pull_request cobre); branch sem PR, main, pull_request e manual mantêm tudo; falha na consulta → matriz completa | 5 casos simulados localmente (§4) | PARCIAL | comprovação na primeira execução real da CI após o commit | Agente |
 | P-12 | Ponte OpenAI — `max_tokens` obsoleto | P1 | enviava `max_tokens` | OpenAI recebe `max_completion_tokens`; DeepSeek/xAI/Azure mantêm `max_tokens`; simulador recusa os dois juntos | `tests/test_openai_wire_contract.py` (9), 3 mutações novas mortas | RESOLVIDA (simulado) | confirmação real em P-01 | Agente |
 | P-13 | Ponte OpenAI — modelo de raciocínio | P1 | não tratado | `reasoning_effort: "none"` e sem `temperature` em `gpt-6.1-terra` | `test_reasoning_model_turns_reasoning_off_and_omits_temperature` | PARCIAL | aceitação real de `reasoning_effort` em `/chat/completions` não comprovada | Usuário (autorização) |
 | P-14 | Trials — resgate parcialmente concluído | P0 | falha após marcar convite consumia o convite e podia deixar conta órfã | compensação: apaga a conta criada e devolve o convite ao estado `convite` | `tests/test_trials_redeem_atomic.py` (3; falham sem a correção) | RESOLVIDA | — | Agente |
-| P-15 | Trials — queda do processo no meio do resgate | P3 | — | identificado: a compensação cobre exceções, não morte do processo (SQLite em autocommit) | — | NÃO INICIADA | transação explícita na camada de store | Agente (próxima rodada) |
-| P-16 | MACS — reauditoria | P2 | 34 testes + mutação | não reauditado nesta rodada além da mutação global | `scripts/mutation_check.py` | PARCIAL | auditoria dedicada | Agente |
+| P-15 | Trials — queda do processo no meio do resgate | P0 | compensação só cobria exceções | `Store.tx()` (BEGIN IMMEDIATE, reentrante); `redeem` inteiro numa transação; compensação removida | `test_process_killed_mid_redeem_leaves_invite_intact` (processo morto com `os._exit` antes do COMMIT), concorrência 8 threads → 1 conta, repetição recusada; mutante "resgate sem transação" | RESOLVIDA | — | Agente |
+| P-16 | MACS — reauditoria | P2 | só mutação global | auditados kill switch, aprovações (uso único atômico, vínculo a ferramenta/recurso/args), tarefas e execução; 2 defeitos achados (P-19, P-20) e corrigidos | `tests/test_macs.py` (36) + 2 mutantes novos | RESOLVIDA | — | Agente |
 | P-17 | Azure — modelos de raciocínio | P3 | `max_tokens` enviado | documentado; não alterado (sem conta para validar) | `docs/AZURE_INTEGRATION.md` | BLOQUEADA | credencial Azure | Usuário |
 | P-18 | Qualidade global | P2 | — | reexecutado | §2 | RESOLVIDA | — | Agente |
+| P-19 | MACS — `halt()` não atômico | P0 | 3 gravações separadas: queda entre elas deixava parada ativa com aprovações vivas (voltavam a valer após retomar) | `halt()` numa transação | `test_halt_is_atomic…`; mutante "interrupção não atômica" | RESOLVIDA | — | Agente |
+| P-20 | MACS — interrupção entre decisão e execução | P1 | `execute()` decidia e só depois executava; parada chegada no intervalo não valia | revalidação da parada imediatamente antes do handler | `test_halt_arriving_after_decision_still_blocks_execution`; mutante | RESOLVIDA | — | Agente |
+| P-21 | Store — exclusão de conta não atômica | P1 | ~30 DELETE em autocommit: queda deixava conta meio apagada | `delete_user` numa transação | `test_delete_user_is_all_or_nothing`; mutante | RESOLVIDA | — | Agente |
+| P-22 | Descoberta — negação ignorada | P2 | "sem multa" virava conformidade | negação imediata (pt/en, até uma palavra no meio) ignora o termo | `test_negated_terms_do_not_classify` | RESOLVIDA | — | Agente |
+| P-23 | MACS — ferramenta que estoura o tempo | P3 | a thread segue até terminar (Python não mata threads); o resultado é descartado | documentado; corrigir exigiria executar ferramentas em processo isolado | — | NÃO INICIADA | decisão de arquitetura (custo × benefício) | Agente |
 
-Totais: 18 itens — 7 RESOLVIDA (incl. P-12 em simulação), 4 PARCIAL, 6 BLOQUEADA, 1 NÃO INICIADA.
+Totais: 23 itens — 12 RESOLVIDA (P-12 só em simulação), 4 PARCIAL, 6 BLOQUEADA, 1 NÃO INICIADA.
 
 ## 2. Verificações (local, Linux, Python 3.13, HEAD desta revisão)
 
@@ -60,7 +65,8 @@ duas vezes. Opções:
    uma chamada de API e um passo a manter.
 3. Manter como está (situação atual).
 
-Como a instrução é preservar a CI em branches sem PR, nada foi alterado.
+Aplicada a opção 2 (job `plan` em `ci.yml`). Casos verificados localmente com `gh` falso: push com PR → sem macOS
+arm64; push sem PR → matriz completa; falha da API → matriz completa; push na `main` e `pull_request` → completa.
 
 ## 5. Modernização da ponte OpenAI (fontes consultadas em 2026-12-04)
 
