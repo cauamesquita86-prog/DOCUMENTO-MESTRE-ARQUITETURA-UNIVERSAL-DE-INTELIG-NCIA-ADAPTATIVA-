@@ -234,3 +234,31 @@ def test_store_migrates_old_database_without_losing_rows(tmp_path):
     row = st.findings(now=NOW)[0]
     assert row["key"] == "k" and row["observed_instant"] is None and row["stale"]
     st.close()
+
+
+def test_github_issues_adapter_contract_offline(tmp_path):
+    """Fixture no formato da API REST v3 do GitHub (dados FICTÍCIOS). Sem rede: o teste nega sockets."""
+    from pathlib import Path
+    from maestro.discovery import GitHubIssuesFileSource
+    src = GitHubIssuesFileSource(Path(__file__).parent / "fixtures" / "github_issues_sample.json")
+    raw = src.fetch()
+    assert [r.data["source_url"].rsplit("/", 1)[-1] for r in raw] == ["12", "12", "7"]  # PR e URL inválida fora
+    rep = run([src], now=NOW)
+    by = {f.organization: f for f in rep.findings}
+    acme = by["acme-ficticia"]
+    assert acme.observed_instant == "2026-12-01T09:00:00.000000+00:00"  # N-24: o instante mais recente vence
+    assert "processos" in acme.categories and len({e.raw_hash for e in acme.evidence}) == 2
+    assert all(e.source_url and e.source_url.startswith("https://github.com/") for e in acme.evidence)
+    assert by["outra-ficticia"].stale  # 2020: desatualizado
+    st = Store(tmp_path / "g.db")
+    st.save(rep)
+    st.save(run([src], now=NOW))  # idempotente: mesma evidência não duplica
+    assert st.runs() == 2 and len(st.findings()) == 2
+
+
+def test_github_issues_adapter_rejects_wrong_shape(tmp_path):
+    from maestro.discovery import GitHubIssuesFileSource
+    p = tmp_path / "x.json"
+    p.write_text('{"message": "Not Found"}', encoding="utf-8")  # resposta de erro da API
+    with pytest.raises(DiscoveryError):
+        GitHubIssuesFileSource(p).fetch()

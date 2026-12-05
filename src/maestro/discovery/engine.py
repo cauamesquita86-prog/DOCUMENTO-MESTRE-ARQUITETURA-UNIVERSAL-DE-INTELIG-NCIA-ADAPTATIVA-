@@ -167,6 +167,48 @@ class RecordsSource:
         return [RawRecord(dict(r), self.name, "local", t) for r in self.records if isinstance(r, dict)]
 
 
+@dataclass
+class GitHubIssuesFileSource:
+    """Issues PÚBLICAS do GitHub no formato da API REST v3 (``GET /repos/{dono}/{repo}/issues``), exportadas pelo
+    próprio usuário (ex.: ``gh api repos/O/R/issues --paginate > issues.json``). O motor NÃO acessa a rede.
+
+    Contrato usado (docs.github.com/rest/issues/issues): ``title``, ``body``, ``html_url``, ``updated_at`` (ISO 8601 UTC),
+    ``state``, ``labels[].name``, ``pull_request`` (presente => é PR, ignorado). A organização é o dono do repositório
+    (extraído de ``html_url``). Conteúdo público continua sujeito aos termos do GitHub e à licença de cada repositório:
+    a atribuição fica em ``source_url`` de cada evidência."""
+    path: Path
+    origin: str = "local"
+    _URL = re.compile(r"^https://github\.com/([A-Za-z0-9-]{1,39})/([\w.-]{1,100})/issues/\d{1,10}$")
+
+    @property
+    def name(self) -> str:
+        return f"github-issues:{Path(self.path).name}"
+
+    def fetch(self) -> list[RawRecord]:
+        p = _check_file(self.path)
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise DiscoveryError(f"JSON inválido em {p.name}: {exc}") from None
+        if isinstance(data, list) and data and all(isinstance(x, list) for x in data):
+            data = [i for page in data for i in page]  # saída de --paginate --slurp: lista de páginas
+        if not isinstance(data, list):
+            raise DiscoveryError(f"{p.name}: esperado a lista de issues da API REST do GitHub")
+        t, out = _now(), []
+        for it in data[:MAX_RECORDS_PER_SOURCE]:
+            if not isinstance(it, dict) or "pull_request" in it:
+                continue
+            m = self._URL.match(str(it.get("html_url") or ""))
+            if not m:
+                continue  # sem URL canônica não há como atribuir nem rastrear: não entra
+            labels = [lb.get("name") for lb in it.get("labels") or [] if isinstance(lb, dict) and lb.get("name")]
+            out.append(RawRecord({"organization": m.group(1), "problem": " — ".join(
+                x for x in (it.get("title"), it.get("body")) if isinstance(x, str) and x),
+                "sector": "software", "source_url": it["html_url"], "observed_at": it.get("updated_at"),
+                "github_state": it.get("state"), "github_labels": labels[:20]}, self.name, self.origin, t))
+        return out
+
+
 def source_from_path(path: str | Path) -> Source:
     p = Path(path)
     if p.suffix.lower() == ".json":

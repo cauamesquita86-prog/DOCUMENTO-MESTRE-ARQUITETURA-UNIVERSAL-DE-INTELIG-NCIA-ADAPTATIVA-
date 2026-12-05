@@ -1,0 +1,12 @@
+[
+  {"html_url": "https://github.com/acme-ficticia/erp/issues/12", "title": "Fechamento mensal depende de planilha manual",
+   "body": "Retrabalho e atraso todo mês; erro operacional frequente.", "state": "open",
+   "updated_at": "2026-11-30T14:05:09Z", "labels": [{"name": "processos"}]},
+  {"html_url": "https://github.com/acme-ficticia/erp/issues/12", "title": "Fechamento mensal depende de planilha manual",
+   "body": "Retrabalho e atraso todo mês; erro operacional frequente.", "state": "open",
+   "updated_at": "2026-12-01T09:00:00Z", "labels": []},
+  {"html_url": "https://github.com/acme-ficticia/erp/pull/13", "title": "PR", "pull_request": {}, "updated_at": "2026-12-01T00:00:00Z"},
+  {"html_url": "javascript:alert(1)", "title": "sem url canônica", "updated_at": "2026-12-01T00:00:00Z"},
+  {"html_url": "https://github.com/outra-ficticia/api/issues/7", "title": "Sistema legado fora do ar",
+   "body": null, "state": "closed", "updated_at": "2020-01-01T00:00:00Z", "labels": "inválido"}
+]
