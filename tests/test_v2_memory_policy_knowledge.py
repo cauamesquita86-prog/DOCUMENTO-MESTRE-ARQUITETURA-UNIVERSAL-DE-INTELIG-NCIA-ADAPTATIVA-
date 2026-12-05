@@ -103,7 +103,7 @@ def test_backup_and_restore(tmp_path):
         m.backup(dst)
     with ExperienceStore(dst) as r:
         assert len(r.episodes()) == 3 and r.list_snapshots()[0]["validated"]
-        assert r.check_integrity() == {"sqlite": True, "chain": True, "first_bad_row": None, "schema_version": 2}
+        assert r.check_integrity() == {"sqlite": True, "chain": True, "first_bad_row": None, "schema_version": SCHEMA_VERSION}
 
 
 def test_expiry_keeps_chain_verifiable():

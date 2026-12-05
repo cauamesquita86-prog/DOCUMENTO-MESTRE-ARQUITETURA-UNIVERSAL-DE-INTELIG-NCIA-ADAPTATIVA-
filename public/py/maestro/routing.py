@@ -199,6 +199,8 @@ class AdaptiveRouter(Router):
     em ``events``.
     """
 
+    MAX_EVENTS = 10_000
+
     name = "adaptive"
 
     def __init__(
@@ -242,6 +244,7 @@ class AdaptiveRouter(Router):
         self._stats: dict[str, dict[str, ArmStats]] = {}
         self._detectors: dict[tuple[str, str], PageHinkley] = {}
         self.events: list[dict[str, Any]] = []
+        self.events_dropped = 0
         self._updates = 0
 
     # -- estimativas ---------------------------------------------------------
@@ -357,6 +360,10 @@ class AdaptiveRouter(Router):
                 dst.b *= self.domain_reset_factor
         self.events.append({"type": "regime_change", "category": category, "specialist": specialist,
                             "direction": direction, "update": self._updates})
+        if len(self.events) > self.MAX_EVENTS:  # limite de memória em processos longos; consumidores usam events_dropped
+            k = len(self.events) - self.MAX_EVENTS // 2
+            del self.events[:k]
+            self.events_dropped = getattr(self, "events_dropped", 0) + k
 
     def stats(self) -> dict[tuple[str, str], ArmStats]:
         return {(ctx, name): st for ctx, arms in self._stats.items() for name, st in arms.items()}
