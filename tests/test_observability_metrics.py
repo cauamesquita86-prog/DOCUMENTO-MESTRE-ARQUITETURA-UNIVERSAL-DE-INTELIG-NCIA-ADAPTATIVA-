@@ -146,5 +146,9 @@ def test_readiness_reports_saturation():
         while srv.scenario_slots.acquire(blocking=False):
             pass
         assert srv.readiness() == (False, "cenários no limite")
+        srv.scenario_slots.release()
+        while srv.conn_slots.acquire(blocking=False):
+            pass
+        assert srv.readiness() == (False, "conexões no limite")
     finally:
         srv.server_close()

@@ -22,7 +22,8 @@ WORKER = textwrap.dedent('''
     sys.path.insert(0, sys.argv[4])
     from maestro.platform.store import Store
     s, wid, uid = Store(sys.argv[1]), sys.argv[2], int(sys.argv[3])
-    open(sys.argv[1] + "." + wid + ".ready", "w").close()  # pronto: a janela de morte só começa depois disto
+    log = open(sys.argv[1] + "." + wid + ".ok", "a")  # confirmações em arquivo: o pipe de um processo morto
+                                                       # não é confiável no Windows (0 confirmadas lidas)
     rng = random.Random(wid)
     i = 0
     while True:
@@ -36,7 +37,8 @@ WORKER = textwrap.dedent('''
                 time.sleep(rng.random() / 200)    # amplia a janela dentro da transação
             s.x("INSERT INTO budget_reservations(token, user_id, usd, created, owner) VALUES (?,?,?,?,?)",
                 (tag, uid, usd, time.time(), "chaos"))
-        print(tag, flush=True)                    # só depois do COMMIT
+        log.write(tag + "\\n")                     # só depois do COMMIT
+        log.flush()
 ''')
 
 
@@ -64,20 +66,27 @@ def test_sigkill_during_transactions_never_corrupts_or_splits(tmp_path):
     for rnd in range(6):
         procs = [subprocess.Popen([sys.executable, str(script), db, f"r{rnd}w{w}", str(uid), src],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for w in range(4)]
-        # Espera todos os processos estarem prontos (no Windows a partida do Python leva >1 s e a janela fixa matava
-        # os processos antes da 1ª transação: 0 confirmadas). A janela aleatória vale a partir daqui.
+        # A janela aleatória de morte só começa quando todos os processos já partiram (arquivo criado antes do laço)
+        # e há ao menos uma transação confirmada: no Windows a partida do Python leva >1 s e uma janela fixa matava
+        # os processos antes da 1ª transação (0 confirmadas).
+        oks = [f"{db}.r{rnd}w{w}.ok" for w in range(4)]
         deadline = time.time() + 60
-        while not all(os.path.exists(f"{db}.r{rnd}w{w}.ready") for w in range(4)) and time.time() < deadline:
+        while time.time() < deadline and not (all(os.path.exists(f) for f in oks)
+                                              and sum(os.path.getsize(f) for f in oks) > 0):
             time.sleep(0.02)
-        time.sleep(0.4 + rng.random() * 0.6)
+        time.sleep(0.2 + rng.random() * 0.6)
         for p in procs:
             time.sleep(rng.random() * 0.05)
             p.kill()  # SIGKILL no POSIX, TerminateProcess no Windows
             kills += 1
         for p in procs:
-            out, err = p.communicate(timeout=30)
+            _, err = p.communicate(timeout=30)
             assert "Traceback" not in err, err[-2000:]
-            confirmed |= set(out.split())
+        for f in oks:
+            if os.path.exists(f):
+                with open(f) as fh:
+                    data = fh.read()
+                confirmed |= {ln for ln in data.split("\n")[:-1] if ln}  # só linhas completas
         s, rows = _check(db)
         assert confirmed <= rows, f"transações confirmadas perdidas: {sorted(confirmed - rows)[:5]}"
         # dinheiro agregado em inteiro bate com a soma exata das linhas
