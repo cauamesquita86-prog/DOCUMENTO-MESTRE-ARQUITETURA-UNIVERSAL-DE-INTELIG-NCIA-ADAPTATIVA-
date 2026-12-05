@@ -1,10 +1,51 @@
 # Consolidação de pendências — registro permanente (PR #26, `claude/ai-external-bridge`)
 
-Última revisão: 2026-12-04. Estados permitidos: **RESOLVIDA**, **PARCIAL**, **BLOQUEADA**, **NÃO INICIADA**.
+Última revisão: 2026-12-05 (§0 traz a operação de eliminação; §1 é o registro anterior, mantido). Estados permitidos: **RESOLVIDA**, **PARCIAL**, **BLOQUEADA**, **NÃO INICIADA**.
 Nenhum item sai desta tabela sem evidência; itens encerrados permanecem com o estado e a evidência.
 
 Limitação de rastreabilidade: os prompts anteriores a esta sessão só estão disponíveis como resumo da conversa e
 como commits/documentos do repositório; nada aqui afirma exame de material além disso.
+
+## 0. Operação de eliminação de pendências (2026-12-05, commits locais `6525343`…)
+
+Estados desta seção: NÃO INVESTIGADA · IDENTIFICADA · EM CORREÇÃO · IMPLEMENTADA · VALIDADA LOCALMENTE · VALIDADA POR
+CONTRATO · VALIDADA EM AMBIENTE REAL · VALIDADA EM INTEGRAÇÃO · RESOLVIDA · BLOQUEADA POR DEPENDÊNCIA EXTERNA.
+"VALIDADA EM INTEGRAÇÃO" aqui significa integração entre módulos do próprio sistema contra provedores SIMULADOS.
+Nenhum item foi validado em ambiente real (nenhuma chamada a provedor foi feita).
+
+| ID | Componente | Problema | Correção | Testes | Evidências | Estado | Pendências / critério de encerramento |
+|---|---|---|---|---|---|---|---|
+| N-01 | `adapters.py` (núcleo) | enviava `max_tokens` + `temperature` à API oficial da OpenAI | `dialect` (auto: host `api.openai.com` → contrato oficial; demais → compatível); corpo vindo de `openai_contract` | 13 em `test_adapters.py` (fio real em localhost) | 3 mutantes mortos | VALIDADA POR CONTRATO | real: 1 chamada autorizada (mesma de P-01) |
+| N-02 | plataforma × núcleo | `AdaptiveRouter` não era usado pela plataforma | `platform/adaptive.py` + `strategy: "adaptive"` em `Maestro.run`, workflows, planos e `/api/route`; schema v8 `run_categories` | 11 em `test_platform_adaptive.py` | 4 mutantes mortos (etapas contaminadas, circuito, ordem, exclusões) | VALIDADA EM INTEGRAÇÃO | real: notas de usuários sobre respostas de modelos reais |
+| N-03 | clientes HTTP | três formas do corpo `/chat/completions` divergiam | `maestro/openai_contract.py` é a fonte única do corpo para `adapters`, `providers` (inclui Azure) e `bridge`; transportes mantidos separados de propósito (cada um com seu tratamento de erros, streaming e cancelamento; `azure.py` fala com a API de gerenciamento, não com o chat) | `test_all_three_clients_share_one_contract` + suítes existentes | — | VALIDADA LOCALMENTE | — |
+| N-04 | descoberta | motor isolado | `Maestro.discovery_ingest/findings`, `GET/POST /api/discovery`, ferramentas MACS `descoberta.*` (negadas por padrão), SQLite por usuário apagado com a conta, auditoria | 9 em `test_discovery_integration.py` | — | VALIDADA EM INTEGRAÇÃO | fonte pública em rede: decisão do usuário (P-07) |
+| N-05 | documentação | termos científicos além do código | `ARQUITETURA.md` (integração e o que não existe), `MAVE.md` ("causa provável", não inferência causal), `EQUIPES.md`, `MOTOR_DESCOBERTA.md` | — | revisão de todas as ocorrências de "causal", "esquecimento catastrófico", "aprendizado contínuo" | RESOLVIDA | — |
+| N-06 | armazenamento | SQLite com conexão serializada | medido com `scripts/store_load.py`; replay adaptativo limitado a 5000 notas | `test_replay_cost_is_bounded` | ver §0.1 | VALIDADA LOCALMENTE | migração de banco não recomendada para o uso atual (§0.1) |
+| N-07 | MAVE | `integrity()` aceitava qualquer saída com o marcador de truncamento (forjável pelo projeto ou por adulteração); conferência do relatório não checava hash | hash do trecho guardado (`shown_sha256`); trecho truncado sem esse hash é recusado; relatório confere integridade | 2 em `test_mave.py` | 1 mutante morto | VALIDADA LOCALMENTE | relatórios antigos (sem `shown_sha256`) com saída truncada passam a ser "não verificáveis" |
+| N-08 | CLI | `python -m maestro bench --seeds 3` falhava ("unrecognized arguments") | `bench` repassa o restante a `maestro-bench` antes do argparse | `test_cli_bench.py` | — | VALIDADA LOCALMENTE | — |
+| N-09 | benchmark | comparação com baseline externo (RouteLLM) | não executada: exige instalar o pacote e baixar modelos/roteadores treinados (rede, dependências pesadas) e respostas de LLMs reais para ser comparável | — | — | BLOQUEADA POR DEPENDÊNCIA EXTERNA | autorização de instalação/rede e dados reais |
+| P-23 | MACS | timeout em thread | ver §1 | 3 + 3 mutantes | — | RESOLVIDA (local) | — |
+
+### 0.1 Medições (Linux, Python 3.13, local)
+
+- **Carga do Store** (`scripts/store_load.py --threads 1 4 16 64 --ops 200`): vazão estável em ~5 mil operações/s
+  (gravação + nota + reconstrução da política); sem erros, contagem de linhas exata e `PRAGMA integrity_check = ok`
+  em todos os níveis. Latência de gravação p50 0,15 ms em qualquer nível; p99 0,5 ms (1 thread), 20 ms (4),
+  93 ms (16), 430 ms (64). Conclusão: o lock único limita a vazão, não a correção; uma execução real leva
+  segundos no provedor, então ~5 mil operações/s de banco cobre uso individual e equipes pequenas. Para dezenas de
+  usuários simultâneos, o próximo passo é um pool de leitura em WAL ou outro banco — não feito (sem demanda medida).
+- **Replay adaptativo**: 20 000 notas ≈ 100 ms; limitado a 5000 (≈ 25 ms).
+- **Benchmark** (`python -m maestro bench --seeds 10 --extras`, 22 s): acurácia, custo, latência simulada, testes
+  estatísticos, ablação, partida a quente e diagnóstico **idênticos** aos de `benchmarks/results/results.json`;
+  só `routing_overhead_us` (tempo de relógio) difere. Resultado (utilidade, pareado por semente, Holm): adaptativo
+  com detecção de mudança vence regras em `drift` (+0,064), `drift_gradual` (+0,038) e `noisy_feedback` (+0,044);
+  **perde** em `outage` (−0,004), `novel` (−0,005), `faults` (−0,013) e `budget` (−0,022); empata nos demais.
+  Especialistas SIMULADOS; não diz nada sobre modelos reais.
+- **Verificação final** (árvore do commit desta revisão): `pytest` 1181 aprovados, 9 ignorados, 0 falhas; `ruff`
+  limpo; `build_site --check` ok; mutação geral 49/49; mutação da ponte 21/21 (3 âncoras atualizadas porque o
+  código foi movido para `openai_contract.py` — mesmas mutações, novo endereço).
+- **Gitleaks** (histórico completo): nenhum vazamento. Varredura de diretório acusa 2 tokens fictícios de teste em
+  caches `.pyc` não versionados.
 
 ## 1. Matriz
 
@@ -32,7 +73,7 @@ como commits/documentos do repositório; nada aqui afirma exame de material alé
 | P-20 | MACS — interrupção entre decisão e execução | P1 | `execute()` decidia e só depois executava; parada chegada no intervalo não valia | revalidação da parada imediatamente antes do handler | `test_halt_arriving_after_decision_still_blocks_execution`; mutante | RESOLVIDA | — | Agente |
 | P-21 | Store — exclusão de conta não atômica | P1 | ~30 DELETE em autocommit: queda deixava conta meio apagada | `delete_user` numa transação | `test_delete_user_is_all_or_nothing`; mutante | RESOLVIDA | — | Agente |
 | P-22 | Descoberta — negação ignorada | P2 | "sem multa" virava conformidade | negação imediata (pt/en, até uma palavra no meio) ignora o termo | `test_negated_terms_do_not_classify` | RESOLVIDA | — | Agente |
-| P-23 | MACS — ferramenta que estoura o tempo | P3 | a thread segue até terminar (Python não mata threads); o resultado é descartado | documentado; corrigir exigiria executar ferramentas em processo isolado | — | NÃO INICIADA | decisão de arquitetura (custo × benefício) | Agente |
+| P-23 | MACS — ferramenta que estoura o tempo | P3 | a thread seguia e podia iniciar novas ações | barreira de tempo (`platform/fence.py`): após o prazo nenhuma nova ação com efeito começa, inclusive em threads filhas; isolamento por processo avaliado e não adotado (ver §0) | 3 testes + 3 mutantes | RESOLVIDA (local) | requisição já enviada não é desfeita (limite documentado) | Agente |
 
 Totais: 23 itens — 13 RESOLVIDA (P-12 só em simulação), 3 PARCIAL, 6 BLOQUEADA, 1 NÃO INICIADA.
 

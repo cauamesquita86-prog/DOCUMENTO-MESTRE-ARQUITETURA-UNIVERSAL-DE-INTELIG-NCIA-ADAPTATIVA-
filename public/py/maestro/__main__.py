@@ -217,7 +217,13 @@ def main(argv=None) -> int:
     disc_args(dv)
     b = sub.add_parser("bench", help="benchmark (argumentos de maestro-bench)", add_help=False)
     b.add_argument("rest", nargs=argparse.REMAINDER)
-    a = ap.parse_args(argv)
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["bench"]:
+        # argparse.REMAINDER não captura argumentos que começam com "-" logo após o subcomando
+        # ("bench --seeds 3" falhava com "unrecognized arguments"): o restante vai direto para maestro-bench
+        from .benchmark import main as bench_main
+        return bench_main(args[1:])
+    a = ap.parse_args(args)
     if a.cmd == "demo":
         if not 1 <= a.tasks <= 10000:
             ap.error("--tasks deve estar entre 1 e 10000")
