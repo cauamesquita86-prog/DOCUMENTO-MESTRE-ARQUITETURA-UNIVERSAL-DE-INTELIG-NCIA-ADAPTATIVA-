@@ -17,7 +17,7 @@ import time
 from typing import Any
 
 from . import memory as mem
-from . import adaptive, planner, router, totp, workflows
+from . import adaptive, fence, planner, router, totp, workflows
 from .orchestrator import LABEL_RE, NeedsConfirmation, Platform, PlatformError, untrusted
 from .store import check_password
 from .vault import VaultError
@@ -546,6 +546,7 @@ class Maestro(Platform):
         return str(ws), False
 
     def mave_start(self, user_id: int, pid: Any, objective: Any, approved_fix: dict | None = None) -> dict:
+        fence.check("mave_start")
         self._macs_guard(user_id)
         from . import mave
         p = self._mave_project(user_id, pid)
@@ -961,6 +962,7 @@ class Maestro(Platform):
         self.store.x("DELETE FROM projects WHERE id=? AND user_id=?", (p, user_id))
 
     def add_memory(self, user_id: int, pid: Any, text: Any, source: str = "nota manual", run_id: int | None = None) -> dict:
+        fence.check("add_memory")
         p = self.project(user_id, pid)
         if not isinstance(text, str) or not text.strip():
             raise PlatformError("texto vazio")
@@ -978,6 +980,7 @@ class Maestro(Platform):
         return self.store.q("SELECT * FROM memories WHERE user_id=? AND project_id=? ORDER BY id DESC LIMIT 500", (user_id, p))
 
     def delete_memory(self, user_id: int, mid: Any) -> None:
+        fence.check("delete_memory")
         try:
             m = int(mid)
         except (TypeError, ValueError):
@@ -1074,7 +1077,7 @@ class Maestro(Platform):
                      + (f"\n\nResultados das subtarefas de que você depende:\n{deps}" if deps else ""))
                 return s["id"], self._call(user_id, run_id, f"subtarefa {s['id']} · {s['title']}", t, self._role_system(t), p, mt)
             with ThreadPoolExecutor(max_workers=len(level)) as ex:
-                for sid, res in ex.map(lambda s: do(s, idx[s["id"]]), level):
+                for sid, res in ex.map(fence.bind(lambda s: do(s, idx[s["id"]])), level):
                     outputs[sid] = res
                     steps.append(res)
         cons_t = pool[0]

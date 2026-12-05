@@ -557,3 +557,64 @@ def test_halt_arriving_after_decision_still_blocks_execution(m, u, monkeypatch):
                                                                "handler": lambda *a: ran.append(1)}))
     r = m.macs.execute(uid, "memoria.buscar", f"projeto:{pid}", {"project_id": pid})
     assert r["effect"] == DENY and "emergência" in r["reason"] and ran == []
+
+
+# -- P-23: barreira de tempo — nada com efeito começa depois do prazo ----------------------------------------------
+def _slow_then(action, delay=0.6):
+    seen = {}
+
+    def handler(mm, uid, args, deps):
+        time.sleep(delay)
+        try:
+            seen["result"] = action(mm, uid)
+        except BaseException as exc:  # noqa: BLE001
+            seen["error"] = exc
+        seen["done"] = True
+        return {"ok": True}
+    return handler, seen
+
+
+def _wait(seen, s=5.0):
+    end = time.time() + s
+    while "done" not in seen and time.time() < end:
+        time.sleep(0.05)
+
+
+def test_expired_tool_cannot_write_memory_after_timeout(m, u, monkeypatch):
+    uid, pid = u
+    before = len(m.memories(uid, pid))
+    h, seen = _slow_then(lambda mm, uid: mm.add_memory(uid, pid, "escrita tardia"))
+    monkeypatch.setitem(macs.TOOLS, "memoria.buscar", macs.Tool("memoria.buscar", "read", "lento", h))
+    with pytest.raises(macs.Transient, match="tempo limite"):
+        m.macs.execute(uid, "memoria.buscar", "*", {}, timeout=0.2)
+    _wait(seen)
+    assert isinstance(seen.get("error"), Exception) and "tempo limite do MACS" in str(seen["error"])
+    assert len(m.memories(uid, pid)) == before
+    assert any(h["action"] == "macs.exec_timeout" for h in m.macs.history(uid, 50))
+
+
+def test_expired_tool_cannot_call_provider_after_timeout(m, u, sim, monkeypatch):
+    uid, pid = u
+    o = m.connect(uid, "openai", "oa", "sim-key-aaaaaa", sim.base_url("openai"), trusted_base=True)
+    m.set_budget(uid, None, None, None, confirm_unknown=False)
+    n0 = len(sim.requests)
+    h, seen = _slow_then(lambda mm, uid: mm.run(uid, {"mode": "parallel", "prompt": "1+1", "targets": [
+        {"credential_id": o["id"], "model": "sim-gpt-a"}, {"credential_id": o["id"], "model": "sim-gpt-b"}]}))
+    monkeypatch.setitem(macs.TOOLS, "memoria.buscar", macs.Tool("memoria.buscar", "read", "lento", h))
+    with pytest.raises(macs.Transient):
+        m.macs.execute(uid, "memoria.buscar", "*", {}, timeout=0.2)
+    _wait(seen)
+    chat = [r for r in sim.requests[n0:] if r["path"].endswith("/chat/completions")]
+    assert chat == []  # nenhuma requisição chegou ao provedor (nem pelas threads filhas do modo paralelo)
+    assert not m.store.q("SELECT 1 FROM calls WHERE user_id=? AND status='ok'", (uid,))
+
+
+def test_fence_does_not_disturb_work_within_the_limit(m, u, sim, monkeypatch):
+    uid, pid = u
+    o = m.connect(uid, "openai", "oa", "sim-key-aaaaaa", sim.base_url("openai"), trusted_base=True)
+    m.set_budget(uid, None, None, None, confirm_unknown=False)
+    h, seen = _slow_then(lambda mm, uid: mm.run(uid, {"mode": "single", "prompt": "1+1", "targets": [
+        {"credential_id": o["id"], "model": "sim-gpt-a"}]}), delay=0)
+    monkeypatch.setitem(macs.TOOLS, "memoria.buscar", macs.Tool("memoria.buscar", "read", "rápido", h))
+    assert m.macs.execute(uid, "memoria.buscar", "*", {}, timeout=10)["effect"] == ALLOW
+    assert "error" not in seen and seen["result"]["steps"][0]["status"] == "ok"

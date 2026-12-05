@@ -29,6 +29,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from . import fence
 from .orchestrator import PlatformError
 
 ALLOW, DENY, REQUIRE_APPROVAL = "ALLOW", "DENY", "REQUIRE_APPROVAL"
@@ -289,6 +290,7 @@ def _t_mave_validate(m, uid, args, deps):
     r = m.mave_start(uid, pid, str(args.get("objective", "auditoria"))[:40])
     rid, end = r["run_id"], time.time() + float(args.get("wait_s", 300))
     while time.time() < end:
+        fence.check("espera da validação MAVE")
         d = m.mave_run_detail(uid, rid)
         if d["status"] not in ("na fila", "executando"):
             rep = d.get("report") or {}
@@ -674,11 +676,16 @@ class Macs:
             except BaseException as exc:  # noqa: BLE001  (repassado abaixo, nunca engolido)
                 box["error"] = exc
 
-        th = threading.Thread(target=work, daemon=True)
+        stop = threading.Event()
+        th = threading.Thread(target=fence.run_fenced(work, stop), daemon=True)
         th.start()
-        th.join(timeout or self.profile(user_id)["limits"]["step_timeout_s"])
+        limit = timeout or self.profile(user_id)["limits"]["step_timeout_s"]
+        th.join(limit)
         if th.is_alive():
-            raise Transient(f"{tool} excedeu o tempo limite (a thread segue até terminar; o resultado será descartado)")
+            stop.set()  # barreira: nenhuma nova ação com efeito começa após o prazo (ver platform/fence.py)
+            self.audit(user_id, "macs.exec_timeout", {"tool": tool, "limit_s": limit})
+            raise Transient(f"{tool} excedeu o tempo limite; a barreira impede novas ações com efeito, mas uma "
+                            "chamada já enviada pode ter concluído (resultado descartado)")
         if "error" in box:
             raise box["error"]
         self.audit(user_id, "macs.exec_done", {"tool": tool})

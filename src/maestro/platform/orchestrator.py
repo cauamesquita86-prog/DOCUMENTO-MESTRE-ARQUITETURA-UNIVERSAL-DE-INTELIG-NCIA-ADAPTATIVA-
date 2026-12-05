@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from ..redact import redact
+from . import fence
 from .providers import (_MODEL_RE, PROVIDERS, AuthError, Cancelled, ModelInfo, Provider, ProviderError,
                         ProviderTimeout, RateLimited, azure_endpoint)
 from .store import Store
@@ -343,9 +344,16 @@ class Platform:
             while True:  # retentativa só para 429/5xx/timeout, no máximo RETRIES vezes, com espera crescente
                 if job is not None and job.cancel.is_set():
                     raise Cancelled("cancelado antes do envio (o provedor não foi chamado)")
+                try:
+                    fence.check(f"envio a {label}")
+                except fence.FenceExpired as exc:
+                    raise Cancelled(str(exc) + " (o provedor não foi chamado)") from None
                 attempts += 1
                 try:
-                    if job is None:
+                    if job is None and fence.event() is not None:  # MACS: fluxo que a barreira consegue fechar
+                        r = prov.chat_stream(target["model"], system, prompt, lambda t: None, max_tokens=max_tokens,
+                                             timeout=CALL_TIMEOUT, cancel=fence.event())
+                    elif job is None:
                         r = prov.chat(target["model"], system, prompt, max_tokens=max_tokens, timeout=CALL_TIMEOUT)
                     else:  # execução em segundo plano: transmite e permite cancelar no meio
                         key = job.open_stream(label, step)
@@ -385,7 +393,7 @@ class Platform:
 
     def _parallel(self, user_id, run_id, step, targets, system, prompt, max_tokens):
         with ThreadPoolExecutor(max_workers=len(targets)) as ex:
-            futs = [ex.submit(self._call, user_id, run_id, step, t, system, prompt, max_tokens) for t in targets]
+            futs = [ex.submit(fence.bind(self._call), user_id, run_id, step, t, system, prompt, max_tokens) for t in targets]
             return [f.result() for f in futs]
 
     def _validate_targets(self, user_id: int, targets: Any) -> list[dict]:
@@ -501,8 +509,8 @@ class Platform:
                             "Não reescreva a resposta inteira; liste problemas concretos.")
                     tasks.append((t, rp))
                 with ThreadPoolExecutor(max_workers=max(1, len(tasks))) as ex:
-                    reviews = list(ex.map(lambda tr: self._call(user_id, run_id, "revisão cruzada", tr[0], system, tr[1],
-                                                                max_tokens), tasks))
+                    reviews = list(ex.map(fence.bind(lambda tr: self._call(user_id, run_id, "revisão cruzada", tr[0], system, tr[1],
+                                                                max_tokens)), tasks))
             consolidated = None
             if consolidator is not None:
                 ok = [a for a in answers if a["status"] == "ok"]
@@ -571,7 +579,7 @@ class Platform:
 
     def _parallel_roles(self, user_id, run_id, targets, prompt, max_tokens):
         with ThreadPoolExecutor(max_workers=len(targets)) as ex:
-            futs = [ex.submit(self._call_role, user_id, run_id, i, t, prompt, max_tokens) for i, t in enumerate(targets)]
+            futs = [ex.submit(fence.bind(self._call_role), user_id, run_id, i, t, prompt, max_tokens) for i, t in enumerate(targets)]
             return [f.result() for f in futs]
 
     # -- equipes -------------------------------------------------------------------
