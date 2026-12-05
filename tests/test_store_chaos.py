@@ -22,6 +22,7 @@ WORKER = textwrap.dedent('''
     sys.path.insert(0, sys.argv[4])
     from maestro.platform.store import Store
     s, wid, uid = Store(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+    open(sys.argv[1] + "." + wid + ".ready", "w").close()  # pronto: a janela de morte só começa depois disto
     rng = random.Random(wid)
     i = 0
     while True:
@@ -63,6 +64,11 @@ def test_sigkill_during_transactions_never_corrupts_or_splits(tmp_path):
     for rnd in range(6):
         procs = [subprocess.Popen([sys.executable, str(script), db, f"r{rnd}w{w}", str(uid), src],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for w in range(4)]
+        # Espera todos os processos estarem prontos (no Windows a partida do Python leva >1 s e a janela fixa matava
+        # os processos antes da 1ª transação: 0 confirmadas). A janela aleatória vale a partir daqui.
+        deadline = time.time() + 60
+        while not all(os.path.exists(f"{db}.r{rnd}w{w}.ready") for w in range(4)) and time.time() < deadline:
+            time.sleep(0.02)
         time.sleep(0.4 + rng.random() * 0.6)
         for p in procs:
             time.sleep(rng.random() * 0.05)
