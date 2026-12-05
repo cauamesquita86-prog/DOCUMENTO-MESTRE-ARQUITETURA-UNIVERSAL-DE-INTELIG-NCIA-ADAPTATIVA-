@@ -52,8 +52,12 @@ MUTANTS = [
      "tests/test_v08_security.py", "Gemini 400 de chave inválida não reconhecido"),
     ("platform/orchestrator.py", "self.vault = Vault(data_dir, allow_create=not has_secrets)", "self.vault = Vault(data_dir)",
      "tests/test_v09_robustness.py", "chave mestra perdida substituída em silêncio"),
-    ("platform/orchestrator.py", "self.store.spent_since(user_id, now - 86400) + pending + known", "self.store.spent_since(user_id, now - 86400) + known",
+    ("platform/orchestrator.py", "spent_d + pending + k", "spent_d + k",
      "tests/test_v09_robustness.py", "orçamento sem reserva concorrente"),
+    ("platform/store.py", "SUM(cost_nusd)", "SUM(cost_nusd) * 0",
+     "tests/test_platform_v07.py", "gasto em nano-dólar ignorado (N-23)"),
+    ("platform/store.py", '"UPDATE budget_reservations SET nusd = "', '"UPDATE budget_reservations SET usd = usd WHERE 0 AND nusd = "',
+     "tests/test_platform_v07.py", "reservas antigas não convertidas na migração v11 (N-23)"),
     ("resilience.py", "self.failures >= self.failure_threshold", "self.failures > self.failure_threshold",
      "tests/test_properties.py tests/test_isolation.py", "circuito abre uma falha tarde"),
     # MAVE 2.0: controles de integridade da correção automática

@@ -415,3 +415,68 @@ def test_v8_to_v9_migration_keeps_data_and_survives_interruption(tmp_path, monke
     cols = {r["name"] for r in m2.store.q("PRAGMA table_info(inflight_calls)")}
     assert {"user_id", "provider", "model", "est_usd", "started"} <= cols
     assert m2.store.spent_since(uid, 0) == 0.5  # dado antigo intacto
+
+
+def _to_v10(m, uid, costs):
+    for t in ("calls_nusd_ins", "calls_nusd_upd", "resv_nusd_ins"):
+        m.store.x(f"DROP TRIGGER {t}")
+    m.store.x("ALTER TABLE calls DROP COLUMN cost_nusd")
+    m.store.x("ALTER TABLE budget_reservations DROP COLUMN nusd")
+    for c in costs:
+        m.store.x("INSERT INTO calls(run_id, user_id, step, provider, model, status, cost_est, created, attempts, "
+                  "cost_known) VALUES (1,?,'r','openai','x','ok',?,1,1,1)", (uid, c))
+    m.store.x("INSERT INTO budget_reservations VALUES ('t', ?, 0.3, 1, 'outra-maquina:1:x')", (uid,))
+    m.store.x("UPDATE meta SET value='10' WHERE key='schema'")
+
+
+@pytest.mark.parametrize("costs,nano", [
+    ([0.1, 0.2], 300_000_000),                       # fracionários clássicos: soma exata
+    ([0.1] * 10, 1_000_000_000),                     # soma de floats daria 0.9999999999999999
+    ([1e-9, 2e-9, 3e-9], 6),                         # extremamente pequenos (resolução de 1 nano)
+    ([4_999_999.123456789, 0.000000001], 4_999_999_123_456_790),  # grandes quantias, sem perder o nano
+    ([-0.25, 0.5], 250_000_000)])                    # negativo (estorno/ajuste) somado corretamente
+def test_v10_to_v11_migration_converts_money_to_exact_nano(tmp_path, monkeypatch, costs, nano):
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    m = Maestro(str(tmp_path))
+    uid = m.store.create_user("n@x.io", "senha-forte-123")
+    _to_v10(m, uid, costs)
+    m2 = Maestro(str(tmp_path))
+    assert m2.store.spent_nusd_since(0, uid) == nano
+    assert m2.store.reserved_nusd(uid) == 300_000_000  # reserva de outra máquina preservada e convertida
+    assert m2.store.q("SELECT COUNT(*) AS n FROM calls WHERE cost_nusd IS NULL")[0]["n"] == 0
+
+
+def test_every_write_path_keeps_the_integer_in_sync(tmp_path, monkeypatch):
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    m = Maestro(str(tmp_path))
+    uid = m.store.create_user("w@x.io", "senha-forte-123")
+    cid = m.store.x("INSERT INTO calls(run_id, user_id, step, provider, model, status, cost_est, created, attempts, "
+                    "cost_known) VALUES (1,?,'r','openai','x','ok',0.7,1,1,1)", (uid,))
+    m.store.x("UPDATE calls SET cost_est = 0.123456789 WHERE id = ?", (cid,))
+    assert m.store.spent_nusd_since(0, uid) == 123_456_789 and m.store.spent_since(uid, 0) == 0.123456789
+
+
+def test_failed_commit_rolls_back_and_store_stays_usable(tmp_path, monkeypatch):
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    m = Maestro(str(tmp_path))
+    real = m.store._db
+
+    class Flaky:  # o COMMIT falha uma vez (ex.: SQLITE_BUSY além do tempo, disco cheio)
+        fail = True
+
+        def __getattr__(self, k):
+            return getattr(real, k)
+
+        def execute(self, sql, *a):
+            if sql == "COMMIT" and Flaky.fail:
+                Flaky.fail = False
+                raise sqlite3.OperationalError("database is locked")
+            return real.execute(sql, *a)
+    m.store._db = Flaky()
+    with pytest.raises(sqlite3.OperationalError):
+        with m.store.tx():
+            m.store.x("INSERT INTO budget_reservations(token, user_id, usd, created, owner) VALUES ('z', 1, 9, 1, 'o')")
+    assert not real.in_transaction
+    with m.store.tx():  # antes: "cannot start a transaction within a transaction"
+        pass
+    assert m.store.reserved_nusd() == 0  # a reserva do COMMIT recusado NÃO ficou

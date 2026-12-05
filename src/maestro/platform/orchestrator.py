@@ -33,7 +33,7 @@ from ..redact import redact
 from . import fence
 from .providers import (_MODEL_RE, PROVIDERS, AuthError, Cancelled, ModelInfo, Provider, ProviderError,
                         ProviderTimeout, RateLimited, azure_endpoint)
-from .store import Store
+from .store import NANO, Store
 from .vault import Vault, VaultError, hint
 
 MODES = ("single", "parallel", "sequential", "review", "consolidate", "team")
@@ -70,20 +70,49 @@ def usd(x) -> Decimal:
 OWNER = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"  # dono das reservas deste processo
 
 
-def _alive(owner: str) -> bool | None:
-    """Processo dono de uma reserva ainda vive? None = outra máquina (não dá para saber daqui)."""
+def _pid_alive(pid: int) -> bool | None:
+    """True/False = vivo/morto; None = indeterminado. NUNCA envia sinal: no Windows, ``os.kill(pid, 0)`` é
+    CTRL_C_EVENT (interromperia processos do console) — lá a consulta usa OpenProcess/GetExitCodeProcess."""
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            err = ctypes.get_last_error()
+            return False if err == 87 else (True if err == 5 else None)  # 87: PID inexistente; 5: existe, sem acesso
+        try:
+            code = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return None
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
     try:
-        host, pid, _ = owner.rsplit(":", 2)
-        if host != socket.gethostname():
-            return None
-        os.kill(int(pid), 0)
+        os.kill(pid, 0)  # POSIX: sinal 0 só testa a existência
         return True
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
-    except (ValueError, OSError):
+    except OSError:
         return None
+
+
+def _alive(owner: str) -> bool | None:
+    """Processo dono de uma reserva ainda vive? None = outra máquina ou indeterminado (não dá para saber daqui)."""
+    try:
+        host, pid, _ = owner.rsplit(":", 2)
+        if host != socket.gethostname():
+            return None
+        return _pid_alive(int(pid))
+    except ValueError:
+        return None
+
 
 GLOBAL_ENV = {"daily": "MAESTRO_GLOBAL_DAILY_USD", "monthly": "MAESTRO_GLOBAL_MONTHLY_USD"}
 
@@ -391,27 +420,31 @@ class Platform:
         # dois processos (ou threads) nunca leem o mesmo saldo e reservam os dois. A reserva fica no banco até o fim
         # da execução (ver _budget_scope); se o processo morrer, é liberada no próximo início (_release_dead_reservations).
         with self._budget_lock, self.store.tx():
-            pending = self.store.q("SELECT COALESCE(SUM(usd), 0) AS s FROM budget_reservations WHERE user_id=?",
-                                   (user_id,))[0]["s"]
-            checks = [("per_run", b["per_run"], known),
-                      ("daily", b["daily"], self.store.spent_since(user_id, now - 86400) + pending + known),
-                      ("monthly", b["monthly"], self.store.spent_since(user_id, now - 30 * 86400) + pending + known)]
+            # N-23: tudo em nano-dólar inteiro (somas exatas no banco) e comparado em Decimal
+            n = Decimal(NANO)
+            spent_d = Decimal(self.store.spent_nusd_since(now - 86400, user_id)) / n
+            spent_m = Decimal(self.store.spent_nusd_since(now - 30 * 86400, user_id)) / n
+            pending = Decimal(self.store.reserved_nusd(user_id)) / n
+            k = usd(known)
+            checks = [("per_run", b["per_run"], k), ("daily", b["daily"], spent_d + pending + k),
+                      ("monthly", b["monthly"], spent_m + pending + k)]
             if glob:
-                pend_all = self.store.q("SELECT COALESCE(SUM(usd), 0) AS s FROM budget_reservations")[0]["s"]
+                pend_all = Decimal(self.store.reserved_nusd()) / n
                 for name, window in (("daily", 86400), ("monthly", 30 * 86400)):
                     lim = glob.get(name)
-                    if lim is not None and usd(self.store.spent_since_all(now - window)) + usd(pend_all) + usd(known) > usd(lim):
+                    if lim is not None and Decimal(self.store.spent_nusd_since(now - window)) / n + pend_all + k > usd(lim):
                         raise PlatformError(f"teto GLOBAL {name} do operador excedido (limite US$ {lim:.6f}); "
                                             "nenhuma nova execução paga até o período virar ou o operador ajustar")
             for name, limit, value in checks:
-                if limit is not None and usd(value) > usd(limit):
+                if limit is not None and value > usd(limit):
                     pt = {"per_run": "por execução", "daily": "diário", "monthly": "mensal"}[name]
                     raise PlatformError(f"orçamento {name} ({pt}) excedido: estimativa US$ {value:.6f} (inclui execuções em "
                                         f"andamento) > limite US$ {limit:.6f}. Ajuste em Consumo e orçamento.")
             stack = getattr(self._local, "stack", None)
             if stack and known:
                 token = uuid.uuid4().hex
-                self.store.x("INSERT INTO budget_reservations VALUES (?,?,?,?,?)", (token, user_id, known, now, OWNER))
+                self.store.x("INSERT INTO budget_reservations(token, user_id, usd, created, owner) VALUES (?,?,?,?,?)",
+                             (token, user_id, known, now, OWNER))
                 stack[-1].append((user_id, token))
         return {"estimated_max_usd": round(known, 6), "unknown_price": unknown}
 
