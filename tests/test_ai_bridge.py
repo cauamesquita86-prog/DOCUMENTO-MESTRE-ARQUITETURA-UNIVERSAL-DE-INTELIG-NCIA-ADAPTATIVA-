@@ -187,7 +187,8 @@ def test_missing_identifiers_block_authenticity(monkeypatch, kw):
 @pytest.mark.unit
 def test_retry_only_on_transient(monkeypatch):
     monkeypatch.setattr(core, "COOLDOWN_S", 0)
-    fake, cfg, seen = _run_fake(monkeypatch, [providers.RateLimited("429"), providers.ProviderTimeout("t")], retries=2)
+    e503 = providers.ProviderError("HTTP 503"); e503.status = 503
+    fake, cfg, seen = _run_fake(monkeypatch, [providers.RateLimited("429"), e503], retries=2)
     orig = fake.chat
 
     def chat(*a, **k):
@@ -199,6 +200,14 @@ def test_retry_only_on_transient(monkeypatch):
     slept = []
     r = core.roundtrip_test(cfg, confirm_paid=True, sleep=slept.append)
     assert r.attempts == 3 and fake.calls == 3 and len(slept) == 2 and r.reached() == "ROUNDTRIP VALIDADO"
+
+    # timeout/502/504: o provedor pode ter processado e cobrado — nunca repetido automaticamente
+    for exc in (providers.ProviderTimeout("t"), providers.ProviderError("HTTP 504")):
+        if not isinstance(exc, providers.ProviderTimeout):
+            exc.status = 504
+        f3, c3, _ = _run_fake(monkeypatch, [exc, exc, exc], retries=2)
+        r3 = core.roundtrip_test(c3, confirm_paid=True, sleep=lambda s: None)
+        assert r3.attempts == 1 and r3.reached() != "ROUNDTRIP VALIDADO"
 
     e = providers.ProviderError("HTTP 400"); e.status = 400
     fake2, cfg2, _ = _run_fake(monkeypatch, [e, e, e], retries=2)

@@ -267,7 +267,12 @@ _TRANSIENT = (RateLimited, ProviderTimeout)
 
 
 def _transient(exc: ProviderError) -> bool:
-    return isinstance(exc, _TRANSIENT) or 500 <= (getattr(exc, "status", None) or 0) < 600
+    """Só repete o que o provedor certamente NÃO processou: 429 e 503. Timeout, 502 e 504 podem ter sido processados
+    (e cobrados) — repetir duplicaria a cobrança, então nunca são repetidos automaticamente."""
+    status = getattr(exc, "status", None) or 0
+    if isinstance(exc, ProviderTimeout) or status in (502, 504):
+        return False
+    return isinstance(exc, _TRANSIENT) or status == 503
 
 
 class _Lock:

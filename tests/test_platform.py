@@ -17,7 +17,7 @@ pytest.importorskip("cryptography")
 from maestro.platform import app as A  # noqa: E402
 from maestro.platform.orchestrator import NeedsConfirmation, Platform, PlatformError, compare, untrusted  # noqa: E402
 from maestro.platform.services import Maestro  # noqa: E402
-from maestro.platform.providers import PROVIDERS, AuthError, Provider, ProviderTimeout, RateLimited  # noqa: E402
+from maestro.platform.providers import PROVIDERS, AuthError, Provider, ProviderError, ProviderTimeout, RateLimited  # noqa: E402
 from maestro.platform.simulator import Simulator  # noqa: E402
 from maestro.platform.vault import Vault, VaultError  # noqa: E402
 
@@ -462,6 +462,7 @@ def test_successful_retry_after_timeout_is_not_reported_as_fully_known_cost(plat
     plat.set_budget(uid, None, None, None, confirm_unknown=True)
     import maestro.platform.orchestrator as O
     monkeypatch.setattr(O, "RETRY_BASE", 0.0)
+    monkeypatch.setattr(O, "RETRY_AFTER_TIMEOUT", True)  # opt-in explícito (padrão: não repete após timeout)
     real, n = Provider.chat, {"i": 0}
 
     def flaky(self, *a, **k):
@@ -473,8 +474,51 @@ def test_successful_retry_after_timeout_is_not_reported_as_fully_known_cost(plat
     r = plat.run(uid, {"mode": "single", "prompt": "1+1", "targets": t[:1], "max_tokens": 64})
     s = r["steps"][0]
     assert s["status"] == "ok" and s["attempts"] == 2 and "cost_note" in s
-    assert plat.store.q("SELECT cost_known FROM calls WHERE id=?", (s["call_id"],))[0]["cost_known"] == 0
+    row = plat.store.q("SELECT cost_known, cost_state FROM calls WHERE id=?", (s["call_id"],))[0]
+    assert row["cost_known"] == 0 and row["cost_state"] == "possibly_billed"
     assert plat.store.q("SELECT COUNT(*) AS n FROM inflight_calls")[0]["n"] == 0
+
+
+def _calls_with(plat, uid, t, monkeypatch, exc_factory):
+    import maestro.platform.orchestrator as O
+    monkeypatch.setattr(O, "RETRY_BASE", 0.0)
+    n = {"i": 0}
+    real = Provider.chat
+
+    def flaky(self, *a, **k):
+        n["i"] += 1
+        if n["i"] == 1:
+            raise exc_factory()
+        return real(self, *a, **k)
+    monkeypatch.setattr(Provider, "chat", flaky)
+    r = plat.run(uid, {"mode": "single", "prompt": "1+1", "targets": t[:1], "max_tokens": 64})
+    s = r["steps"][0]
+    row = plat.store.q("SELECT cost_est, cost_known, cost_state, attempts FROM calls WHERE id=?", (s["call_id"],))[0]
+    return n["i"], s, row
+
+
+def test_timeout_is_not_retried_by_default_and_cost_is_never_zero(plat, two, monkeypatch):
+    """Duplicação de cobrança: o provedor pode ter processado a chamada que expirou. Padrão: NÃO repete; registra
+    a estimativa (nunca zero) com estado 'possibly_billed'."""
+    uid, t = two
+    plat.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    plat.set_budget(uid, None, None, None, confirm_unknown=True)
+    calls, s, row = _calls_with(plat, uid, t, monkeypatch, lambda: ProviderTimeout("sem resposta"))
+    assert calls == 1 and s["status"] == "timeout"
+    assert row["cost_state"] == "possibly_billed" and row["cost_known"] == 0 and row["cost_est"] > 0
+    assert "pode ter cobrado" in s["error"]
+
+
+def test_gateway_timeout_502_504_not_retried_503_and_429_are(plat, two, monkeypatch):
+    uid, t = two
+    plat.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    plat.set_budget(uid, None, None, None, confirm_unknown=True)
+    calls, s, row = _calls_with(plat, uid, t, monkeypatch, lambda: ProviderError("x respondeu HTTP 504. y"))
+    assert calls == 1 and row["cost_state"] == "possibly_billed" and row["cost_est"] > 0
+    calls, s, row = _calls_with(plat, uid, t, monkeypatch, lambda: ProviderError("x respondeu HTTP 503. y"))
+    assert calls == 2 and s["status"] == "ok" and row["cost_state"] == "confirmed" and row["attempts"] == 2
+    calls, s, row = _calls_with(plat, uid, t, monkeypatch, lambda: RateLimited("429"))
+    assert calls == 2 and row["cost_state"] == "confirmed"
 
 
 def test_crash_between_recording_and_clearing_inflight_never_double_counts(tmp_path, sim, monkeypatch):

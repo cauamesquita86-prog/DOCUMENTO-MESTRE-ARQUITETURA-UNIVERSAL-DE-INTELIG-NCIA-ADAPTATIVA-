@@ -89,11 +89,15 @@ CREATE TABLE IF NOT EXISTS run_categories (run_id INTEGER PRIMARY KEY, user_id I
 CREATE TABLE IF NOT EXISTS budget_reservations (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, usd REAL NOT NULL, created REAL NOT NULL, owner TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS inflight_calls (id INTEGER PRIMARY KEY, run_id INTEGER, user_id INTEGER NOT NULL, step TEXT, provider TEXT NOT NULL, model TEXT NOT NULL, est_usd REAL, started REAL NOT NULL);
 """
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 NANO = 10 ** 9  # 1 US$ = 1e9 nano-dólares; inteiro exato até ~US$ 9 milhões por linha (2^53 nano)
 # conversão REAL -> nano: ROUND de x*1e9 recupera o valor decimal gravado (repr do float tem <=17 dígitos)
 _TO_NANO = "CAST(ROUND({col} * 1000000000.0) AS INTEGER)"
 MIGRATIONS = {
+    # v11 -> v12: estado explícito do custo de cada chamada (confirmed | estimated | possibly_billed |
+    # not_executed). Antes só havia cost_known 0/1, que não separava "estimado" de "talvez cobrado".
+    12: ["ALTER TABLE calls ADD COLUMN cost_state TEXT",
+         "UPDATE calls SET cost_state = CASE WHEN cost_known = 1 THEN 'confirmed' ELSE 'estimated' END"],
     # v10 -> v11 (N-23): valores monetários também em INTEIRO (nano-dólar). As somas do orçamento passam a ser
     # exatas (antes: soma de floats). As colunas REAL ficam por compatibilidade (relatórios, APIs, bancos antigos);
     # gatilhos mantêm o inteiro em TODO caminho de escrita, e os dados existentes são convertidos aqui.

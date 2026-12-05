@@ -44,6 +44,10 @@ MAX_TOKENS = 4096
 CALL_TIMEOUT = 90.0
 RETRIES = 2
 RETRY_BASE = 1.0
+# Repetir após TIMEOUT (ou 502/504) pode cobrar duas vezes: o provedor talvez tenha processado. Desligado por padrão;
+# só 429 e 503 (recusa explícita, não processado) são repetidos. Opt-in consciente: MAESTRO_RETRY_AFTER_TIMEOUT=1.
+RETRY_AFTER_TIMEOUT = os.environ.get("MAESTRO_RETRY_AFTER_TIMEOUT") == "1"
+_HTTP_CODE = re.compile(r" HTTP (\d{3})")
 MAX_CALLS_PER_RUN = 24
 MAX_CREDENTIALS = 20
 MAX_TEAMS = 50
@@ -59,6 +63,20 @@ BASE_SYSTEM = ("Você é um especialista dentro de uma equipe coordenada pelo MA
 
 MAX_VERIFY_CALLS = 5  # N-25
 MAX_USAGE_TOKENS = 10**8  # contagem de tokens acima disso numa chamada é tratada como inválida (custo desconhecido)
+
+
+def cost_state(res: dict, attempts: int, maybe_billed: bool, unexpected: bool) -> str:
+    """Estado do custo de uma chamada: ``confirmed`` (uso válido devolvido, sem tentativa incerta), ``estimated``
+    (concluída mas sem uso válido: vale a estimativa), ``possibly_billed`` (timeout/502/504/erro inesperado/cancelada
+    após o envio: o provedor pode ter cobrado; vale a estimativa, nunca zero) ou ``not_executed`` (nada enviado ou
+    recusa explícita do provedor)."""
+    if attempts == 0:
+        return "not_executed"
+    if maybe_billed or unexpected or (res.get("status") == "cancelled" and attempts):
+        return "possibly_billed"
+    if res.get("status") == "ok":
+        return "confirmed" if res.get("cost_usd") is not None else "estimated"
+    return "not_executed"
 
 
 def usage_tokens(v: Any) -> int | None:
@@ -528,9 +546,12 @@ class Platform:
                                              max_tokens=max_tokens, timeout=CALL_TIMEOUT, cancel=job.cancel)
                     break
                 except (RateLimited, ProviderTimeout, ProviderError) as exc:
-                    transient = isinstance(exc, (RateLimited, ProviderTimeout)) or " HTTP 5" in str(exc)
-                    if isinstance(exc, ProviderTimeout):
+                    m = _HTTP_CODE.search(str(exc))
+                    code = int(m.group(1)) if m else None
+                    uncertain = isinstance(exc, ProviderTimeout) or code in (502, 504)  # pode ter sido processada
+                    if uncertain:
                         maybe_billed = True
+                    transient = isinstance(exc, RateLimited) or code == 503 or (uncertain and RETRY_AFTER_TIMEOUT)
                     if not transient or isinstance(exc, AuthError) or attempts > RETRIES or time.time() - t0 > CALL_TIMEOUT:
                         raise
                     time.sleep(RETRY_BASE * 2 ** (attempts - 1))
@@ -567,8 +588,11 @@ class Platform:
                 (run_id, user_id, step, res["provider"], res["model"], res["status"], res.get("error"), res["latency_s"],
                  res["tokens_in"], res["tokens_out"],
                  (est or 0.0) if (unexpected is not None and attempts) or (res["status"] == "ok" and res["cost_usd"] is None)
-                 else (res["cost_usd"] or 0.0), time.time(),  # ok sem custo válido: estimativa, nunca zero
+                 or (maybe_billed and res["cost_usd"] is None)
+                 else (res["cost_usd"] or 0.0), time.time(),  # sem custo válido: estimativa, nunca zero
                  attempts, int(res["cost_usd"] is not None and not maybe_billed and unexpected is None)))
+            res["cost_state"] = cost_state(res, attempts, maybe_billed, unexpected is not None)
+            self.store.x("UPDATE calls SET cost_state=? WHERE id=?", (res["cost_state"], res["call_id"]))
             self.store.x("DELETE FROM inflight_calls WHERE id=?", (inflight,))
         if unexpected is not None:
             raise unexpected
