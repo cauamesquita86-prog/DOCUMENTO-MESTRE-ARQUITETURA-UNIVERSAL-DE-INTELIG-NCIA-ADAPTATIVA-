@@ -81,5 +81,5 @@ Windows, macOS × 3.10/3.13). Números exatos no relatório da rodada e na seç�
 2. Teto global não vale entre servidores (N-18).
 3. Sem métricas/alertas: incidentes são descobertos por usuários ou por leitura de log.
 4. Nenhum provedor validado com chamada real nesta fase (custo zero).
-5. Feedback adversarial: defesa `adaptive_audit` (auditoria por amostragem + quarentena) existe e foi medida só em SIMULAÇÃO; exige uma referência confiável e paga, gera falsos positivos com juiz honesto e não está ligada por padrão no servidor (ver BENCHMARK.md).
+5. Feedback adversarial: defesa `adaptive_audit` (auditoria por amostragem + quarentena) existe e foi calibrada e medida só em SIMULAÇÃO (0 falsos positivos com juiz honesto após calibração); exige uma referência confiável e paga, não detecta ataque parcial tardio de forma confiável e não está ligada por padrão no servidor; critérios de ativação em docs/auditoria_extrema/RELATORIO_INTELIGENCIA_ADAPTATIVA.md.
 6. Sem licença escolhida (ver [LICENCA.md](LICENCA.md)): bloqueia distribuição e contribuições externas.
