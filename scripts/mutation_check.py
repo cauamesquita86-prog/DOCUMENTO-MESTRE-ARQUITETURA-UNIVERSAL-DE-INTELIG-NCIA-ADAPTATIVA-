@@ -12,6 +12,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = [
+    # --- fase de maturidade: fila, retenção, CUSUM, política de repetição segura ---
+    ("workqueue.py", "WHERE id = ? AND token = ? AND status = 'leased'\",\n                             (json.dumps(", "WHERE id = ? AND status = 'leased'\",\n                             (json.dumps(", "tests/test_workqueue.py", "cerca ignorada: worker com lease vencido sobrescreve"),
+    ("workqueue.py", "            if row:  # mensagem repetida: idempotente\n                return row[0]\n", "", "tests/test_workqueue.py", "mensagem repetida duplica tarefa"),
+    ("workqueue.py", "                if n >= self.max_pending:", "                if False:", "tests/test_workqueue.py", "sem backpressure"),
+    ("memory.py", "                if self._n_eps > self.max_episodes * (1.0 + self.compact_slack):", "                if False:", "tests/test_memory_retention.py", "retenção por volume desligada"),
+    ("memory.py", "                    \" sum_latency, errors, first_ts, last_ts)\"", "                    \" sum_latency, errors, first_ts, last_ts) SELECT * FROM (SELECT 1) WHERE 0 AND\"", "tests/test_memory_retention.py", "compactação sem agregar (perde conhecimento)"),
+    ("feedback.py", "            if c > self.cusum_h and key not in self.quarantined:", "            if False:", "tests/test_feedback_trust.py", "CUSUM sem efeito"),
+    ("feedback.py", "        hot = category is not None and (not self.usable(category) or self.suspicious(category))", "        hot = category is not None and not self.usable(category)", "tests/test_feedback_trust.py", "sem auditoria extra sob suspeita"),
+    ("platform/orchestrator.py", "transient = isinstance(exc, RateLimited) or code == 503 or (uncertain and RETRY_AFTER_TIMEOUT)", "transient = isinstance(exc, (RateLimited, ProviderTimeout)) or code in (502, 503, 504)", "tests/test_platform.py", "repete após timeout (cobrança dupla)"),
+    ("platform/orchestrator.py", "                 or (maybe_billed and res[\"cost_usd\"] is None)\n", "", "tests/test_platform.py", "talvez cobrado registrado como zero"),
+    ("bridge/core.py", "    if isinstance(exc, ProviderTimeout) or status in (502, 504):\n        return False\n", "", "tests/test_ai_bridge.py", "bridge repete após timeout"),
     ("server.py", 'if self.headers.get("X-Maestro-Request") != "1":', 'if False:', "tests/test_server.py", "sem cabeçalho anti-CSRF"),
     ("server.py", "if origin and origin.split", "if False and origin.split", "tests/test_server.py", "sem verificação de Origin"),
     ("server.py", "if not 0 <= length <= MAX_BODY:", "if not 0 <= length <= MAX_BODY * 1000:", "tests/test_server.py", "sem limite de corpo"),

@@ -26,7 +26,7 @@ nenhum provedor real, nenhum cliente real.
 | empresa | utilidade Maestro | utilidade regras fixas | ganho médio (mín.) | sementes com ganho | quarentenas | evidência íntegra | fila concluída |
 |---|---|---|---|---|---|---|---|
 | A — backoffice | 0,7061 | 0,6792 | +0,0269 (+0,0226) | 3/3 | 5, 3, 5 | sim | sim |
-| B — atendimento | 0,7586 | 0,7277 | +0,0309 | 3/3 | ver saída | sim | sim |
+| B — atendimento | 0,7586 | 0,7277 | +0,0309 (+0,0233) | 3/3 | 3, 3, 3 | sim | sim |
 
 Exemplo (A, semente 0): acerto 83,0% (Maestro) × 76,3% (regras fixas); 900 tarefas; 3 mudanças de regime, 7 aberturas
 de circuito, 5 quarentenas (primeira no passo 346); latência de orquestração p50 0,20 ms, p99 0,77 ms.
