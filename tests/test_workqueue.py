@@ -192,3 +192,73 @@ def test_slow_workers_reclaimed_across_processes(tmp_path):
     # as longas estouram o lease a cada tentativa: vão para dead-letter em vez de travar a fila
     assert st["done"] == 8 and st["dead"] == 2
     assert {d["key"] for d in q.dead_letters()} == {"s0", "s1"}
+
+
+def test_effect_runs_at_most_once_across_redelivery(tmp_path):
+    from maestro.workqueue import EffectUncertain
+    c = Clock()
+    q = WorkQueue(str(tmp_path / "q.db"), lease_seconds=10, max_attempts=5, clock=c)
+    q.enqueue({"to": "x"}, key="mail")
+    calls = []
+    a = q.claim("w1")
+    assert q.effect(a, "enviar", lambda: calls.append(1) or "id-1") == "id-1"
+    c.t += 11  # w1 morre ANTES de complete: lease vence, tarefa é reentregue
+    b = q.claim("w2")
+    assert q.effect(b, "enviar", lambda: calls.append(2) or "id-2") == "id-1"  # não reexecuta: devolve o gravado
+    q.complete(b, "ok")
+    assert calls == [1]
+    # efeito iniciado e nunca confirmado: a reentrega NÃO o repete às cegas
+    q.enqueue({}, key="pay")
+    d = q.claim("w1")
+    with pytest.raises(RuntimeError):
+        q.effect(d, "cobrar", lambda: (_ for _ in ()).throw(RuntimeError("morreu no meio")))
+    c.t += 11
+    e = q.claim("w2")
+    with pytest.raises(EffectUncertain):
+        q.effect(e, "cobrar", lambda: calls.append(3))
+    assert 3 not in calls and q.uncertain_effects()[0]["task"] == "pay"
+    assert q.effect(e, "cobrar", lambda: "refeito", retry_uncertain=True) == "refeito"  # opt-in (destino idempotente)
+
+
+def test_effect_requires_current_lease(tmp_path):
+    c = Clock()
+    q = WorkQueue(str(tmp_path / "q.db"), lease_seconds=10, clock=c)
+    q.enqueue({}, key="k")
+    old = q.claim("lento")
+    c.t += 11
+    q.claim("novo")
+    with pytest.raises(StaleLease):
+        q.effect(old, "x", lambda: 1)
+
+
+EFFECT_WORKER = r"""
+import os, sys
+sys.path.insert(0, %(src)r)
+from maestro.workqueue import WorkQueue, run_worker
+q = WorkQueue(%(db)r, lease_seconds=0.5, max_attempts=4)
+def h(p, lease):
+    def act():
+        with open(%(log)r + "." + str(os.getpid()), "a") as f:
+            f.write(p["k"] + "\n")
+        if p["k"] == "die" and lease.attempt == 1:
+            os._exit(9)  # morre DEPOIS do efeito e ANTES de registrá-lo
+        return "ok"
+    return q.effect(lease, "side", act)
+run_worker(q, sys.argv[1], h, idle_exit=1.5)
+"""
+
+
+def test_effect_crash_window_goes_to_dead_letter_not_duplicated(tmp_path):
+    q = WorkQueue(str(tmp_path / "q.db"), max_attempts=4)
+    for k in ("a", "die", "b"):
+        q.enqueue({"k": k}, key=k)
+    code = EFFECT_WORKER % {"src": SRC, "db": str(tmp_path / "q.db"), "log": str(tmp_path / "fx")}
+    p1 = subprocess.Popen([sys.executable, "-c", code, "w1"])
+    p1.wait(timeout=60)
+    p2 = subprocess.Popen([sys.executable, "-c", code, "w2"])
+    p2.wait(timeout=60)
+    effects = [line.strip() for f in tmp_path.glob("fx.*") for line in open(f)]
+    assert effects.count("die") == 1  # o efeito incerto NÃO foi repetido
+    st = q.stats()
+    assert st["done"] == 2 and st["dead"] == 1
+    assert q.dead_letters()[0]["key"] == "die" and "EffectUncertain" in q.dead_letters()[0]["error"]

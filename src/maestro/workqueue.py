@@ -4,7 +4,7 @@ Escolha de projeto: a solução mais simples que atende aos requisitos medidos. 
 registro de resultados; não há processo coordenador (nada para cair): qualquer processo enfileira, qualquer worker
 reivindica. Semântica:
 
-* **entrega pelo menos uma vez com efeito exatamente uma vez no resultado**: o worker reivindica a tarefa com um
+* **entrega pelo menos uma vez; resultado registrado uma única vez**: o worker reivindica a tarefa com um
   *lease* (prazo) e um **token de cerca** (fencing token) crescente. ``complete``/``fail`` só valem com o token
   vigente — um worker lento cujo lease expirou e foi reentregue não sobrescreve o resultado do novo dono;
 * **idempotência na entrada**: ``enqueue`` com a mesma ``key`` devolve a tarefa existente (mensagem repetida);
@@ -12,6 +12,10 @@ reivindica. Semântica:
 * **dead-letter**: após ``max_attempts`` reivindicações sem sucesso a tarefa vai para ``dead`` (não some);
 * **backpressure**: ``enqueue`` recusa (``QueueFull``) acima de ``max_pending`` tarefas não concluídas;
 * **ordem**: por prioridade e depois por ordem de chegada; não há garantia de ordem entre workers (documentado).
+* **efeitos externos**: a fila NÃO garante execução única do handler (um worker pode morrer depois de agir e antes
+  de confirmar). Para efeitos fora da fila use ``queue.effect(lease, nome, fn)``: no máximo uma execução; se uma
+  tentativa anterior iniciou e não confirmou, a tarefa vai para a dead-letter como ``EffectUncertain`` em vez de
+  repetir o efeito às cegas.
 
 Limite honesto: SQLite coordena processos na MESMA máquina (ou em sistema de arquivos com locks POSIX corretos).
 Para várias máquinas a mesma interface deve ir para um banco servidor (ex.: PostgreSQL com ``FOR UPDATE SKIP
@@ -47,6 +51,15 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_ready ON tasks(status, priority DESC, id);
 CREATE TABLE IF NOT EXISTS workers (name TEXT PRIMARY KEY, last_seen REAL NOT NULL, processed INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS effects (
+    key TEXT PRIMARY KEY,
+    task_key TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('started', 'done')),
+    token INTEGER NOT NULL,
+    started_at REAL NOT NULL,
+    finished_at REAL,
+    result TEXT
+);
 """
 
 
@@ -56,6 +69,12 @@ class QueueFull(RuntimeError):
 
 class StaleLease(RuntimeError):
     """O worker perdeu o lease (expirou e a tarefa foi reentregue); o resultado dele é descartado."""
+
+
+class EffectUncertain(RuntimeError):
+    """Uma tentativa anterior INICIOU este efeito externo e morreu antes de registrar o fim: não se sabe se ele
+    aconteceu. A fila NÃO o repete sozinha (pode ser um e-mail, um pagamento, uma chamada cobrada); a tarefa vai
+    para a dead-letter com este motivo, para decisão humana ou para uma verificação no sistema externo."""
 
 
 @dataclass(frozen=True)
@@ -168,6 +187,50 @@ class WorkQueue:
             return state
         return self._tx(tx)
 
+    def effect(self, lease: Lease, name: str, fn: Callable[[], Any], retry_uncertain: bool = False) -> Any:
+        """Executa um efeito externo NO MÁXIMO UMA VEZ por (tarefa, nome), entre reentregas.
+
+        * já concluído numa tentativa anterior → devolve o resultado gravado, sem executar de novo;
+        * iniciado e não concluído (worker morreu no meio) → ``EffectUncertain``, salvo ``retry_uncertain=True``
+          (use só quando o efeito é idempotente no destino, ex.: requisição com chave de idempotência);
+        * o registro de início é gravado ANTES do efeito e o de fim DEPOIS — a janela de incerteza não some
+          (é física), mas deixa de ser silenciosa.
+
+        Exige o lease vigente (``StaleLease`` se perdido), então um worker lento não inicia efeito de tarefa alheia.
+        """
+        ekey = f"{lease.key}\x1f{name}"
+
+        def begin(db):
+            if db.execute("SELECT 1 FROM tasks WHERE id = ? AND token = ? AND status = 'leased'",
+                          (lease.id, lease.token)).fetchone() is None:
+                raise StaleLease(lease.key)
+            row = db.execute("SELECT state, result FROM effects WHERE key = ?", (ekey,)).fetchone()
+            if row is not None and row[0] == "done":
+                return ("done", json.loads(row[1]))
+            if row is not None and not retry_uncertain:
+                raise EffectUncertain(f"efeito {name!r} da tarefa {lease.key!r} foi iniciado e não confirmado")
+            db.execute("INSERT INTO effects (key, task_key, state, token, started_at) VALUES (?, ?, 'started', ?, ?)"
+                       " ON CONFLICT(key) DO UPDATE SET state = 'started', token = excluded.token,"
+                       " started_at = excluded.started_at", (ekey, lease.key, lease.token, self.clock()))
+            return ("run", None)
+
+        state, out = self._tx(begin)
+        if state == "done":
+            return out
+        out = fn()
+
+        def end(db):
+            db.execute("UPDATE effects SET state = 'done', finished_at = ?, result = ? WHERE key = ?",
+                       (self.clock(), json.dumps(out, sort_keys=True), ekey))
+        self._tx(end)  # grava mesmo se o lease venceu: o efeito ACONTECEU e isso precisa ficar registrado
+        return out
+
+    def uncertain_effects(self) -> list[dict[str, Any]]:
+        """Efeitos iniciados e nunca confirmados (candidatos a verificação manual)."""
+        rows = self._db.execute("SELECT key, task_key, started_at FROM effects WHERE state = 'started'"
+                                " ORDER BY started_at").fetchall()
+        return [{"effect": k.split("\x1f", 1)[1], "task": t, "started_at": a} for k, t, a in rows]
+
     # -- consulta / operação ------------------------------------------------
     def result(self, key: str) -> dict[str, Any] | None:
         row = self._db.execute("SELECT status, result, error, attempts FROM tasks WHERE key = ?", (key,)).fetchone()
@@ -207,6 +270,11 @@ def run_worker(queue: WorkQueue, name: str, handler: Callable[[Any], Any], idle_
                poll: float = 0.02, max_tasks: int | None = None) -> int:
     """Laço de worker: reivindica, executa ``handler(payload)``, conclui. Exceção do handler = falha com reentrega
     até o limite. Sai após ``idle_exit`` s sem trabalho (None = nunca). Devolve quantas tarefas concluiu."""
+    import inspect
+    try:  # handler(payload, lease) recebe o lease para usar ``queue.effect``
+        wants_lease = len(inspect.signature(handler).parameters) >= 2
+    except (TypeError, ValueError):
+        wants_lease = False
     done, idle_since = 0, time.monotonic()
     while max_tasks is None or done < max_tasks:
         lease = queue.claim(name)
@@ -217,7 +285,13 @@ def run_worker(queue: WorkQueue, name: str, handler: Callable[[Any], Any], idle_
             continue
         idle_since = time.monotonic()
         try:
-            res = handler(lease.payload)
+            res = handler(lease.payload) if not wants_lease else handler(lease.payload, lease)
+        except EffectUncertain as exc:  # não repetir: vai para a dead-letter com o motivo
+            try:
+                queue.fail(lease, f"EffectUncertain: {exc}", retry=False)
+            except StaleLease:
+                pass
+            continue
         except Exception as exc:  # noqa: BLE001 — a falha vira dado na fila
             try:
                 queue.fail(lease, f"{type(exc).__name__}: {exc}")
