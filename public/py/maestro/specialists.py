@@ -235,9 +235,19 @@ class Specialist(ABC):
         Um domínio ``"*"`` cobre qualquer categoria; ``"math"`` cobre
         ``"math"`` e ``"math.*"``; uma categoria completa casa exatamente.
         """
-        for d in self.domains:
-            if d == "*" or d == category or category.startswith(d + "."):
+        doms = self.domains
+        if getattr(self, "_dom_src", None) is not doms:  # ``domains`` pode ser reatribuído: refaz o índice
+            self._dom_set, self._dom_src = frozenset(doms), doms
+        ds = self._dom_set
+        if "*" in ds or category in ds:
+            return True
+        # "d" cobre a categoria sse d + "." é prefixo dela, i.e. d é um prefixo que termina antes de um ponto:
+        # O(profundidade) em vez de O(nº de domínios) (antes: 86% do tempo com 2048 categorias declaradas).
+        i = category.find(".")
+        while i != -1:
+            if category[:i] in ds:
                 return True
+            i = category.find(".", i + 1)
         return False
 
     @abstractmethod
