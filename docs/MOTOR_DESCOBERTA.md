@@ -33,6 +33,17 @@ Registro esperado (JSON: lista de objetos; CSV: cabeçalho). Obrigatórios: `org
 | Simulado | Achados só de fixture saem rotulados "SIMULADO — dado de fixture, não é descoberta real" e não aparecem no `report` padrão. |
 | Ação externa | Nenhuma. O motor não contata empresas. Contato comercial continua exigindo aprovação humana (MACS). |
 
+## Integração com a plataforma (N-04)
+
+| Caminho | Como |
+|---|---|
+| Usuário | `POST /api/discovery` `{"records": [...], "label": "..."}` → relatório; `GET /api/discovery` → achados com evidências. `Maestro.discovery_ingest` / `discovery_findings`. |
+| Agentes | Só pelo MACS: ferramentas `descoberta.processar` (`write_internal`) e `descoberta.consultar` (`read`), **fora do perfil padrão** (negadas até o proprietário conceder); sujeitas a kill switch, nível e barreira de tempo. O resultado de `consultar` sai marcado `untrusted_data`. |
+| Armazenamento | Um SQLite por usuário em `<dados>/discovery/<id>.sqlite3`, apagado com a conta; cada ingestão é auditada (`discovery.ingest`). |
+| Contas de demonstração | Sem acesso (lista de rotas permitidas das demonstrações não inclui a descoberta). |
+
+Origem dos dados enviados pela plataforma: `local` (dado do usuário). Continua não havendo fonte em rede.
+
 ## Limitações
 
 - Não há fonte pública em rede. Acrescentar uma (por exemplo, dados abertos de CNPJ) exige escolher a fonte,
