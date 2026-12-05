@@ -395,7 +395,9 @@ def run_cmd(cmd: list[str], cwd: str, env: dict, timeout: int, secrets: list[str
     lint = [ln for ln in text.splitlines() if _LINT_LINE.match(ln)][:5000]
     return Evidence(" ".join(cmd), p.returncode, round(time.time() - t0, 2), t0, shown,
                     hashlib.sha256(text.encode()).hexdigest(), len(text), None,
-                    {"diag": extract(text), "lint": lint, "lint_count": len(lint)})
+                    {"diag": extract(text), "lint": lint, "lint_count": len(lint),
+                     # hash do trecho GUARDADO: com saída truncada, o hash completo não pode ser conferido pelo trecho
+                     "shown_sha256": hashlib.sha256(shown.encode()).hexdigest()})
 
 
 # arquivos de teste nunca são alterados por correções (inclui nomes em português: teste_x.py, testes/)
@@ -450,7 +452,14 @@ class Verifier:
 
     @staticmethod
     def integrity(ev: Evidence) -> bool:
-        return hashlib.sha256(ev.output_tail.encode()).hexdigest() == ev.output_sha256 or "[… trecho omitido …]" in ev.output_tail
+        """O trecho guardado é o que foi produzido? Antes, qualquer texto contendo o marcador de truncamento passava
+        (a própria saída do projeto, ou uma evidência adulterada, podia incluí-lo). Agora o trecho truncado é conferido
+        pelo seu próprio hash; sem esse hash, um trecho truncado não é verificável e é recusado."""
+        h = hashlib.sha256(ev.output_tail.encode()).hexdigest()
+        if h == ev.output_sha256:
+            return True
+        shown = (ev.extra or {}).get("shown_sha256")
+        return bool(shown) and h == shown and ev.output_bytes > len(ev.output_tail)
 
 
 # -- motor ---------------------------------------------------------------------------------------------------
@@ -906,7 +915,11 @@ def verify_report(rep: dict) -> list[str]:
             problems.append(f"{r['id']}: 'simulação' com nível {r['level']}")
         ev = r.get("evidence")
         if approved and ev and r["id"] in parsers and not ev["command"].startswith("[") and "correção" not in r.get("detail", ""):
-            ok, _ = Verifier.passed(parsers[r["id"]], Evidence(**ev))
+            e = Evidence(**ev)
+            if not Verifier.integrity(e):
+                problems.append(f"{r['id']}: evidência adulterada (hash não confere)")
+                continue
+            ok, _ = Verifier.passed(parsers[r["id"]], e)
             if ok is not True:
                 problems.append(f"{r['id']}: evidência não sustenta a aprovação")
     for f in rep.get("fixes", []):

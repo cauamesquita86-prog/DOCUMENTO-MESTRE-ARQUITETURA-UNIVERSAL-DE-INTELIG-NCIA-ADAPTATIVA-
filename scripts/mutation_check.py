@@ -92,6 +92,7 @@ MUTANTS = [
     ("platform/macs.py", "            stop.set()  # barreira", "            pass  # barreira", "tests/test_macs.py", "MACS sem barreira após o tempo limite (P-23)"),
     ("platform/orchestrator.py", "ex.submit(fence.bind(self._call), user_id", "ex.submit(self._call, user_id", "tests/test_macs.py", "barreira não propagada às threads do modo paralelo"),
     ("platform/services.py", '        fence.check("add_memory")\n', "", "tests/test_macs.py", "escrita de memória sem barreira"),
+    ("platform/mave.py", "return bool(shown) and h == shown and ev.output_bytes > len(ev.output_tail)", 'return "[… trecho omitido …]" in ev.output_tail', "tests/test_mave.py", "MAVE aceita marcador de truncamento forjado"),
 ]
 
 
