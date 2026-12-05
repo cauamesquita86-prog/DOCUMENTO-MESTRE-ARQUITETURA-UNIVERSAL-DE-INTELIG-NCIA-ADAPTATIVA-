@@ -75,7 +75,7 @@ jobs:
           [[ "$ISSUE" =~ ^[0-9]+$ ]] || { echo "issue inválida"; exit 0; }
           { head -c 60000 relatorio-provedores.md 2>/dev/null; echo; echo "Execução: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; } > comentario.md
           gh issue comment "$ISSUE" --repo "${{ github.repository }}" --body-file comentario.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: relatorio-provedores-${{ inputs.acao }}
