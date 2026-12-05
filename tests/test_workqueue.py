@@ -189,9 +189,12 @@ def test_slow_workers_reclaimed_across_processes(tmp_path):
     for p in procs:
         p.wait(timeout=60)
     st = q.stats()
-    # as longas estouram o lease a cada tentativa: vão para dead-letter em vez de travar a fila
-    assert st["done"] == 8 and st["dead"] == 2
-    assert {d["key"] for d in q.dead_letters()} == {"s0", "s1"}
+    # Garantias (independentes do escalonamento): a fila não trava, toda tarefa termina em UM estado final, as curtas
+    # sempre concluem e só as longas podem ir para dead-letter. Se ninguém retomar uma longa antes de ela terminar,
+    # o ack com o token ainda válido é legítimo (num runner lento isso ocorreu: 9 concluídas) — não é duplicação.
+    assert st["done"] + st["dead"] == 10 and st["pending"] == 0 and st["leased"] == 0
+    dead = {d["key"] for d in q.dead_letters()}
+    assert dead <= {"s0", "s1"} and st["dead"] == len(dead)
 
 
 def test_effect_runs_at_most_once_across_redelivery(tmp_path):
