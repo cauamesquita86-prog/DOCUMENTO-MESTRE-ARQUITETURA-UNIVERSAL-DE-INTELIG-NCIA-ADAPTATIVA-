@@ -39,6 +39,7 @@ from .benchmark import default_roster
 from .coordinator import Coordinator
 from .demo import USER_CATEGORIES, parse_user_payload
 from .memory import ExperienceStore
+from .observability import REGISTRY, process_gauges
 from .redact import redact
 from .routing import AdaptiveRouter
 from .specialists import InvalidInput, ToolSpecialist
@@ -55,6 +56,7 @@ MAX_SESSIONS_PER_CLIENT = 20  # por IP; folga para redes com NAT (escritórios, 
 MAX_CONNECTIONS = 64
 CONNECTION_TIMEOUT = 10.0  # s sem receber dados: conexão ociosa é fechada (contra slowloris)
 CORE_HISTORY = 500
+SESSION_MAX_EPISODES = 2000
 RATE = {"api": (60, 60.0), "scenario": (8, 60.0)}  # (requisições, janela em s) por cliente
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/static/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -105,11 +107,13 @@ class Session:
     def __init__(self, owner: str = "") -> None:
         self.owner = owner
         self.created = self.seen = time.monotonic()
-        self.memory = ExperienceStore(":memory:", namespace="visitante")
+        # limitada: uma sessão longa não cresce a RAM sem fim (episódios antigos viram agregados)
+        self.memory = ExperienceStore(":memory:", namespace="visitante", max_episodes=SESSION_MAX_EPISODES,
+                                      max_events=SESSION_MAX_EPISODES)
         self.router = AdaptiveRouter(seed=secrets.randbelow(10**6))
         self.specialists = default_roster(secrets.randbelow(10**6)) + [ToolSpecialist("ferramenta_exata")]
         self.core = Coordinator(self.specialists, self.router, memory=self.memory, max_attempts=2,
-                                max_history=CORE_HISTORY)
+                                max_history=CORE_HISTORY, metrics=REGISTRY)
         self.history: deque[dict[str, Any]] = deque(maxlen=MAX_HISTORY)
         self.lock = threading.Lock()
 
@@ -338,6 +342,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "version": __version__})
         elif path == "/api/info":
             self._json(200, info())
+        elif path == "/metrics":  # exportação Prometheus (agregada, sem dados de sessão nem conteúdo)
+            process_gauges(REGISTRY)
+            REGISTRY.set("maestro_sessions", len(self.server.sessions))  # type: ignore[attr-defined]
+            self._send(200, REGISTRY.prometheus().encode(), "text/plain; version=0.0.4; charset=utf-8", None)
         elif path == "/api/metrics":
             sess = self.server.sessions.find(self._sid())  # type: ignore[attr-defined]
             self._json(200, empty_metrics() if sess is None else session_metrics(sess))
