@@ -33,6 +33,13 @@ def test_classify_is_deterministic_and_multilingual():
     assert classify("tudo bem por aqui") == []
 
 
+def test_negated_terms_do_not_classify():
+    assert classify("Sem multa e nenhuma reclamação registrada") == []
+    assert classify("no complaints, but a legacy system outage") == ["tecnologia"]
+    assert classify("não há fila; o custo subiu") == ["custos"]
+    assert classify("multa recebida, sem atraso") == ["conformidade"]
+
+
 def test_pipeline_dedupes_across_sources_and_keeps_every_evidence(tmp_path):
     j = tmp_path / "a.json"
     j.write_text(json.dumps([{"organization": "Acme Ltda", "problem": "Retrabalho em planilha manual",

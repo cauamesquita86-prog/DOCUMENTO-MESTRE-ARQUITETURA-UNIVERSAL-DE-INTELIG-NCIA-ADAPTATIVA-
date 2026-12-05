@@ -37,5 +37,6 @@ Registro esperado (JSON: lista de objetos; CSV: cabeçalho). Obrigatórios: `org
 
 - Não há fonte pública em rede. Acrescentar uma (por exemplo, dados abertos de CNPJ) exige escolher a fonte,
   conferir licença e termos de uso, e liberar o host no ambiente — decisão do proprietário.
-- A classificação por termos não entende contexto ("sem multa" conta como conformidade).
+- A classificação por termos ignora negação imediata ("sem multa", "no complaints", até uma palavra entre a
+  negação e o termo), mas não entende contexto mais amplo nem ironia.
 - A deduplicação depende das categorias: o mesmo problema descrito com palavras de categorias diferentes gera dois achados.

@@ -221,14 +221,28 @@ class Finding:
         return d
 
 
+_NEG = re.compile(r"(?:\b(?:sem|nao|nenhum|nenhuma|nunca|no|not|without|zero)\b\W+(?:\w+\W+)?)$")
+
+
+def _ascii(s: str) -> str:
+    return unicodedata.normalize("NFKD", s.lower()).encode("ascii", "ignore").decode()
+
+
 def classify(text: str) -> list[str]:
-    t = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
+    """Categorias cujos termos aparecem SEM negação logo antes ("sem multa", "no complaints" não contam)."""
+    t = _ascii(text)
     out = []
     for cat, terms in CATEGORIES.items():
+        hit = False
         for term in terms:
-            if unicodedata.normalize("NFKD", term).encode("ascii", "ignore").decode() in t:
-                out.append(cat)
+            for mt in re.finditer(re.escape(_ascii(term)), t):
+                if not _NEG.search(t[max(0, mt.start() - 40):mt.start()]):
+                    hit = True
+                    break
+            if hit:
                 break
+        if hit:
+            out.append(cat)
     return out
 
 
