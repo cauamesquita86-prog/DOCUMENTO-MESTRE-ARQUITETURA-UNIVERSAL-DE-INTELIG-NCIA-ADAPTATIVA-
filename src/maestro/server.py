@@ -333,19 +333,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name, ctype = STATIC[path]
             self._send(200, resources.files("maestro.web").joinpath(name).read_bytes(), ctype)
             return
+        if path == "/metrics":
+            # exportação Prometheus (agregada, sem dados de sessão nem conteúdo). Antes ficava DEPOIS do filtro
+            # "/api/" e nunca era alcançada (sempre 404) — agora tem teste HTTP real.
+            if self._limited("api"):
+                return
+            process_gauges(REGISTRY)
+            REGISTRY.set("maestro_sessions", len(self.server.sessions))  # type: ignore[attr-defined]
+            REGISTRY.set("maestro_rejected_connections", self.server.rejected_connections)  # type: ignore[attr-defined]
+            self._send(200, REGISTRY.prometheus().encode(), "text/plain; version=0.0.4; charset=utf-8", None)
+            return
         if not path.startswith("/api/"):
             self._json(404, {"ok": False, "error": "não encontrado"})
             return
         if self._limited("api"):
             return
-        if path == "/api/health":
+        if path in ("/api/health", "/api/live"):  # liveness: o processo responde
             self._json(200, {"ok": True, "version": __version__})
+        elif path == "/api/ready":  # readiness: há capacidade para aceitar trabalho agora
+            ready, why = self.server.readiness()  # type: ignore[attr-defined]
+            self._json(200 if ready else 503, {"ok": ready, "reason": why})
         elif path == "/api/info":
             self._json(200, info())
-        elif path == "/metrics":  # exportação Prometheus (agregada, sem dados de sessão nem conteúdo)
-            process_gauges(REGISTRY)
-            REGISTRY.set("maestro_sessions", len(self.server.sessions))  # type: ignore[attr-defined]
-            self._send(200, REGISTRY.prometheus().encode(), "text/plain; version=0.0.4; charset=utf-8", None)
         elif path == "/api/metrics":
             sess = self.server.sessions.find(self._sid())  # type: ignore[attr-defined]
             self._json(200, empty_metrics() if sess is None else session_metrics(sess))
@@ -444,6 +453,14 @@ class MaestroServer(http.server.ThreadingHTTPServer):
         self.secure_cookie = secure_cookie
         self.conn_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.rejected_connections = 0
+
+    def readiness(self) -> tuple[bool, str]:
+        """Pronto = há vaga de conexão e de cenário. Não revela contagens nem dados de sessão."""
+        if self.conn_slots._value <= 0:  # type: ignore[attr-defined]
+            return False, "conexões no limite"
+        if self.scenario_slots._value <= 0:  # type: ignore[attr-defined]
+            return False, "cenários no limite"
+        return True, "ok"
 
     def process_request(self, request, client_address):
         if not self.conn_slots.acquire(blocking=False):

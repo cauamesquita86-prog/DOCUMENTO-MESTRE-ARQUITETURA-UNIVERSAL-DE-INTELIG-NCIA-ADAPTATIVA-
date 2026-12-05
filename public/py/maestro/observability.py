@@ -214,3 +214,12 @@ def queue_gauges(m: Metrics, queue) -> None:
 
 
 REGISTRY = Metrics()
+
+
+def peak_rss_mb() -> float:
+    """Pico de RSS do processo em MB (Unix). NaN onde o sistema não informa (Windows sem ``resource``)."""
+    try:
+        import resource
+    except ImportError:
+        return float("nan")
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024 if sys.platform == "darwin" else 1024)

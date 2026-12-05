@@ -1,7 +1,7 @@
 {
  "version": "0.9.0",
- "source_commit": "f618ac63cdf3ade214a73d775e53c315f821da40",
- "source_date": "2026-12-05T16:27:35+00:00",
+ "source_commit": "fcf9d8d9fd6fc321e66f63bb39d25a19a6b888c2",
+ "source_date": "2026-12-05T16:36:06+00:00",
  "python_files": [
   {
    "path": "maestro/__init__.py",
@@ -75,8 +75,8 @@
   },
   {
    "path": "maestro/observability.py",
-   "sha256": "77dd67d35f3058a18171753979c2e343dd04832a8873427e341f30e9e81f7540",
-   "bytes": 9218
+   "sha256": "618b6dd6be27d0c98302206b34980dc02c82551bdf98feeeb53525a2727233d8",
+   "bytes": 9557
   },
   {
    "path": "maestro/openai_contract.py",
@@ -105,8 +105,8 @@
   },
   {
    "path": "maestro/server.py",
-   "sha256": "df6862efbad179e8efa3c11dabc87a0cb848e5fa68d151b83b24f12dd6a0c284",
-   "bytes": 23594
+   "sha256": "442e026b050097732ad06af0fa1b9b76b563a64de81d160dbda0d661f9210eff",
+   "bytes": 24633
   },
   {
    "path": "maestro/showcase.py",

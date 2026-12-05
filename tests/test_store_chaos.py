@@ -8,17 +8,14 @@ Invariantes verificados após cada rodada (reabrindo o banco, como num reinício
 """
 import os
 import random
-import signal
 import subprocess
 import sys
 import textwrap
 import time
 
-import pytest
 
 from maestro.platform.store import Store
 
-pytestmark = pytest.mark.skipif(os.name != "posix", reason="SIGKILL é POSIX")
 
 WORKER = textwrap.dedent('''
     import random, sys, time
@@ -69,7 +66,7 @@ def test_sigkill_during_transactions_never_corrupts_or_splits(tmp_path):
         time.sleep(0.4 + rng.random() * 0.6)
         for p in procs:
             time.sleep(rng.random() * 0.05)
-            p.send_signal(signal.SIGKILL)
+            p.kill()  # SIGKILL no POSIX, TerminateProcess no Windows
             kills += 1
         for p in procs:
             out, err = p.communicate(timeout=30)

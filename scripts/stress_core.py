@@ -12,7 +12,6 @@ import argparse
 import gc
 import json
 import random
-import resource
 import sys
 import time
 import tracemalloc
@@ -21,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from maestro.coordinator import Coordinator  # noqa: E402
 from maestro.memory import ExperienceStore  # noqa: E402
+from maestro.observability import peak_rss_mb  # noqa: E402
 from maestro.routing import AdaptiveRouter  # noqa: E402
 from maestro.specialists import SimulatedSpecialist  # noqa: E402
 from maestro.benchmark import KNOWN_CATEGORIES  # noqa: E402
@@ -64,7 +64,7 @@ def level(n: int, n_spec: int = 6, n_cat: int | None = None, memory: bool = True
            "tasks_per_s": round(n / dt), "heap_now_mb": round(cur / 2**20, 2), "heap_peak_mb": round(peak / 2**20, 2),
            "coord_events": len(co.events), "coord_decisions": len(co.decisions),
            "router_events": len(getattr(router, "events", [])), "episodes": eps,
-           "rss_peak_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)}
+           "rss_peak_mb": round(peak_rss_mb(), 1)}
     if mem:
         mem.close()
     return out

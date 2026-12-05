@@ -111,3 +111,40 @@ def test_thread_safety():
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert m.total("c") == 40000 and "h_count 40000" in m.prometheus()
+
+
+def _serve():
+    from maestro.server import MaestroServer
+    srv = MaestroServer(("127.0.0.1", 0))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def test_metrics_endpoint_reachable_over_http():
+    """Regressão: /metrics ficava atrás do filtro "/api/" e respondia 404 (nunca foi exercitado por HTTP)."""
+    import urllib.request
+    srv, base = _serve()
+    try:
+        with urllib.request.urlopen(base + "/metrics", timeout=10) as r:
+            body = r.read().decode()
+            assert r.status == 200 and r.headers["Content-Type"].startswith("text/plain")
+        assert "maestro_sessions" in body and "maestro_rejected_connections" in body
+        assert "Set-Cookie" not in dict(r.headers)
+        for path in ("/api/live", "/api/health", "/api/ready"):
+            with urllib.request.urlopen(base + path, timeout=10) as r:
+                assert r.status == 200
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_readiness_reports_saturation():
+    from maestro.server import MaestroServer
+    srv = MaestroServer(("127.0.0.1", 0))
+    try:
+        assert srv.readiness() == (True, "ok")
+        while srv.scenario_slots.acquire(blocking=False):
+            pass
+        assert srv.readiness() == (False, "cenários no limite")
+    finally:
+        srv.server_close()

@@ -11,13 +11,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import resource
 import sys
 import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from maestro.memory import Episode, ExperienceStore  # noqa: E402
+from maestro.observability import peak_rss_mb  # noqa: E402
 
 
 def rss_mb() -> float:
@@ -28,7 +28,7 @@ def rss_mb() -> float:
                     return int(line.split()[1]) / 1024
     except OSError:
         pass
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    return peak_rss_mb()
 
 
 def disk_mb(path: str) -> float:

@@ -10,7 +10,6 @@ import http.client
 import json
 import os
 import platform
-import resource
 import sys
 import tempfile
 import threading
@@ -20,10 +19,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from maestro.platform import app as A  # noqa: E402
 from maestro.platform.services import Maestro  # noqa: E402
 from maestro.platform.simulator import Simulator  # noqa: E402
+from maestro.observability import peak_rss_mb  # noqa: E402
 
 
 def rss_mb() -> float:
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 if sys.platform != "darwin" else 1024 * 1024)
+    return peak_rss_mb()
 
 
 def main():
