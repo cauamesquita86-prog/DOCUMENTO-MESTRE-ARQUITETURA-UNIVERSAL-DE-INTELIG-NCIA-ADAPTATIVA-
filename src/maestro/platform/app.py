@@ -40,6 +40,8 @@ COOKIE = "maestro_auth"
 
 
 class Limiter:
+    MAX_KEYS = 20000
+
     def __init__(self):
         from collections import deque
         self._d, self._q, self._lock = {}, deque, threading.Lock()
@@ -49,8 +51,14 @@ class Limiter:
         limit, win = RATE[bucket]
         now = time.monotonic()
         with self._lock:
-            if len(self._d) > 20000:
-                self._d.clear()
+            if (who, bucket) not in self._d and len(self._d) >= self.MAX_KEYS:
+                # antes: clear() de TUDO — quem gerasse 20 mil identidades (IPs) zerava os contadores e voltava a tentar
+                # senhas. Agora só saem as janelas já vencidas; se ainda estiver cheio, identidades NOVAS esperam
+                # (falha fechada: protege contra força bruta às custas de disponibilidade sob ataque)
+                for k in [k for k, d in self._d.items() if not d or now - d[-1] > RATE[k[1]][1]]:
+                    del self._d[k]
+                if len(self._d) >= self.MAX_KEYS:
+                    return False
             q = self._d.setdefault((who, bucket), self._q())
             while q and now - q[0] > win:
                 q.popleft()
@@ -85,6 +93,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         for k, v in SECURITY_HEADERS.items():
             self.send_header(k, v)
+        if self.server.secure_cookie:  # só atrás de HTTPS (o operador declarou com --secure-cookie): fixa o HTTPS
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Request-Id", getattr(self, "rid", "-"))
@@ -186,6 +196,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         p: Maestro = self.server.platform
         if path == "/api/health":
+            try:  # vivo E com banco utilizável (o healthcheck do container não pode passar com o banco inacessível)
+                p.store.q("SELECT 1")
+            except Exception as exc:
+                log.error("health: banco indisponível (%s)", type(exc).__name__)
+                return self._json(503, {"ok": False, "error": "banco de dados indisponível", "version": __version__})
             return self._json(200, {"ok": True, "version": __version__})
         if path == "/api/meta":
             return self._json(200, {"ok": True, "version": __version__, "simulator": self.server.simulator is not None,

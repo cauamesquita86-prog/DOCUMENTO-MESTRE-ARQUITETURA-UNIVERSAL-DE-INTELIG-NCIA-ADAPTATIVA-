@@ -603,3 +603,109 @@ def test_duplicate_signup_pays_the_same_hash_cost(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         s.create_user("dup@x.io", "senha-forte-123")
     assert calls == [1]
+
+
+def test_http_every_id_route_is_isolated_between_users(server):
+    """Varredura: B tenta TODAS as rotas com identificador (extraídas do código) usando IDs de A; nada vaza, nada muda."""
+    import re as _re
+    from pathlib import Path
+    src = Path(A.__file__).read_text(encoding="utf-8")
+    pats = sorted(set(_re.findall(r're\.fullmatch\(r"(/api/[^"]*)"', src)))
+    a = Client(server)
+    a.req("POST", "/api/auth/register", {"email": "dono@x.io", "password": "senha-forte-123"})
+    cid = a.req("POST", "/api/credentials", {"provider": "openai", "label": "MARCA-A", "api_key": KEY_A,
+                                             "use_simulator": True})[2]["credential"]["id"]
+    a.req("POST", "/api/run", {"mode": "single", "prompt": "MARCA-A 6 * 7", "confirm_unknown_cost": True,
+                               "targets": [{"credential_id": cid, "model": "sim-gpt-a"}]})
+    store = server.platform.store
+    tables = [r["name"] for r in store.q("SELECT name FROM sqlite_master WHERE type='table'")]
+    snap = lambda: {t: store.q(f"SELECT COUNT(*) AS n FROM {t}")[0]["n"] for t in tables if t not in  # noqa: E731
+                    ("sessions", "audit", "users", "meta")}
+    before = snap()
+    b = Client(server)
+    b.req("POST", "/api/auth/register", {"email": "intruso@x.io", "password": "senha-forte-123"})
+    hits = 0
+    for pat in pats:
+        for ident in ("1", "2", "3"):
+            path = (_re.sub(r"\([^)]*\)", lambda m, i=ident: "0" * 16 if "0-9a-f]{16" in m.group(0) else i, pat, count=1))
+            path = _re.sub(r"\(([a-z|]+)\)", lambda m: m.group(1).split("|")[0], path)
+            path = _re.sub(r"\([^)]*\)", "1", path)
+            for method in ("GET", "POST"):
+                st, _, _, raw = b.req(method, path, {} if method == "POST" else None)
+                hits += 1
+                assert b"MARCA-A" not in raw and b"dono@x.io" not in raw, (method, path)
+                assert st != 500, (method, path, raw[:200])
+    assert hits > 40
+    assert snap() == before  # nenhuma linha de A apagada/criada pelas tentativas de B
+    assert a.req("GET", "/api/credentials")[2]["credentials"][0]["label"].endswith("MARCA-A")
+
+
+def test_hsts_only_when_operator_declares_https(server):
+    c = Client(server)
+    assert "Strict-Transport-Security" not in c.req("GET", "/api/health")[1]  # HTTP local: HSTS seria ignorado/nocivo
+    server.secure_cookie = True
+    h = c.req("GET", "/api/health")[1]
+    assert h["Strict-Transport-Security"].startswith("max-age=") and "Content-Security-Policy" in h
+
+
+def test_limiter_cannot_be_flushed_by_many_identities(monkeypatch):
+    lim = A.Limiter()
+    monkeypatch.setattr(lim, "MAX_KEYS", 50)
+    n = A.RATE["auth"][0]
+    assert all(lim.allow("vitima-ip", "auth") for _ in range(n)) and not lim.allow("vitima-ip", "auth")
+    for i in range(200):  # atacante gera identidades novas para estourar a tabela
+        lim.allow(f"ip-{i}", "auth")
+    assert not lim.allow("vitima-ip", "auth")  # contador da força bruta NÃO foi zerado
+
+
+def test_public_demo_limiter_cannot_be_flushed(monkeypatch):
+    from maestro import server as S
+    lim = S.RateLimiter()
+    monkeypatch.setattr(lim, "MAX_KEYS", 30)
+    bucket = next(iter(S.RATE))
+    n = S.RATE[bucket][0]
+    assert all(lim.allow("v", bucket, now=1.0) for _ in range(n)) and not lim.allow("v", bucket, now=1.0)
+    for i in range(100):
+        lim.allow(f"x{i}", bucket, now=1.0)
+    assert not lim.allow("v", bucket, now=1.0)
+
+
+def test_health_reports_database_failure(server):
+    c = Client(server)
+    assert c.req("GET", "/api/health")[0] == 200
+    real = server.platform.store._db
+
+    class Broken:
+        def __getattr__(self, k):
+            return getattr(real, k)
+
+        def execute(self, *a):
+            raise sqlite3.OperationalError("disk I/O error")
+    server.platform.store._db = Broken()
+    try:
+        st, _, js, _ = c.req("GET", "/api/health")
+        assert st == 503 and js["ok"] is False and "disk" not in json.dumps(js)  # sem detalhe interno exposto
+    finally:
+        server.platform.store._db = real
+
+
+@pytest.mark.parametrize("err,expected", [(87, False), (5, True), (6, None)])
+def test_liveness_check_never_signals_on_windows(monkeypatch, err, expected):
+    """No Windows os.kill(pid, 0) = CTRL_C_EVENT: derrubou o pytest na CI (KeyboardInterrupt). O caminho Windows
+    consulta o processo pela API (simulada aqui) e NUNCA chama os.kill."""
+    import ctypes
+    from maestro.platform import orchestrator as orch
+
+    class K32:
+        class _F:
+            def __init__(self, f):
+                self.f = f
+
+            def __call__(self, *a):
+                return self.f(*a)
+        OpenProcess = _F(lambda *a: 0)
+    monkeypatch.setattr(orch.os, "name", "nt")
+    monkeypatch.setattr(orch.os, "kill", lambda *a: (_ for _ in ()).throw(AssertionError("sinal enviado")))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: K32, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: err, raising=False)
+    assert orch._pid_alive(4242) is expected

@@ -75,6 +75,8 @@ NATURE = {
 
 
 class RateLimiter:
+    MAX_KEYS = 10000
+
     def __init__(self) -> None:
         self._hits: dict[tuple[str, str], deque[float]] = {}
         self._lock = threading.Lock()
@@ -83,8 +85,13 @@ class RateLimiter:
         limit, window = RATE[bucket]
         now = time.monotonic() if now is None else now
         with self._lock:
-            if len(self._hits) > 10000:  # contenção de memória sob abuso
-                self._hits.clear()
+            if (client, bucket) not in self._hits and len(self._hits) >= self.MAX_KEYS:
+                # contenção de memória SEM zerar contadores ativos (antes: clear() permitia "lavar" os limites
+                # gerando muitas identidades); sai só o que venceu, e identidades novas esperam se ainda cheio
+                for k in [k for k, d in self._hits.items() if not d or now - d[-1] > RATE[k[1]][1]]:
+                    del self._hits[k]
+                if len(self._hits) >= self.MAX_KEYS:
+                    return False
             q = self._hits.setdefault((client, bucket), deque())
             while q and now - q[0] > window:
                 q.popleft()
