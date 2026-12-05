@@ -129,7 +129,7 @@ def coordinated(params, seeds, n_cats=8, attacked=3, horizon=600):
         vt = VerifierTrust(**params) if params else None
         if not vt:
             continue
-        for k in range(horizon):
+        for _ in range(horizon):
             for c in range(n_cats):
                 p = 0.72 if c < attacked else P
                 vt.record(f"c{c}", 1.0, rng.random() < p)
