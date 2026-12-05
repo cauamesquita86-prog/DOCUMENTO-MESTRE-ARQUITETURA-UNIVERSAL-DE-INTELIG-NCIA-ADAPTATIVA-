@@ -336,9 +336,10 @@ class Coordinator:
                 cost += self.audit_cost
                 with self._lock:
                     change = vt.record(task.category, ver, ev.success)
-                if change:
-                    self._event({"type": f"verifier_{change}", "category": task.category, "task_id": task.id,
-                                 "trust": round(vt.trust(task.category), 3), "t": self.clock()})
+                    changes = list(getattr(vt, "last_changes", None) or ([(task.category, change)] if change else []))
+                for key, state in changes:  # key: categoria ou domínio (VerifierTrust.pool_domain)
+                    self._event({"type": f"verifier_{state}", "category": key, "task_category": task.category,
+                                 "task_id": task.id, "trust": round(vt.trust(key), 3), "t": self.clock()})
             with self._lock:
                 self._reserved -= per_call
                 self.spent += cost

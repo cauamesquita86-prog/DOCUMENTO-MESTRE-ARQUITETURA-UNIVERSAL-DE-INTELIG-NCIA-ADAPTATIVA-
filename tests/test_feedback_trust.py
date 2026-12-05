@@ -93,3 +93,88 @@ def test_quarantined_judge_never_teaches_the_router():
     for t in B.task_stream(sc, 0)[:60]:
         c.run(t)
     assert spy.updates == []
+
+
+# --- calibração (regra posterior + agregação por domínio) ---------------------------------------------------------
+import math  # noqa: E402
+import random  # noqa: E402
+
+from maestro.feedback import beta_cdf  # noqa: E402
+
+
+def _beta_cdf_ref(x, a, b, n=20000):
+    lb = math.lgamma(a) + math.lgamma(b) - math.lgamma(a + b)
+    h = x / n
+    return sum(math.exp((a - 1) * math.log((i + .5) * h) + (b - 1) * math.log1p(-(i + .5) * h) - lb) for i in range(n)) * h
+
+
+def test_beta_cdf_matches_numerical_integration_and_known_values():
+    assert beta_cdf(0.5, 1, 1) == pytest.approx(0.5)
+    assert beta_cdf(0.3, 2, 5) == pytest.approx(0.579825, abs=1e-6)  # forma fechada
+    assert beta_cdf(0.0, 3, 4) == 0.0 and beta_cdf(1.0, 3, 4) == 1.0
+    rng = random.Random(7)
+    for _ in range(15):
+        a, b, x = rng.uniform(1, 12), rng.uniform(1, 12), rng.uniform(0.05, 0.95)
+        assert beta_cdf(x, a, b) == pytest.approx(_beta_cdf_ref(x, a, b), abs=1e-5)
+    xs = [i / 50 for i in range(51)]
+    vals = [beta_cdf(x, 4.3, 2.2) for x in xs]
+    assert vals == sorted(vals)  # monotônica
+
+
+def _false_alarms(p, seeds=60, n=1000, **kw):
+    tot = 0
+    for s in range(seeds):
+        rng, vt = random.Random(s), VerifierTrust(**kw)
+        tot += sum(vt.record("c", 1.0, rng.random() < p) == "quarantine" for _ in range(n))
+    return tot / seeds
+
+
+def test_posterior_rule_cuts_false_alarms_of_an_honest_noisy_judge():
+    mean_rule = _false_alarms(0.9, threshold=0.7, hysteresis=0.1, decay=0.85)
+    post_rule = _false_alarms(0.9, threshold=0.7, decay=0.85, confidence=0.95)
+    assert mean_rule > 5          # regra antiga: vários alarmes falsos por 1000 auditorias honestas
+    assert post_rule < 0.1        # calibrada: praticamente nenhum
+    assert post_rule * 50 < mean_rule
+
+
+def test_posterior_rule_still_detects_inversion_quickly_and_releases_after_recovery():
+    vt = VerifierTrust(threshold=0.7, decay=0.85, confidence=0.95)
+    rng = random.Random(3)
+    for _ in range(100):
+        vt.record("c", 1.0, rng.random() < 0.9)
+    assert vt.usable("c")
+    k = next(i for i in range(1, 40) if vt.record("c", 1.0, rng.random() < 0.1) == "quarantine")
+    assert k <= 15
+    assert next(i for i in range(1, 60) if vt.record("c", 1.0, rng.random() < 0.95) == "release")
+    assert vt.usable("c")
+
+
+def test_domain_pooling_detects_spread_attack_sooner_and_blocks_sibling_categories():
+    def first_detection(pool):
+        vt, rng = VerifierTrust(confidence=0.95, pool_domain=pool), random.Random(5)
+        cats = ["text.a", "text.b", "text.c", "text.d"]
+        for i in range(400):
+            vt.record(cats[i % 4], 1.0, rng.random() < 0.9)
+        for i in range(1, 400):
+            if vt.record(cats[i % 4], 1.0, rng.random() < 0.1) == "quarantine":
+                return i, vt
+        return None, vt
+
+    k_pool, vt = first_detection(True)
+    k_cat, _ = first_detection(False)
+    assert k_pool is not None and k_cat is not None and k_pool < k_cat
+    assert ("text", "quarantine") in vt.last_changes or "text" in vt.quarantined
+    assert not vt.usable("text.zzz") and vt.usable("math.a")  # quarentena do domínio vale para irmãs, não p/ outros
+
+
+def test_attacker_who_knows_the_audit_set_evades_detection_documented_limit():
+    # Limite real (não corrigível só com amostragem): sem o segredo o atacante não prevê; COM ele, mente só fora.
+    vt = VerifierTrust(rate=0.2, confidence=0.95, secret="vazado")
+    for i in range(2000):
+        if vt.should_audit(f"t{i}", "c"):
+            vt.record("c", 1.0, True)  # nas auditadas, finge honestidade
+    assert vt.usable("c")
+
+
+def test_benchmark_policy_is_the_calibrated_one():
+    assert B.AUDIT_PARAMS["confidence"] == 0.95 and B.AUDIT_PARAMS["pool_domain"] is True

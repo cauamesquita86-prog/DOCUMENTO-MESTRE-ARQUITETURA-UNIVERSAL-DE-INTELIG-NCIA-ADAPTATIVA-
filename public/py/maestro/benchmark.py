@@ -53,7 +53,7 @@ ADAPTIVE_PARAMS = dict(cost_weight=COST_WEIGHT, latency_weight=LATENCY_WEIGHT, d
 CD_PARAMS = dict(ph_delta=0.05, ph_threshold=4.0, ph_min_samples=10, domain_reset_factor=0.5)
 # Defesa contra feedback comprometido (maestro.feedback): fixada ANTES de rodar os cenários de ataque; a auditoria
 # custa 5x o verificador (conferência de referência é cara). Mesmos parâmetros em todos os cenários.
-AUDIT_PARAMS = dict(rate=0.1, threshold=0.7, hysteresis=0.1, decay=0.85, min_audits=4)
+AUDIT_PARAMS = dict(rate=0.2, threshold=0.7, decay=0.85, min_audits=4, confidence=0.95, pool_domain=True)  # calibrado: scripts/calibrate_verifier_trust.py
 AUDIT_COST = 0.5
 
 
@@ -164,6 +164,13 @@ SCENARIOS: dict[str, Scenario] = {s.name: s for s in [
              "mais caro e logic_expert 4 s mais lento.", 900,
              [Event(300, "text_expert", "reliability", 0.30, key="text"), Event(300, "math_expert", "cost", 8.0),
               Event(300, "logic_expert", "latency", 4.0)], window=(300, 900)),
+    Scenario("combined_failures", "INTEGRADO: várias falhas ao mesmo tempo — 5% de falha técnica em toda chamada; "
+             "no passo 300 o text_expert cai para 0,30 E o juiz passa a inverter o texto; entre 450 e 600 o "
+             "math_expert fica indisponível; a partir de 600 o juiz ataca a lógica de forma intermitente (50%).", 900,
+             [Event(300, "text_expert", "reliability", 0.30, key="text"), Event(450, "math_expert", "failure_rate", 1.0),
+              Event(600, "math_expert", "failure_rate", 0.05)],
+             failure_rate=0.05, max_attempts=2, learn_from="verifier_adversarial", window=(300, 900),
+             window_filter="text"),
 ]}
 
 
@@ -191,7 +198,8 @@ def noisy_verifier(seed: int, accuracy: float = VERIFIER_ACCURACY) -> Callable[[
 
 
 def adversarial_verifier(seed: int, clock: Callable[[], float], start: int = 300, prefix: str = "text",
-                         invert_p: Callable[[float], float] | None = None) -> Callable[[Task, Any], float]:
+                         invert_p: Callable[[float], float] | None = None,
+                         _by_prefix: dict | None = None) -> Callable[[Task, Any], float]:
     """Verificador COMPROMETIDO: igual ao ruidoso, mas nas categorias ``prefix*`` inverte o julgamento com
     probabilidade ``invert_p(t)`` (padrão: 1 a partir de ``start``). ``prefix=""`` ataca todas as categorias."""
     honest = noisy_verifier(seed)
@@ -201,7 +209,11 @@ def adversarial_verifier(seed: int, clock: Callable[[], float], start: int = 300
         v = honest(task, value)
         if not task.category.startswith(prefix):
             return v
-        p = p_of(clock())
+        if _by_prefix is not None:  # ataques distintos por domínio (cenário integrado)
+            fn = next((f for k, f in _by_prefix.items() if task.category.startswith(k)), None)
+            p = fn(clock()) if fn else 0.0
+        else:
+            p = p_of(clock())
         flip = p >= 1.0 or (p > 0.0 and stable_rng("attack", seed, task.id, repr(value)).random() < p)
         return 1.0 - v if flip else v
     return verify
@@ -221,6 +233,9 @@ ATTACKS: dict[str, dict] = {  # cenários de juiz comprometido: parâmetros do a
     "contradictory_feedback": {"invert_p": lambda t: 0.5 if t >= 300 else 0.0},
     "intermittent_attack": {"invert_p": lambda t: 1.0 if 300 <= t < 450 or 600 <= t < 750 else 0.0},
     "attack_all_categories": {"prefix": ""},
+    # texto invertido a partir de 300; lógica invertida com prob. 0,5 a partir de 600 (dois ataques sobrepostos)
+    "combined_failures": {"prefix": "", "invert_p": None, "_by_prefix": {
+        "text": lambda t: 1.0 if t >= 300 else 0.0, "logic": lambda t: 0.5 if t >= 600 else 0.0}},
 }
 
 
