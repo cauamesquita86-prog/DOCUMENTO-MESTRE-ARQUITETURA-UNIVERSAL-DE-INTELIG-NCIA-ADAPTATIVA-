@@ -94,7 +94,7 @@ products (e.g. narrative engineering) without the HTTP layer.
 | SIMULATED: protocols of the 5 providers, 401/429/timeout errors, vault, isolation, CSRF, brute force, SSRF, 6 modes, budget, injection | `tests/test_platform.py` | passed |
 | SIMULATED: end-to-end interface (sign-up → 2 connections → parallel run → team), desktop and mobile | `tests/test_platform_ui.py` | passed |
 | Interface in English and Portuguese (coverage, switching, persistence, accessibility, layout) | `tests/test_i18n.py` | passed |
-| **REAL**: `test_live_<provider>` | requires `MAESTRO_LIVE_<PROVIDER>_KEY` | **not executed** (no keys) |
+| **REAL**: `test_live_<provider>` | requires `MAESTRO_LIVE_<PROVIDER>_KEY` (free model listing); the paid generation also needs an explicit `_MODEL` and `MAESTRO_LIVE_CONFIRM_PAID=1`; Azure needs `_ENDPOINT` | **not executed** (no keys) |
 
 **The MVP's central criterion ("two real providers connected and queried") = BLOCKED for lack of keys.**
 To validate: `MAESTRO_LIVE_OPENAI_KEY=... MAESTRO_LIVE_ANTHROPIC_KEY=... pytest tests/test_platform.py -k live`, or

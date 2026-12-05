@@ -320,14 +320,38 @@ def test_database_never_stores_plaintext_key_or_prompt_secrets(server, tmp_path)
 
 # -- provedores REAIS (opcional) ---------------------------------------------------------------------
 
+def _live_env(pid: str, suffix: str) -> str:
+    """Nome de variável válido em shell/Actions: 'azure-openai' -> MAESTRO_LIVE_AZURE_OPENAI_KEY (hífen não é aceito)."""
+    return f"MAESTRO_LIVE_{pid.upper().replace('-', '_')}_{suffix}"
+
+
+def test_live_env_names_are_shell_identifiers():
+    import re
+    for pid in PROVIDERS:
+        for suf in ("KEY", "MODEL", "ENDPOINT"):
+            assert re.fullmatch(r"[A-Z_][A-Z0-9_]*", _live_env(pid, suf)), pid
+
+
 @pytest.mark.parametrize("pid", list(PROVIDERS))
 def test_live_provider(pid):
-    key = os.environ.get(f"MAESTRO_LIVE_{pid.upper()}_KEY")
+    """Teste REAL, opcional. A chave sozinha só libera a listagem de modelos (gratuita); a chamada de geração (paga)
+    exige também um modelo escolhido explicitamente e MAESTRO_LIVE_CONFIRM_PAID=1 — nunca o primeiro modelo da lista."""
+    key = os.environ.get(_live_env(pid, "KEY"))
     if not key:
-        pytest.skip(f"sem MAESTRO_LIVE_{pid.upper()}_KEY: integração real não testada")
-    p = Provider(PROVIDERS[pid], key)
+        pytest.skip(f"sem {_live_env(pid, 'KEY')}: integração real não testada")
+    base = None
+    if PROVIDERS[pid].family in ("azure_openai", "azure_foundry"):
+        ep = os.environ.get(_live_env(pid, "ENDPOINT"))
+        if not ep:
+            pytest.skip(f"sem {_live_env(pid, 'ENDPOINT')}: o Azure exige o endereço do seu recurso")
+        from maestro.platform.providers import azure_endpoint
+        base = azure_endpoint(ep)
+    p = Provider(PROVIDERS[pid], key, base)
     models = p.list_models()
     assert models
-    model = os.environ.get(f"MAESTRO_LIVE_{pid.upper()}_MODEL") or models[0].id
+    model = os.environ.get(_live_env(pid, "MODEL"))
+    if not model or os.environ.get("MAESTRO_LIVE_CONFIRM_PAID") != "1":
+        pytest.skip("listagem real ok; geração (paga) exige "
+                    f"{_live_env(pid, 'MODEL')} e MAESTRO_LIVE_CONFIRM_PAID=1")
     r = p.chat(model, "Responda só com o número.", "Quanto é 2 + 3?", max_tokens=16)
     assert "5" in r.text

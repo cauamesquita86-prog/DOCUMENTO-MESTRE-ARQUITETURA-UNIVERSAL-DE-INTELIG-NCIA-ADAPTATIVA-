@@ -87,7 +87,7 @@ O módulo `Platform` pode ser usado diretamente por outros produtos (ex.: engenh
 |---|---|---|
 | SIMULADO: protocolos dos 5 provedores, erros 401/429/timeout, cofre, isolamento, CSRF, força bruta, SSRF, 6 modos, orçamento, injeção | `tests/test_platform.py` | aprovados |
 | SIMULADO: interface ponta a ponta (cadastro → 2 conexões → execução paralela → equipe), desktop e celular | `tests/test_platform_ui.py` | aprovados |
-| **REAL**: `test_live_<provedor>` | requer `MAESTRO_LIVE_<PROVEDOR>_KEY` | **não executado** (sem chaves) |
+| **REAL**: `test_live_<provedor>` | requer `MAESTRO_LIVE_<PROVEDOR>_KEY` (listagem gratuita); geração paga exige também `_MODEL` explícito e `MAESTRO_LIVE_CONFIRM_PAID=1`; Azure exige `_ENDPOINT` | **não executado** (sem chaves) |
 
 **Critério central do MVP ("dois provedores reais conectados e consultados") = BLOQUEADO por falta de chaves.**
 Para validar: `MAESTRO_LIVE_OPENAI_KEY=... MAESTRO_LIVE_ANTHROPIC_KEY=... pytest tests/test_platform.py -k live`, ou

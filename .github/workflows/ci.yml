@@ -265,3 +265,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: python scripts/mutation_check.py
+      - run: python scripts/bridge_mutation_check.py

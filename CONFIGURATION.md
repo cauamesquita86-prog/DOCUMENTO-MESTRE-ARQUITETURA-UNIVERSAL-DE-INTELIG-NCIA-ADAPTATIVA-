@@ -17,7 +17,7 @@
 ## Variáveis de ambiente
 
 Veja [.env.example](.env.example): `MAESTRO_MASTER_KEY` (opcional; senão usa `master.key`) e
-`MAESTRO_LIVE_<PROVEDOR>_KEY` (só para os testes reais). **Chaves de API não vão em variáveis:** cadastre na interface.
+`MAESTRO_LIVE_<PROVEDOR>_KEY` (só para os testes reais; hífen vira sublinhado, ex.: `MAESTRO_LIVE_AZURE_OPENAI_KEY`). A chave sozinha libera apenas a listagem de modelos (gratuita); a geração (paga) exige também `MAESTRO_LIVE_<PROVEDOR>_MODEL` e `MAESTRO_LIVE_CONFIRM_PAID=1`; Azure exige `MAESTRO_LIVE_<PROVEDOR>_ENDPOINT`. **Chaves de API não vão em variáveis:** cadastre na interface.
 
 ## Na interface
 
