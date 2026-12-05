@@ -394,3 +394,22 @@ def test_regression_provider_error_echoing_key_is_redacted():
         assert "Segredo123Xyz" not in str(e.value) and "provided: ***" in str(e.value)
     finally:
         srv.shutdown()
+
+
+def test_v8_to_v9_migration_keeps_data_and_survives_interruption(tmp_path, monkeypatch):
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    m = Maestro(str(tmp_path))
+    uid = m.store.create_user("a@x.io", "senha-forte-123")
+    m.store.x("INSERT INTO calls(run_id, user_id, step, provider, model, status, cost_est, created, attempts, cost_known) "
+              "VALUES (1,?,'resposta','openai','x','ok',0.5,1,1,1)", (uid,))
+    m.store.x("DROP TABLE inflight_calls")
+    m.store.x("UPDATE meta SET value='8' WHERE key='schema'")
+    db = sqlite3.connect(tmp_path / "platform.sqlite3")
+    db.execute("BEGIN")
+    db.execute("CREATE TABLE inflight_calls (id INTEGER PRIMARY KEY)")  # migração interrompida: nunca confirmada
+    db.close()  # sem COMMIT: o SQLite descarta
+    m2 = Maestro(str(tmp_path))
+    assert m2.store.q("SELECT value FROM meta WHERE key='schema'")[0]["value"] == "9"
+    cols = {r["name"] for r in m2.store.q("PRAGMA table_info(inflight_calls)")}
+    assert {"user_id", "provider", "model", "est_usd", "started"} <= cols
+    assert m2.store.spent_since(uid, 0) == 0.5  # dado antigo intacto

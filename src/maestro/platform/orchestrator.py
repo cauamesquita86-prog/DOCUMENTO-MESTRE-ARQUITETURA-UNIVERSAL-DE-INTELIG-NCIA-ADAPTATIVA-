@@ -442,13 +442,14 @@ class Platform:
                 if attempts:
                     res["error"] += ("; o provedor pode ter concluído e cobrado a chamada mesmo assim — custo desconhecido, "
                                      "não zero")
-        res["call_id"] = self.store.x(
-            "INSERT INTO calls(run_id, user_id, step, provider, model, status, error, latency, tokens_in, "
-            "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (run_id, user_id, step, res["provider"], res["model"], res["status"], res.get("error"), res["latency_s"],
-             res["tokens_in"], res["tokens_out"], res["cost_usd"] or 0.0, time.time(), attempts,
-             int(res["cost_usd"] is not None and not maybe_billed)))
-        self.store.x("DELETE FROM inflight_calls WHERE id=?", (inflight,))
+        with self.store.tx():  # registro definitivo e baixa do "em andamento" juntos: nunca os dois, nunca nenhum
+            res["call_id"] = self.store.x(
+                "INSERT INTO calls(run_id, user_id, step, provider, model, status, error, latency, tokens_in, "
+                "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (run_id, user_id, step, res["provider"], res["model"], res["status"], res.get("error"), res["latency_s"],
+                 res["tokens_in"], res["tokens_out"], res["cost_usd"] or 0.0, time.time(), attempts,
+                 int(res["cost_usd"] is not None and not maybe_billed)))
+            self.store.x("DELETE FROM inflight_calls WHERE id=?", (inflight,))
         if maybe_billed and res["status"] == "ok":
             res["cost_note"] = "uma tentativa anterior expirou e pode ter sido cobrada: custo registrado é parcial"
         res["step"] = step

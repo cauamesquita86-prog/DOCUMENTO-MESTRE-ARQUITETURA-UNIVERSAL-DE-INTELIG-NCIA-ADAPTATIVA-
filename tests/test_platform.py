@@ -474,3 +474,33 @@ def test_successful_retry_after_timeout_is_not_reported_as_fully_known_cost(plat
     assert s["status"] == "ok" and s["attempts"] == 2 and "cost_note" in s
     assert plat.store.q("SELECT cost_known FROM calls WHERE id=?", (s["call_id"],))[0]["cost_known"] == 0
     assert plat.store.q("SELECT COUNT(*) AS n FROM inflight_calls")[0]["n"] == 0
+
+
+def test_crash_between_recording_and_clearing_inflight_never_double_counts(tmp_path, sim, monkeypatch):
+    """Queda entre gravar a chamada em ``calls`` e dar baixa em ``inflight_calls``: antes, o reinício reconciliava a
+    mesma chamada de novo (contada duas vezes). Agora as duas escritas são uma transação só."""
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    p = Platform(str(tmp_path))
+    uid = _user(p, "a@x.io")
+    o = _connect(p, sim, uid, "openai", KEY_A, "oa")
+    p.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    p.set_budget(uid, None, None, None, confirm_unknown=True)
+
+    class Died(BaseException):
+        pass
+    real_x = p.store.x
+
+    def x(sql, args=()):
+        if sql.startswith("DELETE FROM inflight_calls"):
+            raise Died()
+        return real_x(sql, args)
+    monkeypatch.setattr(p.store, "x", x)
+    with pytest.raises(Died):
+        p.run(uid, {"mode": "single", "prompt": "1+1", "targets": [{"credential_id": o["id"], "model": "sim-gpt-a"}],
+                    "max_tokens": 64})
+    monkeypatch.undo()
+    p2 = Platform(str(tmp_path))
+    rows = p2.store.q("SELECT status, cost_known FROM calls")
+    assert len(rows) == 1 and rows[0]["status"] == "interrompida" and rows[0]["cost_known"] == 0
+    p2._reconcile_inflight()  # reconciliação repetida é idempotente
+    assert p2.store.q("SELECT COUNT(*) AS n FROM calls")[0]["n"] == 1
