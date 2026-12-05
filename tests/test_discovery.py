@@ -149,3 +149,19 @@ def test_future_date_is_flagged_and_never_counts_as_freshest():
     assert f.observed_at == "2020-01-01" and f.stale  # a data futura não "rejuvenesce" o achado
     solo = run([FixtureSource(recs[1:])]).findings[0]
     assert "data no futuro" in solo.quality and solo.observed_at is None
+
+
+@pytest.mark.parametrize("raw,iso", [
+    ("2024-01-01T00:00:00.123Z", "2024-01-01T00:00:00.123000+00:00"),
+    ("2024-01-01 10:00:00", "2024-01-01T10:00:00+00:00"),
+    ("2024-01-01T03:00:00.5-03:00", "2024-01-01T03:00:00.500000-03:00"),
+    ("2024-01-01T00:00:00.123456789Z", "2024-01-01T00:00:00.123456+00:00")])
+def test_common_iso_timestamps_are_parsed(raw, iso):
+    from maestro.discovery.engine import _parse_date
+    assert _parse_date(raw).isoformat() == iso
+
+
+@pytest.mark.parametrize("raw", ["2024-13-01T00:00:00Z", "2024-01-01T25:00:00", "ontem", "2024-01-01T00:00:00+99:00"])
+def test_invalid_timestamps_are_still_refused(raw):
+    from maestro.discovery.engine import _parse_date
+    assert _parse_date(raw) is None

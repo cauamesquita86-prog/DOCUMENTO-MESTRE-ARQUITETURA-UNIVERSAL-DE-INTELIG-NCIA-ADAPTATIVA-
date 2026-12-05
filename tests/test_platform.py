@@ -384,3 +384,44 @@ def test_live_provider(pid):
                     f"{_live_env(pid, 'MODEL')} e MAESTRO_LIVE_CONFIRM_PAID=1")
     r = p.chat(model, "Responda só com o número.", "Quanto é 2 + 3?", max_tokens=16)
     assert "5" in r.text
+
+
+def test_global_cap_is_atomic_under_concurrency_and_released_after_failure(plat, sim, two, monkeypatch):
+    """Muitas reservas simultâneas de usuários diferentes: no máximo as que cabem no teto passam; ao sair do escopo
+    (inclusive por exceção) a reserva é liberada."""
+    import threading
+    import time
+    uid, _ = two
+    plat.set_price(uid, "openai", "sim-gpt-a", 1000, 1000)
+    one = plat._estimate(uid, "openai", "sim-gpt-a", 10, 100)
+    monkeypatch.setenv("MAESTRO_GLOBAL_DAILY_USD", str(one * 3.5))  # cabem 3
+    ok, refused, gate = [], [], threading.Barrier(12)
+    hold = threading.Event()
+
+    def worker():
+        with plat._budget_scope():
+            gate.wait()
+            try:
+                plat._check_budget(uid, [("openai", "sim-gpt-a")], 10, 100, False)
+            except PlatformError:
+                refused.append(1)
+                return
+            ok.append(1)
+            hold.wait(5)  # mantém a reserva enquanto os outros tentam
+    ts = [threading.Thread(target=worker) for _ in range(12)]
+    for t in ts:
+        t.start()
+    for _ in range(200):
+        if len(ok) + len(refused) == 12:
+            break
+        time.sleep(0.01)
+    hold.set()
+    for t in ts:
+        t.join()
+    assert len(ok) == 3 and len(refused) == 9
+    assert not any(plat._reserved.values())  # tudo liberado
+    with pytest.raises(RuntimeError):  # falha depois da reserva também libera
+        with plat._budget_scope():
+            plat._check_budget(uid, [("openai", "sim-gpt-a")], 10, 100, False)
+            raise RuntimeError("provedor caiu")
+    assert not any(plat._reserved.values())

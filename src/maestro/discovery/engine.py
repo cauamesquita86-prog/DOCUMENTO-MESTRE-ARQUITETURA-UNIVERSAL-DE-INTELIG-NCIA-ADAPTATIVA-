@@ -197,6 +197,10 @@ def org_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
+_ISO = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2})[T ](?P<time>\d{2}:\d{2}:\d{2})(?:\.(?P<frac>\d{1,9}))?"
+                  r"(?P<tz>[Zz]|[+-]\d{2}:\d{2})?")
+
+
 def _parse_date(v: str | None) -> datetime | None:
     if not v:
         return None
@@ -206,6 +210,17 @@ def _parse_date(v: str | None) -> datetime | None:
             return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
         except ValueError:
             continue
+    # ISO 8601 com fração de segundo e/ou espaço (ex.: toISOString() do JavaScript: 2024-01-01T00:00:00.123Z).
+    # fromisoformat do Python 3.10 não aceita "Z" nem frações fora de 3/6 dígitos: normaliza antes.
+    m = _ISO.fullmatch(v)
+    if m:
+        frac = (m["frac"] or "")[:6].ljust(6, "0") if m["frac"] else ""
+        tz = "+00:00" if m["tz"] in ("Z", "z") else (m["tz"] or "")
+        try:
+            d = datetime.fromisoformat(f"{m['date']}T{m['time']}{'.' + frac if frac else ''}{tz}")
+        except ValueError:
+            return None
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
     return None
 
 
