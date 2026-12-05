@@ -25,6 +25,7 @@ import uuid
 from decimal import ROUND_HALF_EVEN, Decimal
 import re
 import threading
+import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -57,6 +58,19 @@ BASE_SYSTEM = ("Você é um especialista dentro de uma equipe coordenada pelo MA
 
 
 MAX_VERIFY_CALLS = 5  # N-25
+MAX_USAGE_TOKENS = 10**8  # contagem de tokens acima disso numa chamada é tratada como inválida (custo desconhecido)
+
+
+def usage_tokens(v: Any) -> int | None:
+    """Contagem de tokens vinda do provedor, validada: inteiro (ou float integral) finito em [0, MAX_USAGE_TOKENS].
+    Qualquer outra coisa (negativo, NaN, inf, texto, bool, enorme) -> None = custo DESCONHECIDO. Antes um valor
+    negativo virava custo negativo e reduzia o gasto registrado (orçamento e teto global contornáveis)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if isinstance(v, float) and not (math.isfinite(v) and v.is_integer()):
+        return None
+    v = int(v)
+    return v if 0 <= v <= MAX_USAGE_TOKENS else None
 _NANO = Decimal("1e-9")
 
 
@@ -521,11 +535,12 @@ class Platform:
                         raise
                     time.sleep(RETRY_BASE * 2 ** (attempts - 1))
             p = self.store.price(user_id, c["provider"], target["model"])
+            tin, tout = usage_tokens(r.tokens_in), usage_tokens(r.tokens_out)
             cost = None
-            if p and r.tokens_in is not None and r.tokens_out is not None:
-                cost = (r.tokens_in * p["in_per_1m"] + r.tokens_out * p["out_per_1m"]) / 1e6
+            if p and tin is not None and tout is not None:
+                cost = (tin * p["in_per_1m"] + tout * p["out_per_1m"]) / 1e6
             res = {"label": label, "provider": c["provider"], "model": target["model"], "role": target.get("role"),
-                   "status": "ok", "text": r.text, "tokens_in": r.tokens_in, "tokens_out": r.tokens_out,
+                   "status": "ok", "text": r.text, "tokens_in": tin, "tokens_out": tout,
                    "latency_s": round(r.latency, 3), "cost_usd": cost, "finish": r.raw_finish, "attempts": attempts}
         except ProviderError as exc:
             res = {"label": label, "provider": c["provider"], "model": target["model"], "role": target.get("role"),
@@ -551,7 +566,8 @@ class Platform:
                 "tokens_out, cost_est, created, attempts, cost_known) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (run_id, user_id, step, res["provider"], res["model"], res["status"], res.get("error"), res["latency_s"],
                  res["tokens_in"], res["tokens_out"],
-                 (est or 0.0) if unexpected is not None and attempts else (res["cost_usd"] or 0.0), time.time(),
+                 (est or 0.0) if (unexpected is not None and attempts) or (res["status"] == "ok" and res["cost_usd"] is None)
+                 else (res["cost_usd"] or 0.0), time.time(),  # ok sem custo válido: estimativa, nunca zero
                  attempts, int(res["cost_usd"] is not None and not maybe_billed and unexpected is None)))
             self.store.x("DELETE FROM inflight_calls WHERE id=?", (inflight,))
         if unexpected is not None:
