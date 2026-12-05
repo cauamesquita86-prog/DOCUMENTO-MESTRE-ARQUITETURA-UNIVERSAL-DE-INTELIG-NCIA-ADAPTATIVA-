@@ -12,6 +12,7 @@ usar esta classe diretamente, sem a camada HTTP::
 
 from __future__ import annotations
 
+import shutil
 import json
 import time
 from pathlib import Path
@@ -437,10 +438,19 @@ class Maestro(Platform):
 
     def mave_delete_project(self, user_id: int, pid: Any) -> None:
         p = self._mave_project(user_id, pid)
-        for t in ("mave_secrets WHERE project_id=? AND user_id=?", "mave_runs WHERE project_id=? AND user_id=?",
-                  "mave_projects WHERE id=? AND user_id=?"):
-            self.store.x(f"DELETE FROM {t}", (p["id"], user_id))  # noqa: S608 (textos fixos)
+        with self.store.tx():
+            for t in ("mave_secrets WHERE project_id=? AND user_id=?", "mave_runs WHERE project_id=? AND user_id=?",
+                      "mave_knowledge WHERE project_id=? AND user_id=?",  # antes ficava órfão
+                      "mave_projects WHERE id=? AND user_id=?"):
+                self.store.x(f"DELETE FROM {t}", (p["id"], user_id))  # noqa: S608 (textos fixos)
+        self._mave_wipe_workspace(p["id"])
         self.store.audit(user_id, "mave.project_delete", {"id": p["id"]})
+
+    def _mave_wipe_workspace(self, pid: int) -> None:
+        """Código clonado do cliente fica em store_dir/mave/<id>: antes PERMANECIA no disco após excluir o projeto
+        ou a conta (dado residual possivelmente confidencial)."""
+        from pathlib import Path
+        shutil.rmtree(Path(self.store_dir) / "mave" / str(int(pid)), ignore_errors=True)
 
     def mave_save_secret(self, user_id: int, name: Any, value: Any, project_id: Any = None) -> dict:
         import re as _re
@@ -756,6 +766,22 @@ class Maestro(Platform):
                 "autonomy": {"profile": self.macs.profile(user_id), "tasks": self.macs.tasks(user_id),
                              "approvals": self.macs.approvals(user_id), "history": self.macs.history(user_id, 500)},
                 "trials": self.trials.list(user_id),
+                # antes ficavam de fora apesar de "tudo que é do usuário" (portabilidade incompleta)
+                "plans": self.plans(user_id), "workflow_runs": self.wf_runs(user_id),
+                "budget": self.store.budget(user_id),
+                "prices": self.store.q("SELECT provider, model, in_per_1m, out_per_1m, source, updated FROM prices"
+                                       " WHERE user_id=?", (user_id,)),
+                "model_prefs": self.store.q("SELECT provider, model, tags, excluded FROM model_prefs WHERE user_id=?",
+                                            (user_id,)),
+                "ratings": self.store.q("SELECT call_id, score, created FROM ratings WHERE user_id=?", (user_id,)),
+                "mave": {"projects": self.store.q("SELECT id, name, source, budget_usd, allow_exec, allow_fix, allow_net,"
+                                                  " created FROM mave_projects WHERE user_id=?", (user_id,)),
+                         "runs": self.store.q("SELECT id, project_id, objective, status, report, created, finished"
+                                              " FROM mave_runs WHERE user_id=?", (user_id,)),
+                         "knowledge": self.store.q("SELECT project_id, kind, signature, summary, confidence, status,"
+                                                   " created, updated FROM mave_knowledge WHERE user_id=?", (user_id,)),
+                         "secret_names": [r["name"] for r in self.store.q(
+                             "SELECT name FROM mave_secrets WHERE user_id=?", (user_id,))]},  # só nomes, nunca valores
                 "exported": time.time()}
 
     # -- motor de descoberta (N-04): dados do usuário → achados com evidência; nenhuma ação externa ------------------
@@ -821,7 +847,10 @@ class Maestro(Platform):
         while any(not j.finished for j in mine) and time.time() < deadline:
             time.sleep(0.05)
         self.store.audit(user_id, "user.delete")
+        mave_ids = [r["id"] for r in self.store.q("SELECT id FROM mave_projects WHERE user_id=?", (user_id,))]
         self.store.delete_user(user_id)
+        for pid in mave_ids:
+            self._mave_wipe_workspace(pid)
         dp = Path(self.store_dir) / "discovery" / f"{int(user_id)}.sqlite3"
         for f in (dp, dp.with_name(dp.name + "-wal"), dp.with_name(dp.name + "-shm"), dp.with_name(dp.name + "-journal")):
             f.unlink(missing_ok=True)

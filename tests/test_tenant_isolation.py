@@ -190,3 +190,36 @@ def test_experience_memory_namespaces_isolated_after_compaction_and_restart(tmp_
     assert all(MARK not in json.dumps(e) for e in sb.events())
     assert sum(r["n"] for r in sa.stats()) == 200 and sa.verify_chain() == (True, None)
     assert sb.verify_chain() == (True, None)
+
+
+def test_account_deletion_leaves_no_residual_data_and_export_is_complete(tmp_path, monkeypatch):
+    """Exclusão: nada da conta sobra no banco nem no disco (código clonado pelo MAVE ficava). Exportação: inclui
+    planos, execuções de workflow, preços, orçamento, preferências, avaliações e MAVE (sem segredos)."""
+    import sqlite3
+    monkeypatch.delenv("MAESTRO_MASTER_KEY", raising=False)
+    monkeypatch.setenv("MAESTRO_MAVE_LOCAL_ROOTS", str(tmp_path))
+    (tmp_path / "st").mkdir()
+    m = Maestro(str(tmp_path / "st"))
+    uid = m.store.create_user("a@empresa-a.io", "senha-forte-123")
+    other = m.store.create_user("b@empresa-b.io", "senha-forte-123")
+    p = m.mave_save_project(uid, {"name": "repo-a", "source": f"local:{tmp_path}"})
+    m.mave_save_secret(uid, "GIT_TOKEN", "segredo-git-AAAA-1234", p["id"])
+    ws = tmp_path / "st" / "mave" / str(p["id"]) / "repo"
+    ws.mkdir(parents=True)
+    (ws / "codigo_confidencial.py").write_text(MARK)
+    m.set_price(uid, "openai", "gpt-x", 1.0, 2.0)
+    pr = m.create_project(uid, "proj")
+    m.add_memory(uid, pr["id"], MARK)
+    exp = m.export_data(uid)
+    for k in ("plans", "workflow_runs", "budget", "prices", "model_prefs", "ratings", "mave"):
+        assert k in exp, k
+    assert exp["mave"]["secret_names"] == ["GIT_TOKEN"] and "segredo-git" not in json.dumps(exp, default=str)
+    assert exp["prices"][0]["model"] == "gpt-x"
+    m.delete_account(uid, "senha-forte-123")
+    assert not (tmp_path / "st" / "mave" / str(p["id"])).exists()
+    db = sqlite3.connect(str(tmp_path / "st" / "platform.sqlite3"))
+    for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+        cols = [c[1] for c in db.execute(f"PRAGMA table_info({t})")]
+        if "user_id" in cols and t != "audit":  # trilha de auditoria é mantida de propósito (registro da exclusão)
+            assert db.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id=?", (uid,)).fetchone()[0] == 0, t
+    assert MARK not in json.dumps(m.export_data(other), default=str)
