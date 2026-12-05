@@ -88,6 +88,7 @@ PROVIDERS: dict[str, ProviderSpec] = {p.id: p for p in [
 AZURE_OPENAI_API = "2024-10-21"            # chat/completions por implantação
 AZURE_OPENAI_LIST_API = "2023-03-15-preview"  # listagem de implantações no plano de dados (alguns recursos não oferecem)
 AZURE_FOUNDRY_API = "2024-05-01-preview"   # Azure AI Model Inference API
+_AZURE_MCT: set[tuple[str, str]] = set()  # implantações Azure que exigem max_completion_tokens (aprendido)
 _AZURE_HOST = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\.(openai\.azure\.com|cognitiveservices\.azure\.com|services\.ai\.azure\.com)$")
 
 
@@ -273,6 +274,24 @@ class Provider:
             body.pop("stream_options", None)  # não faz parte da Model Inference API
         return body
 
+    def _send_chat(self, opener, model: str, body: dict, timeout: float):
+        """Envia o chat; no Azure OpenAI, implantações de modelos de raciocínio (série o, GPT-5) RECUSAM
+        ``max_tokens`` (HTTP 400, "use max_completion_tokens"). O nome da implantação é livre, então o modelo não é
+        conhecido antes do envio: na recusa, refaz UMA vez com ``max_completion_tokens`` e memoriza por implantação.
+        Uma recusa de validação (400) acontece antes da inferência (sem geração de tokens)."""
+        key = (self.base, model)
+        if self.spec.family == "azure_openai" and key in _AZURE_MCT and "max_tokens" in body:
+            body["max_completion_tokens"] = body.pop("max_tokens")
+        try:
+            return opener("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+        except ProviderError as exc:
+            if not (self.spec.family == "azure_openai" and exc.status == 400 and "max_tokens" in body
+                    and "max_completion_tokens" in str(exc)):
+                raise
+            body["max_completion_tokens"] = body.pop("max_tokens")
+            _AZURE_MCT.add(key)
+            return opener("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+
     def list_models(self, timeout: float = 20.0) -> list[ModelInfo]:
         f, out = self.spec.family, []
         if f == "azure_openai":
@@ -350,7 +369,7 @@ class Provider:
                                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
             if temperature is not None:
                 body["temperature"] = temperature
-            r, rid = _request_meta("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+            r, rid = self._send_chat(_request_meta, model, body, timeout)
             try:
                 ch = r["choices"][0]
                 text = ch["message"].get("content") or ""
@@ -410,7 +429,7 @@ class Provider:
                                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
                 if temperature is not None:
                     body["temperature"] = temperature
-                resp = _open("POST", self._chat_url(model), self._h(), self._chat_body(model, body), timeout, self.key)
+                resp = self._send_chat(_open, model, body, timeout)
                 for ev in _sse(resp, cancel, timeout):
                     got = ev.get("model", got)
                     for ch in ev.get("choices") or []:
