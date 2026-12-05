@@ -1,7 +1,6 @@
 """Retenção por volume da memória de experiência: limites, agregação, reinício, falha no meio, concorrência."""
 
 import os
-import signal
 import sqlite3
 import subprocess
 import sys
@@ -143,7 +142,7 @@ def test_crash_during_compaction_loses_nothing(tmp_path):
     for _ in range(4):
         proc = subprocess.Popen([sys.executable, "-c", code])
         time.sleep(1.2)
-        proc.send_signal(signal.SIGKILL)
+        proc.kill()  # SIGKILL (TerminateProcess no Windows)
         proc.wait()
     confirmed = sum(1 for _ in open(log))
     with ExperienceStore(p) as s:

@@ -171,9 +171,16 @@ class Metrics:
 def process_gauges(m: Metrics) -> None:
     """Consumo do processo (RSS, CPU, threads) — atualizado na hora da exportação."""
     import os
-    import resource
-    ru = resource.getrusage(resource.RUSAGE_SELF)
-    m.set("maestro_process_cpu_seconds", ru.ru_utime + ru.ru_stime)
+    try:
+        import resource
+    except ImportError:  # Windows: sem ``resource``
+        resource = None
+    if resource is not None:
+        ru = resource.getrusage(resource.RUSAGE_SELF)
+        m.set("maestro_process_cpu_seconds", ru.ru_utime + ru.ru_stime)
+    else:
+        t = os.times()
+        m.set("maestro_process_cpu_seconds", t.user + t.system)
     rss = None
     try:
         with open("/proc/self/status") as f:
@@ -181,7 +188,8 @@ def process_gauges(m: Metrics) -> None:
                 if line.startswith("VmRSS:"):
                     rss = int(line.split()[1]) * 1024
     except OSError:
-        rss = ru.ru_maxrss * (1 if sys.platform == "darwin" else 1024)  # pico, onde não há /proc
+        if resource is not None:
+            rss = ru.ru_maxrss * (1 if sys.platform == "darwin" else 1024)  # pico, onde não há /proc
     if rss is not None:
         m.set("maestro_process_rss_bytes", rss)
     m.set("maestro_process_threads", threading.active_count())

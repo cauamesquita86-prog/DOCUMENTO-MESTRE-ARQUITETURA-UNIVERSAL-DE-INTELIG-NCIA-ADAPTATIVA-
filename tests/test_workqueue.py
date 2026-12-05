@@ -2,7 +2,6 @@
 
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -164,7 +163,7 @@ def test_multiprocess_workers_with_sigkill_and_duplicate_names(tmp_path):
     q.enqueue({"i": 0}, key="k0")  # mensagem repetida: não duplica
     procs = [_spawn(tmp_path, f"w{k % 3}") for k in range(4)]  # nomes duplicados de propósito
     time.sleep(0.6)
-    procs[0].send_signal(signal.SIGKILL)  # worker indisponível no meio do trabalho
+    procs[0].kill()  # SIGKILL (TerminateProcess no Windows)  # worker indisponível no meio do trabalho
     procs[0].wait()
     procs.append(_spawn(tmp_path, "w-recover"))
     deadline = time.time() + 60
