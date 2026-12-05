@@ -537,12 +537,15 @@ class Macs:
 
     def halt(self, user_id: int, reason: str) -> dict:
         now = time.time()
-        self.store.x("INSERT INTO macs_state(user_id, halted, reason, since) VALUES (?,1,?,?) ON CONFLICT(user_id) DO UPDATE "
-                     "SET halted=1, reason=excluded.reason, since=excluded.since", (user_id, str(reason)[:300], now))
-        revoked = self.store.xc("UPDATE macs_approvals SET status='revogada' WHERE user_id=? AND status IN ('pendente','aprovada')",
-                                (user_id,))
-        self.store.x("UPDATE macs_tasks SET cancel=1 WHERE user_id=? AND status IN ('executando','planejada','aguardando aprovação',"
-                     "'interrompida','parcial')", (user_id,))
+        # atômico: uma queda no meio não pode deixar a interrupção ativa com aprovações ainda válidas (que voltariam a
+        # valer depois da retomada)
+        with self.store.tx():
+            self.store.x("INSERT INTO macs_state(user_id, halted, reason, since) VALUES (?,1,?,?) ON CONFLICT(user_id) DO "
+                         "UPDATE SET halted=1, reason=excluded.reason, since=excluded.since", (user_id, str(reason)[:300], now))
+            revoked = self.store.xc("UPDATE macs_approvals SET status='revogada' WHERE user_id=? AND status IN "
+                                    "('pendente','aprovada')", (user_id,))
+            self.store.x("UPDATE macs_tasks SET cancel=1 WHERE user_id=? AND status IN ('executando','planejada',"
+                         "'aguardando aprovação','interrompida','parcial')", (user_id,))
         for tid, ev in list(self._task_events.items()):
             if self.store.q("SELECT 1 FROM macs_tasks WHERE id=? AND user_id=?", (tid, user_id)):
                 ev.set()
@@ -658,6 +661,9 @@ class Macs:
         if d.effect == REQUIRE_APPROVAL and not self._consume(user_id, approval_id, tool, resource, args):
             a = self.request_approval(user_id, tool, resource, args, {"reason": d.reason})
             return {"effect": REQUIRE_APPROVAL, "reason": d.reason, "approval_id": a["id"]}
+        h = self.halted(user_id)  # revalida JÁ antes de executar: interrupção chegada após a decisão também vale
+        if h:
+            return {"effect": DENY, "reason": f"interrupção de emergência ativa ({h['reason']})"}
         t = TOOLS[tool]
         self.audit(user_id, "macs.exec", {"tool": tool, "resource": resource, "agent": agent, "approval": approval_id})
         box: dict[str, Any] = {}

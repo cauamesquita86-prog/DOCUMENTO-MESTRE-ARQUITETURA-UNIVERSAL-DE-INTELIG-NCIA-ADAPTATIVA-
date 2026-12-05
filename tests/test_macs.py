@@ -515,3 +515,45 @@ def test_http_autonomy_center_end_to_end(tmp_path, sim, monkeypatch):
     finally:
         s.shutdown()
         s.server_close()
+
+
+# -- integridade do kill switch (auditoria P-16) ---------------------------------------------------------------------
+def test_halt_is_atomic_crash_after_flag_keeps_approvals_valid_only_if_halt_never_happened(m, u, monkeypatch):
+    """Falha no meio de halt(): ou a interrupção inteira vale, ou nada muda. Nunca 'parada ativa + aprovação viva'."""
+    uid, _ = u
+    prof(m, uid, level=4)
+    a = m.macs.request_approval(uid, "mave.validar", "*", {})
+    m.macs.decide_approval(uid, a["id"], True)
+    real = m.store.xc
+
+    def boom(sql, args=()):
+        if "SET status='revogada'" in sql:
+            raise RuntimeError("queda simulada entre ativar a parada e revogar as aprovações")
+        return real(sql, args)
+    monkeypatch.setattr(m.store, "xc", boom)
+    with pytest.raises(RuntimeError):
+        m.macs.halt(uid, "teste")
+    monkeypatch.setattr(m.store, "xc", real)
+    assert not m.macs.halted(uid)  # nada pela metade
+    assert m.macs.approval(uid, a["id"])["status"] == "aprovada"
+    m.macs.halt(uid, "teste")
+    assert m.macs.halted(uid) and m.macs.approval(uid, a["id"])["status"] == "revogada"
+
+
+def test_halt_arriving_after_decision_still_blocks_execution(m, u, monkeypatch):
+    uid, pid = u
+    prof(m, uid, level=4)
+    real_check = m.macs.check
+
+    def check_then_halt(req):
+        d = real_check(req)  # decisão tomada com a parada desligada…
+        m.macs.halt(uid, "chegou depois da decisão")  # …e a parada chega antes da execução
+        return d
+    monkeypatch.setattr(m.macs, "check", check_then_halt)
+    ran = []
+    import maestro.platform.macs as M
+    monkeypatch.setitem(M.TOOLS, "memoria.buscar",
+                        M.TOOLS["memoria.buscar"].__class__(**{**M.TOOLS["memoria.buscar"].__dict__,
+                                                               "handler": lambda *a: ran.append(1)}))
+    r = m.macs.execute(uid, "memoria.buscar", f"projeto:{pid}", {"project_id": pid})
+    assert r["effect"] == DENY and "emergência" in r["reason"] and ran == []

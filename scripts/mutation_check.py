@@ -74,6 +74,14 @@ MUTANTS = [
      "tests/test_mave2.py", "correção aprovada toca arquivos fora da proposta"),
     ("platform/services.py", '        if fix.get("decision"):', "        if False:",
      "tests/test_mave2.py", "proposta decidida mais de uma vez"),
+    ("platform/trials.py", "        with self.s.tx():", "        if True:", "tests/test_trials_redeem_atomic.py",
+     "resgate de convite sem transação"),
+    ("platform/store.py", "        with self.tx():  # tudo ou nada", "        with self._lock:  # tudo ou nada",
+     "tests/test_trials_redeem_atomic.py", "exclusão de conta sem transação"),
+    ("platform/macs.py", "        with self.store.tx():\n            self.store.x(\"INSERT INTO macs_state",
+     "        if True:\n            self.store.x(\"INSERT INTO macs_state", "tests/test_macs.py", "interrupção não atômica"),
+    ("platform/macs.py", "        h = self.halted(user_id)  # revalida", "        h = None  # revalida", "tests/test_macs.py",
+     "interrupção após a decisão ignorada"),
 ]
 
 
