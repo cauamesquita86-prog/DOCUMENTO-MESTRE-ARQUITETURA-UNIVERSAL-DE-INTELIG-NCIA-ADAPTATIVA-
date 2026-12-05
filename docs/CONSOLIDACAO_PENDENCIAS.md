@@ -20,7 +20,7 @@ como commits/documentos do repositório; nada aqui afirma exame de material alé
 | P-08 | Licença | P4 | nenhuma | — | — | BLOQUEADA | decisão | Usuário |
 | P-09 | Deploy | P4 | proibido | — | — | BLOQUEADA | decisão | Usuário |
 | P-10 | Ponte OpenAI — modelo padrão descontinuado | P1 | `gpt-4o-mini` "Deprecated" | padrão → `gpt-6.1-terra` (página oficial: Model ID `gpt-6.1-terra`, Chat Completions suportado) | `test_default_model_has_price_and_is_not_refused` | PARCIAL | uma chamada real confirma que o modelo responde com o limite de 32 | Usuário (autorização) |
-| P-11 | CI — execução dupla (push + pull_request) | P3 | dobrava a demanda arm64 | job `plan`: em push para branch COM PR aberto a matriz dispensa macos-latest (o pull_request cobre); branch sem PR, main, pull_request e manual mantêm tudo; falha na consulta → matriz completa | 5 casos simulados localmente (§4) | PARCIAL | comprovação na primeira execução real da CI após o commit | Agente |
+| P-11 | CI — execução dupla (push + pull_request) | P3 | dobrava a demanda arm64 | job `plan`: push para branch COM PR aberto dispensa macos-latest (o pull_request cobre); sem PR, main, pull_request, manual ou falha da consulta → matriz completa | CI real em `8a2392f`: run push 47451259263/47451266278 com 0 jobs macos-latest, run pull_request com 4; 5 casos simulados localmente | RESOLVIDA | — | Agente |
 | P-12 | Ponte OpenAI — `max_tokens` obsoleto | P1 | enviava `max_tokens` | OpenAI recebe `max_completion_tokens`; DeepSeek/xAI/Azure mantêm `max_tokens`; simulador recusa os dois juntos | `tests/test_openai_wire_contract.py` (9), 3 mutações novas mortas | RESOLVIDA (simulado) | confirmação real em P-01 | Agente |
 | P-13 | Ponte OpenAI — modelo de raciocínio | P1 | não tratado | `reasoning_effort: "none"` e sem `temperature` em `gpt-6.1-terra` | `test_reasoning_model_turns_reasoning_off_and_omits_temperature` | PARCIAL | aceitação real de `reasoning_effort` em `/chat/completions` não comprovada | Usuário (autorização) |
 | P-14 | Trials — resgate parcialmente concluído | P0 | falha após marcar convite consumia o convite e podia deixar conta órfã | compensação: apaga a conta criada e devolve o convite ao estado `convite` | `tests/test_trials_redeem_atomic.py` (3; falham sem a correção) | RESOLVIDA | — | Agente |
@@ -34,7 +34,7 @@ como commits/documentos do repositório; nada aqui afirma exame de material alé
 | P-22 | Descoberta — negação ignorada | P2 | "sem multa" virava conformidade | negação imediata (pt/en, até uma palavra no meio) ignora o termo | `test_negated_terms_do_not_classify` | RESOLVIDA | — | Agente |
 | P-23 | MACS — ferramenta que estoura o tempo | P3 | a thread segue até terminar (Python não mata threads); o resultado é descartado | documentado; corrigir exigiria executar ferramentas em processo isolado | — | NÃO INICIADA | decisão de arquitetura (custo × benefício) | Agente |
 
-Totais: 23 itens — 12 RESOLVIDA (P-12 só em simulação), 4 PARCIAL, 6 BLOQUEADA, 1 NÃO INICIADA.
+Totais: 23 itens — 13 RESOLVIDA (P-12 só em simulação), 3 PARCIAL, 6 BLOQUEADA, 1 NÃO INICIADA.
 
 ## 2. Verificações (local, Linux, Python 3.13, HEAD desta revisão)
 
